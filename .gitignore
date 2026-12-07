@@ -1,0 +1,44 @@
+# залежності
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# нативні теки (генерує EAS / prebuild)
+/ios
+/android
+.kotlin/
+*.orig.*
+
+# підпис і ключі — ⛔ у git (правило 108)
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+credentials.json
+
+# Metro
+.metro-health-check*
+
+# секрети середовища
+.env
+.env.*
+!.env.example
+
+# логи й тимчасове
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.log
+*.tsbuildinfo
+tmp/
+.DS_Store
+
+# особисті дозволи Claude Code власника — поза git
+.claude/settings.local.json

@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": { "commit": "", "pr": "" },
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "deny": [
+      "Bash(git add -A*)",
+      "Bash(git add --all*)",
+      "Bash(git add .)",
+      "Bash(git add -u*)",
+      "Bash(git add --update*)",
+      "Bash(git push*--force*)",
+      "Bash(git push* -f*)",
+      "Bash(git push*--all*)",
+      "Bash(git push*--mirror*)",
+      "Bash(git push*--delete*)",
+      "Bash(git push* -d*)",
+      "Bash(git push* :*)",
+      "Bash(git push* +*)",
+      "Bash(rm -rf *)",
+      "Bash(rm -fr *)",
+      "Edit(C:\\Mediora\\**)",
+      "Edit(C:\\Work\\binotel-server\\**)",
+      "Edit(//c/Mediora/**)",
+      "Edit(//c/Work/binotel-server/**)",
+      "Edit(//c/Work/telescope-server/**)",
+      "Edit(//c/Telescope/**)",
+      "Edit(C:\\Work\\billing-center\\**)",
+      "Edit(//c/Work/billing-center/**)",
+      "Edit(//c/Temp/BC/**)",
+      "Bash(git commit*--no-verify*)",
+      "Bash(git commit*--amend*)",
+      "Bash(git stash*)",
+      "Bash(git reset*)",
+      "Bash(git rebase*)",
+      "Bash(git restore*)",
+      "Bash(git clean*)",
+      "Bash(git update-ref*)",
+      "Bash(git checkout-index*)",
+      "Edit(.git/**)",
+      "Edit(//c/Work/mediora-mobile/.git/**)",
+      "Edit(//c/Work/telescope-mobile/**)",
+      "Edit(C:\\Work\\telescope-mobile\\**)",
+      "Edit(//c/Temp/MA/**)"
+    ],
+    "allow": [
+      "Bash(node --check*)",
+      "Bash(npx tsc --noEmit*)",
+      "Bash(git status*)",
+      "Bash(grep *)",
+      "Grep",
+      "Glob"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/block-full-write.js\"",
+            "timeout": 15,
+            "statusMessage": "Захист повного Write (guard-config.json)"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell|Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/block-prod-paths.js\"",
+            "timeout": 15,
+            "statusMessage": "Прод-гард (прод білінгу і Медіори, чужі репо)"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell|Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/block-git-danger.js\"",
+            "timeout": 15,
+            "statusMessage": "Гард git (правила 108 і 206) і .git"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/approve-readonly-bash.js\"",
+            "timeout": 15,
+            "statusMessage": "Read-only Bash (граматика v1)"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/post-edit-check.js\"",
+            "timeout": 30,
+            "statusMessage": "node --check"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/block-duplicate-session.js\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/session-start.js\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/notify.js\" notification",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/notify.js\" stop",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "_comment": "Маркери для хуків block-prod-paths.js і block-full-write.js застосунку Медіора Mobile (MM-0b, 2026-12-07; з Telescope e029287, там — з Білінг-центру e4f1978, адаптовано). База Медіори (дев medias_analytics_dev і прод medias_analytics), прод центру (billing_center, MEDIORA-PROD / billing-prod) і прод Медіори — deny. foreignRepoRegex — чужі робочі дерева на MEDIORA-DEV (Медіора, Телескоп, застосунок Telescope, Білінг-центр) і чужі теки тимчасових файлів (корінь C:\\Temp — Медіора, C:\\Temp\\BC — центр, C:\\Temp\\MA — Telescope; C:\\Temp\\MM — наша, проходить); у формах C:\\… і /c/…; регістр не важить (прапорець i додає хук). liveSystems — живі дії поза машиною: прод Медіори, центр, Телескоп, хмара Expo (EAS), магазини, Firebase / APNs / сервіс push Expo — ask. Дев Медіори http://localhost:3000 — без обмежень. Регулярки — рядки JavaScript RegExp.",
+  "denyLabel": "база Медіори (дев і прод) / прод Медіори і центру (billing_center, MEDIORA-PROD / billing-prod) / робочі дерева Медіори, Телескопа, застосунку Telescope і Білінг-центру / C:\\Temp поза C:\\Temp\\MM",
+  "prodPathRegex": [],
+  "foreignRepoRegex": [
+    "c:[\\\\/]+work[\\\\/]+binotel-server",
+    "\\/c\\/work\\/binotel-server",
+    "c:[\\\\/]+work[\\\\/]+telescope-server",
+    "\\/c\\/work\\/telescope-server",
+    "c:[\\\\/]+telescope",
+    "\\/c\\/telescope",
+    "(?<![a-z0-9_-])binotel-server(?![a-z0-9_-])",
+    "(?<![a-z0-9_-])telescope-server(?![a-z0-9_-])",
+    "binote~[0-9]",
+    "telesc~[0-9]",
+    "c:[\\\\/]+work[\\\\/]+billing-center",
+    "\\/c\\/work\\/billing-center",
+    "billin~[0-9]",
+    "c:[\\\\/]+work[\\\\/]+telescope-mobile",
+    "\\/c\\/work\\/telescope-mobile",
+    "c:[\\\\/]+temp(?![a-z0-9_-])(?![\\\\/]+mm(?![a-z0-9_.-]))",
+    "\\/c\\/temp(?![a-z0-9_-])(?!\\/+mm(?![a-z0-9_.-]))"
+  ],
+  "prodDbRegex": ["(?<![a-z0-9_])billing_center(?![a-z0-9_])", "(?<![a-z0-9_])medias_analytics_dev(?![a-z0-9_])"],
+  "prodHostRegex": [
+    "(?<![a-z0-9_-])billing-prod(?![a-z0-9_-])",
+    "(?<![a-z0-9_-])mediora-prod(?![a-z0-9_-])",
+    "(?<![0-9.])192\\.168\\.44\\.5(?![0-9])"
+  ],
+  "liveSystems": [
+    { "re": "mediora-crm\\.app", "name": "прод Медіори (mediora-crm.app) / Білінг-центр" },
+    { "re": "medias\\.com\\.ua", "name": "Телескоп / сервіси Медіа Сервіс" },
+    { "re": "api\\.privatbank\\.ua|api\\.monobank\\.ua", "name": "банківський API" },
+    { "re": "(?<![a-z0-9_.-])eas(-cli)?(@[^\\s]+)?(\\.cmd)?(\\s+--?[a-z-]+)*\\s+(build|submit|update|login|logout|init|credentials|device|secret|env|metadata|project|channel|branch|webhook|workflow|deploy|upload|fingerprint|whoami|open|account)(?![a-z0-9_-])", "name": "хмара Expo (EAS: збірка, відправка, облікові дані)" },
+    { "re": "(?<![a-z0-9_.-])expo(\\.cmd)?\\s+(login|logout|register|whoami|publish|upload)(?![a-z0-9_-])|expo\\.dev|expo\\.io", "name": "акаунт Expo" },
+    { "re": "appstoreconnect|itunesconnect|developer\\.apple\\.com|androidpublisher|play\\.google\\.com|play\\.googleapis\\.com|fastlane|xcrun\\s+altool|transporter", "name": "App Store / Google Play" },
+    { "re": "fcm\\.googleapis\\.com|firebase(io)?\\.(com|googleapis\\.com)|api(\\.sandbox|\\.development)?\\.push\\.apple\\.com|exp\\.host|(?:^|[;&|]\\s*|npx\\s+)firebase(-tools)?(\\.cmd)?\\s+[a-z]", "name": "Firebase / APNs / сервіс push Expo" }
+  ],
+  "fullWriteProtected": ["tools/hooks/bash-readonly.js"]
+}
