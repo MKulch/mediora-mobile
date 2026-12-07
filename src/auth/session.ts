@@ -1,5 +1,5 @@
 // MM-2 (Л3): ядро сесії — чистий модуль без react-native / expo; сховище й API —
-// параметрами (tokenStore.ts, authApi.ts). Контракт — Медіора docs/mobile/MOBILE.md §5.1–5.4, §5.7.
+// параметрами (tokenStore.ts, authApi.ts). Контракт — Медіора docs/mobile/MOBILE.md §5.1–5.4, §5.7, §5.8.
 // ⛔ токен у console / лог (правило 401). Тест — tests/session.test.ts.
 
 export type User = {
@@ -23,6 +23,8 @@ export interface TokenStore {
 
 export interface AuthApi {
   login(email: string, password: string): Promise<LoginResponse>;
+  // MM-4 (Л3): вхід Google — §5.8 (МП-3); idToken ⛔ у стан, Failure, лог (правило 401).
+  google(idToken: string): Promise<LoginResponse>;
   me(token: string): Promise<{ user: User }>;
   logout(token: string): Promise<void>;
 }
@@ -133,10 +135,20 @@ export class Session {
     }
   }
 
-  async login(email: string, password: string): Promise<LoginResult> {
+  login(email: string, password: string): Promise<LoginResult> {
+    return this.signIn(() => this.api.login(email, password));
+  }
+
+  // MM-4 (Л3): вхід Google — та сама поведінка, що й паролем.
+  loginWithGoogle(idToken: string): Promise<LoginResult> {
+    return this.signIn(() => this.api.google(idToken));
+  }
+
+  // Спільне для входів: одне місце для 426 і збереження токена.
+  private async signIn(call: () => Promise<LoginResponse>): Promise<LoginResult> {
     let res: LoginResponse;
     try {
-      res = await this.api.login(email, password);
+      res = await call();
     } catch (e) {
       const f = toFailure(e);
       // 426 на вході — токена немає, вийти нема з чого (Л3в).

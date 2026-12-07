@@ -1,5 +1,6 @@
 // MM-2 Т1: ядро сесії (Л3) з підробними сховищем і API; без react-native / expo.
 // Запуск: node --experimental-strip-types tests/session.test.ts
+import { fromSignInError, fromSignInResponse } from '../src/auth/googleResult.ts';
 import { loginErrorText } from '../src/auth/messages.ts';
 import { Session, toFailure } from '../src/auth/session.ts';
 import type { AuthApi, LoginResponse, StoredToken, TokenStore, User } from '../src/auth/session.ts';
@@ -25,10 +26,11 @@ const err = (code: string, status: number, retryAfter?: number) =>
 const USER: User = { id: '7', name: 'Тест', email: 't@example.com', role: 'user', picture_url: null, kind: 'staff' };
 const LOGIN_OK: LoginResponse = { token: 'tok-1', expires_at: '2027-03-07T00:00:00Z', user: USER };
 
-type Mode = { login?: unknown; me?: unknown; logout?: unknown };
+type Mode = { login?: unknown; me?: unknown; logout?: unknown; google?: unknown };
 function fakeApi(mode: Mode, calls: string[] = []): AuthApi {
   return {
     async login() { calls.push('login'); if (mode.login) throw mode.login; return LOGIN_OK; },
+    async google(t) { calls.push('google:' + t); if (mode.google) throw mode.google; return LOGIN_OK; },
     async me(t) { calls.push('me:' + t); if (mode.me) throw mode.me; return { user: USER }; },
     async logout(t) { calls.push('logout:' + t); if (mode.logout) throw mode.logout; },
   };
@@ -201,6 +203,97 @@ async function main(): Promise<void> {
     const s2 = new Session(store, fakeApi({ me: err('unauthorized', 401) }));
     await s2.start();
     check('MM-3 401 на старті: session_ended, токен стерто', s2.state.kind === 'signedOut' && s2.state.reason === 'session_ended' && store.value === null);
+  }
+
+  // MM-4 (Л3): вхід Google — успіх
+  {
+    const calls: string[] = [];
+    const store = new FakeStore();
+    const s = new Session(store, fakeApi({}, calls));
+    const r = await s.loginWithGoogle('idt-123');
+    check('MM-4 google: ok', r.ok);
+    check('MM-4 google: токен збережено', store.value?.token === 'tok-1' && store.value?.expires_at === LOGIN_OK.expires_at);
+    check('MM-4 google: signedIn з user', s.state.kind === 'signedIn' && s.state.user.id === '7');
+    check('MM-4 google: api.google отримав рівно id_token', calls.length === 1 && calls[0] === 'google:idt-123');
+    check('MM-4 google: id_token не в стані', !JSON.stringify(s.state).includes('idt-123'));
+  }
+  // MM-4: 426 на вході Google → «Онови застосунок» без виходу, токен не збережено
+  {
+    const store = new FakeStore();
+    const e426 = Object.assign(err('app_update_required', 426), { minVersion: '1.1.0' });
+    const s = new Session(store, fakeApi({ google: e426 }));
+    const r = await s.loginWithGoogle('idt');
+    check('MM-4 google 426: не ok', !r.ok);
+    check('MM-4 google 426: updateRequired canLogout false', s.state.kind === 'updateRequired' && s.state.canLogout === false && s.state.minVersion === '1.1.0');
+    check('MM-4 google 426: токен не збережено', store.value === null);
+  }
+  // MM-4: інші відмови — стан і сховище не змінюються
+  for (const [code, status] of [['google_not_linked', 403], ['invalid_token', 401], ['too_many_attempts', 429], ['google_app_disabled', 503]] as const) {
+    const store = new FakeStore();
+    let saves = 0;
+    const orig = store.save.bind(store);
+    store.save = async (v) => { saves++; await orig(v); };
+    const s = new Session(store, fakeApi({ google: err(code, status, 900) }));
+    s.state = { kind: 'signedOut', reason: 'no_token' };
+    const r = await s.loginWithGoogle('idt-x');
+    check(`MM-4 google ${status}: не ok з кодом`, !r.ok && r.error.code === code && r.error.status === status);
+    check(`MM-4 google ${status}: стан не змінився`, s.state.kind === 'signedOut' && s.state.reason === 'no_token');
+    check(`MM-4 google ${status}: сховище не чіпали`, saves === 0 && store.value === null);
+    check(`MM-4 google ${status}: id_token не у Failure`, !r.ok && !JSON.stringify(r.error).includes('idt-x'));
+  }
+  // MM-4: збій сховища → storage
+  {
+    const store = new FakeStore();
+    store.save = async () => { throw new Error('keystore'); };
+    const s = new Session(store, fakeApi({}));
+    const r = await s.loginWithGoogle('idt');
+    check('MM-4 google: збій сховища → storage', !r.ok && r.error.code === 'storage');
+    check('MM-4 google: збій сховища — не signedIn', s.state.kind !== 'signedIn');
+  }
+  // MM-4: вхід паролем — як було, google не кличеться
+  {
+    const calls: string[] = [];
+    const store = new FakeStore();
+    const s = new Session(store, fakeApi({}, calls));
+    const r = await s.login('a@b.c', 'pw');
+    check('MM-4 пароль: ok, токен, лише login', r.ok && store.value?.token === 'tok-1' && calls.join() === 'login');
+  }
+
+  // MM-4 (Л4): розбір результату бібліотеки
+  {
+    const SC = { SIGN_IN_CANCELLED: 'SIGN_IN_CANCELLED', IN_PROGRESS: 'IN_PROGRESS', PLAY_SERVICES_NOT_AVAILABLE: 'PLAY_SERVICES_NOT_AVAILABLE' };
+    const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    check('Л4 type cancelled → cancelled', eq(fromSignInResponse({ type: 'cancelled', data: null }), { kind: 'cancelled' }));
+    check('Л4 успіх з idToken → token', eq(fromSignInResponse({ type: 'success', data: { idToken: 'abc', user: {} } }), { kind: 'token', idToken: 'abc' }));
+    check('Л4 успіх без idToken → google_no_token', eq(fromSignInResponse({ type: 'success', data: { idToken: null } }), { kind: 'error', code: 'google_no_token' }));
+    check('Л4 SIGN_IN_CANCELLED → cancelled', eq(fromSignInError({ code: 'SIGN_IN_CANCELLED', message: 'x' }, SC), { kind: 'cancelled' }));
+    check('Л4 IN_PROGRESS → cancelled', eq(fromSignInError({ code: 'IN_PROGRESS' }, SC), { kind: 'cancelled' }));
+    check('Л4 PLAY_SERVICES → google_play_services', eq(fromSignInError({ code: 'PLAY_SERVICES_NOT_AVAILABLE' }, SC), { kind: 'error', code: 'google_play_services' }));
+    check('Л4 DEVELOPER_ERROR 10 → google_sdk_10', eq(fromSignInError({ code: '10', message: 'DEVELOPER_ERROR' }, SC), { kind: 'error', code: 'google_sdk_10' }));
+    check('Л4 числовий код → google_sdk_<код>', eq(fromSignInError({ code: 12500 }, SC), { kind: 'error', code: 'google_sdk_12500' }));
+    check('Л4 код зі сміттям → лише [A-Za-z0-9_]', eq(fromSignInError({ code: 'a-b c/1_Z' }, SC), { kind: 'error', code: 'google_sdk_abc1_Z' }));
+    check('Л4 код лише зі сміття → google_sdk', eq(fromSignInError({ code: '-/ ' }, SC), { kind: 'error', code: 'google_sdk' }));
+    check('Л4 без коду → google_sdk', eq(fromSignInError(new Error('boom'), SC), { kind: 'error', code: 'google_sdk' }));
+    check('Л4 message бібліотеки не в коді', !JSON.stringify(fromSignInError({ code: '7', message: 'SECRETMSG' }, SC)).includes('SECRETMSG'));
+  }
+
+  // MM-4 (Л6): тексти Google
+  {
+    const T: Record<string, string> = {
+      invalid_token: 'Не вдалося перевірити вхід Google — спробуй ще раз.',
+      email_not_verified: 'Пошта акаунта Google не підтверджена.',
+      google_not_linked: 'Цей акаунт Google не привʼязаний до Медіори. Увійди через сайт Медіори або обери інший акаунт Google.',
+      google_app_disabled: 'Вхід через Google з телефона зараз вимкнено. Спробуй пізніше.',
+      google_play_services: 'Для входу через Google потрібні сервіси Google Play. Онови їх і спробуй ще.',
+      google_unavailable: 'Вхід через Google працює лише у збірці застосунку, не в Expo Go.',
+      google_no_token: 'Не вдалося увійти через Google (google_no_token). Спробуй ще раз.',
+      google_sdk: 'Не вдалося увійти через Google (google_sdk). Спробуй ще раз.',
+      google_sdk_10: 'Не вдалося увійти через Google (google_sdk_10). Спробуй ще раз.',
+    };
+    for (const [code, text] of Object.entries(T)) {
+      check(`Л6 ${code}: запасний текст`, loginErrorText({ code, status: 0 }) === text);
+      check(`Л6 ${code}: message сервера має перевагу`, loginErrorText({ code, status: 403, message: 'Сервер каже.' }) === 'Сервер каже.');
+    }
   }
 }
 
