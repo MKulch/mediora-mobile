@@ -20,6 +20,7 @@ export function loginErrorText(f: Failure): string {
       return 'Немає зв\'язку з Медіорою. Перевір інтернет і спробуй ще.';
     case 'mixed_auth':
     case 'bad_origin':
+    case 'bad_app_version':
       return `Помилка застосунку (${f.code}). Напиши адміністратору.`;
     default:
       return `Не вдалося увійти (${f.code}).`;

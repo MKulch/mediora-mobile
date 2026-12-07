@@ -136,6 +136,71 @@ async function main(): Promise<void> {
     check('Л6 інше', t('internal_error') === 'Не вдалося увійти (internal_error).');
     // toFailure: message, що дорівнює коду (ApiError без message), — не message сервера
     check('toFailure: message = code не показується', loginErrorText(toFailure(err('invalid_credentials', 401))) === 'Неправильна пошта або пароль.');
+    check('Л6 bad_app_version', t('bad_app_version') === 'Помилка застосунку (bad_app_version). Напиши адміністратору.');
+  }
+
+  // MM-3 Т1: 426 app_update_required (Л3), помилки клієнта на старті (Л4)
+  const MSG = 'Онови застосунок, щоб продовжити.';
+  const e426 = () => Object.assign(new Error(MSG), { code: 'app_update_required', status: 426, minVersion: '9.9.9' });
+  const TOK: StoredToken = { token: 'tok-old', expires_at: '2027-01-01T00:00:00Z' };
+  {
+    const store = new FakeStore({ ...TOK });
+    const s = new Session(store, fakeApi({ me: e426() }));
+    await s.start();
+    const st = s.state;
+    check('426 старт: updateRequired', st.kind === 'updateRequired');
+    check('426 старт: токен лишився', store.value?.token === 'tok-old');
+    check('426 старт: canLogout', st.kind === 'updateRequired' && st.canLogout === true);
+    check('426 старт: minVersion і message', st.kind === 'updateRequired' && st.minVersion === '9.9.9' && st.message === MSG);
+    check('toFailure переносить minVersion', toFailure(e426()).minVersion === '9.9.9');
+    check('toFailure: minVersion нерядок — немає', toFailure(Object.assign(new Error('x'), { code: 'x', status: 426, minVersion: 9 })).minVersion === undefined);
+  }
+  {
+    // 426 на будь-якому authed-запиті після входу; прострочений токен зі старою версією — теж 426
+    const store = new FakeStore({ ...TOK });
+    const s = new Session(store, fakeApi({}));
+    await s.start();
+    let thrown: unknown = null;
+    try { await s.authed(async () => { throw e426(); }); } catch (e) { thrown = e; }
+    check('426 authed: помилку прокинуто', toFailure(thrown).status === 426);
+    check('426 authed: updateRequired', s.state.kind === 'updateRequired' && s.state.canLogout === true);
+    check('426 authed: токен лишився', store.value?.token === 'tok-old');
+  }
+  {
+    // вихід зі стану updateRequired
+    const calls: string[] = [];
+    const store = new FakeStore({ ...TOK });
+    const s = new Session(store, fakeApi({ me: e426() }, calls));
+    await s.start();
+    await s.logout();
+    check('вихід з updateRequired: logout викликано з токеном', calls.includes('logout:tok-old'));
+    check('вихід з updateRequired: токен стерто', store.value === null);
+    check('вихід з updateRequired: signedOut', s.state.kind === 'signedOut' && s.state.reason === 'no_token');
+  }
+  {
+    const store = new FakeStore();
+    const s = new Session(store, fakeApi({ login: e426() }));
+    await s.start();
+    const r = await s.login('a@b.c', 'pw');
+    check('426 вхід: ok false', !r.ok && r.error.status === 426);
+    check('426 вхід: updateRequired без виходу', s.state.kind === 'updateRequired' && s.state.canLogout === false);
+    check('426 вхід: токен не збережено', store.value === null);
+  }
+  for (const code of ['bad_app_version', 'mixed_auth', 'bad_origin']) {
+    const store = new FakeStore({ ...TOK });
+    const s = new Session(store, fakeApi({ me: err(code, 400) }));
+    await s.start();
+    check(`старт ${code}: appError з кодом`, s.state.kind === 'appError' && s.state.code === code);
+    check(`старт ${code}: токен лишився`, store.value?.token === 'tok-old');
+  }
+  {
+    const store = new FakeStore({ ...TOK });
+    const s = new Session(store, fakeApi({ me: err('network', 0) }));
+    await s.start();
+    check('MM-3 мережа на старті: offline', s.state.kind === 'offline');
+    const s2 = new Session(store, fakeApi({ me: err('unauthorized', 401) }));
+    await s2.start();
+    check('MM-3 401 на старті: session_ended, токен стерто', s2.state.kind === 'signedOut' && s2.state.reason === 'session_ended' && store.value === null);
   }
 }
 

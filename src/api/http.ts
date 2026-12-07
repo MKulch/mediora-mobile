@@ -5,25 +5,29 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { buildHeaders, parseRetryAfter } from './headers';
+import { appPlatform, buildHeaders, parseErrorBody, parseRetryAfter, type AppPlatform } from './headers';
 
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly retryAfter?: number;
+  readonly minVersion?: string;
 
-  constructor(code: string, status: number, message?: string, retryAfter?: number) {
+  constructor(code: string, status: number, message?: string, retryAfter?: number, minVersion?: string) {
     super(message ?? code);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.retryAfter = retryAfter;
+    this.minVersion = minVersion;
   }
 }
 
 export type RequestOptions = {
   method?: string;
   body?: unknown;
+  // MM-3 (Л1): тіло, якому потрібна платформа (вхід), — та сама, що в X-App-Platform.
+  bodyFor?: (platform: AppPlatform) => unknown;
   token?: string;
 };
 
@@ -45,13 +49,16 @@ function appVersion(): string {
 }
 
 export async function request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const platform = appPlatform(Platform.OS);
+  if (!platform) throw new ApiError('unsupported_platform', 0);
   const base = apiBaseUrl();
   if (!base) throw new ApiError('no_server', 0);
 
-  const body = opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+  const payload = opts.bodyFor ? opts.bodyFor(platform) : opts.body;
+  const body = payload !== undefined ? JSON.stringify(payload) : undefined;
   const headers = buildHeaders({
     appVersion: appVersion(),
-    platform: Platform.OS,
+    platform,
     token: opts.token,
     json: body !== undefined,
   });
@@ -74,13 +81,13 @@ export async function request<T = unknown>(path: string, opts: RequestOptions = 
     try { data = JSON.parse(text); } catch { data = null; }
   }
   if (!res.ok) {
-    const obj = (data && typeof data === 'object' ? data : {}) as { error?: unknown; message?: unknown };
-    const code = typeof obj.error === 'string' ? obj.error : `http_${res.status}`;
+    const eb = parseErrorBody(res.status, data);
     throw new ApiError(
-      code,
+      eb.code,
       res.status,
-      typeof obj.message === 'string' ? obj.message : undefined,
+      eb.message,
       parseRetryAfter(res.headers.get('Retry-After')),
+      eb.minVersion,
     );
   }
   return data as T;

@@ -1,5 +1,5 @@
 // MM-2 (Л3): ядро сесії — чистий модуль без react-native / expo; сховище й API —
-// параметрами (tokenStore.ts, authApi.ts). Контракт — Медіора docs/mobile/MOBILE.md §5.1–5.4.
+// параметрами (tokenStore.ts, authApi.ts). Контракт — Медіора docs/mobile/MOBILE.md §5.1–5.4, §5.7.
 // ⛔ токен у console / лог (правило 401). Тест — tests/session.test.ts.
 
 export type User = {
@@ -33,22 +33,37 @@ export type SessionState =
   | { kind: 'loading' }
   | { kind: 'signedOut'; reason: SignedOutReason }
   | { kind: 'signedIn'; user: User }
-  | { kind: 'offline' };
+  | { kind: 'offline' }
+  // MM-3 (Л3): 426 app_update_required (§5.7) — токен не стирається; canLogout — лише з токеном.
+  | { kind: 'updateRequired'; message: string | null; minVersion: string | null; canLogout: boolean }
+  // MM-3 (Л4): помилка клієнта на старті (bad_app_version, mixed_auth, bad_origin) — не «немає зв'язку».
+  | { kind: 'appError'; code: string };
 
 // Відмова у формі ApiError (http.ts) без імпорту транспорту.
-export type Failure = { code: string; status: number; message?: string; retryAfter?: number };
+export type Failure = { code: string; status: number; message?: string; retryAfter?: number; minVersion?: string };
+
+const CLIENT_ERRORS = new Set(['bad_app_version', 'mixed_auth', 'bad_origin']);
+
+function isUpdateRequired(f: Failure): boolean {
+  return f.status === 426;
+}
+
+function updateState(f: Failure, canLogout: boolean): SessionState {
+  return { kind: 'updateRequired', message: f.message ?? null, minVersion: f.minVersion ?? null, canLogout };
+}
 
 export type LoginResult = { ok: true } | { ok: false; error: Failure };
 
 export function toFailure(e: unknown): Failure {
   if (e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string') {
-    const o = e as { code: string; status?: unknown; message?: unknown; retryAfter?: unknown };
+    const o = e as { code: string; status?: unknown; message?: unknown; retryAfter?: unknown; minVersion?: unknown };
     const message = typeof o.message === 'string' && o.message !== o.code ? o.message : undefined;
     return {
       code: o.code,
       status: typeof o.status === 'number' ? o.status : 0,
       message,
       retryAfter: typeof o.retryAfter === 'number' ? o.retryAfter : undefined,
+      minVersion: typeof o.minVersion === 'string' ? o.minVersion : undefined,
     };
   }
   return { code: 'unknown', status: 0 };
@@ -73,7 +88,8 @@ export class Session {
     return next;
   }
 
-  // Будь-який запит з токеном — через authed: 401 → токен стерто, «сесію завершено».
+  // Будь-який запит з токеном — через authed: 401 → токен стерто, «сесію завершено»;
+  // 426 → «Онови застосунок», токен лишається (MM-3, Л3а).
   async authed<T>(fn: (token: string) => Promise<T>): Promise<T> {
     const token = this.token;
     if (!token) {
@@ -88,6 +104,8 @@ export class Session {
         this.token = null;
         await this.store.clear().catch(() => {});
         this.set({ kind: 'signedOut', reason: 'session_ended' });
+      } else if (isUpdateRequired(f)) {
+        this.set(updateState(f, true));
       }
       throw e;
     }
@@ -106,7 +124,10 @@ export class Session {
       const me = await this.authed((t) => this.api.me(t));
       return this.set({ kind: 'signedIn', user: me.user });
     } catch (e) {
-      if (toFailure(e).status === 401) return this.state;
+      const f = toFailure(e);
+      // 401 і 426 — стан уже поставив authed (Л3б).
+      if (f.status === 401 || isUpdateRequired(f)) return this.state;
+      if (CLIENT_ERRORS.has(f.code)) return this.set({ kind: 'appError', code: f.code });
       // Мережа, no_server, 5xx — токен лишається, екран «немає зв'язку».
       return this.set({ kind: 'offline' });
     }
@@ -117,7 +138,10 @@ export class Session {
     try {
       res = await this.api.login(email, password);
     } catch (e) {
-      return { ok: false, error: toFailure(e) };
+      const f = toFailure(e);
+      // 426 на вході — токена немає, вийти нема з чого (Л3в).
+      if (isUpdateRequired(f)) this.set(updateState(f, false));
+      return { ok: false, error: f };
     }
     try {
       await this.store.save({ token: res.token, expires_at: res.expires_at });
