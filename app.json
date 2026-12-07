@@ -25,7 +25,13 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.902456577640-oqtdn8ppah0kq0k7pjhphk7jrheurgls"
+        }
+      ]
     ],
     "extra": {
       "eas": {

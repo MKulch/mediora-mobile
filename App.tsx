@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError, request } from './src/api/http';
 import { authApi } from './src/auth/authApi';
+import { signInWithGoogle } from './src/auth/googleSignIn';
 import { Session, type SessionState } from './src/auth/session';
 import { secureTokenStore } from './src/auth/tokenStore';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -83,6 +84,7 @@ export default function App() {
         <LoginScreen
           sessionEnded={state.reason === 'session_ended'}
           onLogin={(email, password) => session.login(email, password)}
+          onGoogle={() => signInWithGoogle(session)}
         />
       );
       break;
