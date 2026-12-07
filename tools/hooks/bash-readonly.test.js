@@ -25,7 +25,7 @@ function checkIf(cond, why, name, ok, extra) {
 
 // Ф5 — дослівно (бектики підставлено через ${BT}, решта байтів — як у сесії).
 const F5 = [
-  String.raw`cd /c/Work/billing-center/tools/hooks && F=bash-readonly.test.js; sed -n '136,147p' $F | cut -c1-330; echo ----; sed -n '391p;399p' $F; echo ----; sed -n '153p' $F | cut -c200-700`,
+  String.raw`cd /c/Work/mediora-mobile/tools/hooks && F=bash-readonly.test.js; sed -n '136,147p' $F | cut -c1-330; echo ----; sed -n '391p;399p' $F; echo ----; sed -n '153p' $F | cut -c200-700`,
   String.raw`git branch --show-current && git fetch -q && git rev-parse HEAD origin/main && git merge-base --is-ancestor af66c0c HEAD && echo ANC_OK; echo "cached:"; git diff --cached --stat; echo "status:"; git status --porcelain; echo "pp diff:"; git diff --stat -- PROJECT_PLAN.md; for n in 113 123 134; do echo "$n: $(grep -cE "^$n\. " RULES.md)"; done`,
   String.raw`awk -v n=123 'index($0, n". ")==1 {p=1; print; next} p && /^[0-9]+(а)?\. / {exit} p' RULES.md | head -c 3000; echo; echo ===; f=docs/sofi/SOFI.md; for s in 'на проді — з наступним накатом.' 'спершу кнопка-посилання, шлях меню — запасний;' 'автоперевірки (слово «картк…», «ви адміністратор»)' 'Картка ${BT}docs/features/tasks/bitrix-import.md${BT} (від контуру Bitrix) — у корпусі Софі на деві; на проді — з наступним накатом.' '## 7. Послідовність блоків' '## 8. Метрики й евали' '## 15. Наступні кроки' '## 16. Розвідка фундаменту'; do echo "$(grep -c -F -- "$s" $f) :: $s"; done; echo ===; for s in 'далі — ${BT}messenger_qa@7${BT}, маршрути карток, вкладки «Налаштування → Софі» (+ «Оцінки»). Усе — ${BT}docs/sofi/SOFI.md${BT}.' '${BT}docs: накати 01.10 (ніч — Софі і Bitrix 153/154; день — особи 158), підсумок контуру Bitrix, журнал Софі${BT} (2026-10-01)'; do echo "$(grep -c -F -- "$s" PROJECT_PLAN.md) :: $s"; done; grep -n -F -e '## 7. Послідовність блоків' -e '## 8. Метрики й евали' -e '## 15. Наступні кроки' -e '## 16. Розвідка фундаменту' -e 'на проді — з наступним накатом.' $f`,
 ];
@@ -34,7 +34,7 @@ const F5 = [
 const F2 = String.raw`grep -n -E 'crumbs|page__title|svelte:head|isAdmin|role|getModuleState|<div class="page"' web/src/routes/settings/sofi/console/+page.svelte | head -20; echo ---; grep -n -E 'getSofiGaps|listGaps|errorText|status === 404|\$effect|export|\$props|id="gaps"|Card ' web/src/lib/sofi/settings/SofiGapsSettings.svelte | head; echo ---; grep -n -i 'sofi' web/src/routes/settings/+page.svelte; echo ---; grep -n 'sofi_' web/src/lib/notificationLinks.ts; echo ---; grep -rln 'Простори' web/src/routes/work-items web/src/lib --include=*.svelte | head`;
 
 // Ф2 (промпт власника 2026-10-01, коло 2) — дослівно: node --check у ланцюжку.
-const F2B = String.raw`cd C:/Work/billing-center && ls migrations | grep -E '^15[0-9]|^16'; grep -ln "CREATE TABLE IF NOT EXISTS work_item_statuses\|CREATE TABLE work_item_statuses" migrations/*.sql; grep -n "in_progress\|deferred\|'done'" migrations/*work_item*.sql | head; node --check tools/hooks/block-git-danger.js && node --check tools/hooks/block-prod-paths.js && node --check tools/hooks/bash-readonly.js && node --check tests/hooks-harness.js && node --check tools/hooks/notify.js && echo OK`;
+const F2B = String.raw`cd C:/Work/mediora-mobile && ls migrations | grep -E '^15[0-9]|^16'; grep -ln "CREATE TABLE IF NOT EXISTS work_item_statuses\|CREATE TABLE work_item_statuses" migrations/*.sql; grep -n "in_progress\|deferred\|'done'" migrations/*work_item*.sql | head; node --check tools/hooks/block-git-danger.js && node --check tools/hooks/block-prod-paths.js && node --check tools/hooks/bash-readonly.js && node --check tools/hooks/block-duplicate-session.js && node --check tools/hooks/notify.js && echo OK`;
 
 const ALLOW = F5.concat([
   F2,
@@ -43,7 +43,7 @@ const ALLOW = F5.concat([
   'echo "exit=$?"; echo rc=$?',
   'git status --porcelain -uall',
   'git status -uno',
-  'git -C C:/Work/billing-center diff -- tools/hooks/bash-readonly.js',
+  'git -C C:/Work/mediora-mobile diff -- tools/hooks/bash-readonly.js',
   'git -C tools log -1 -- hooks/bash-readonly.js',
   'git --no-pager -C . log -1',
   'grep -rn x tools/hooks --exclude-dir=node* --exclude=*.md',
