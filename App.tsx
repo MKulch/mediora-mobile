@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,6 +9,7 @@ import { Session, type SessionState } from './src/auth/session';
 import { secureTokenStore } from './src/auth/tokenStore';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { UpdateScreen } from './src/screens/UpdateScreen';
 
 // MM-2 (Л5): навігація — станом сесії, без бібліотеки.
 export default function App() {
@@ -48,6 +50,28 @@ export default function App() {
       screen = (
         <View style={styles.container}>
           <Text style={styles.text}>Немає зв'язку з Медіорою.</Text>
+          <Pressable style={styles.button} onPress={() => void session.start()}>
+            <Text style={styles.buttonText}>Спробувати ще</Text>
+          </Pressable>
+        </View>
+      );
+      break;
+    case 'updateRequired':
+      screen = (
+        <UpdateScreen
+          message={state.message}
+          minVersion={state.minVersion}
+          currentVersion={Constants.expoConfig?.version ?? '0.0.0'}
+          canLogout={state.canLogout}
+          onRetry={() => void session.start()}
+          onLogout={() => void session.logout()}
+        />
+      );
+      break;
+    case 'appError':
+      screen = (
+        <View style={styles.container}>
+          <Text style={styles.text}>{`Помилка застосунку (${state.code}). Напиши адміністратору.`}</Text>
           <Pressable style={styles.button} onPress={() => void session.start()}>
             <Text style={styles.buttonText}>Спробувати ще</Text>
           </Pressable>
