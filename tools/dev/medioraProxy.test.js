@@ -1,0 +1,99 @@
+'use strict';
+// MM-1: харнес проксі Metro → дев Медіори. Запуск: node tools/dev/medioraProxy.test.js
+const http = require('http');
+const { createMedioraProxy } = require('./medioraProxy');
+
+let pass = 0;
+let fail = 0;
+function check(name, ok, extra) {
+  if (ok) pass++; else { fail++; console.log('FAIL ' + name + (extra ? ' :: ' + extra : '')); }
+}
+
+function listen(server) {
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
+}
+
+function get(port, path, headers) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path, method: 'GET', headers: headers || {} }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function main() {
+  // Фальшивий сервер Медіори: запам'ятовує останній запит, ставить Set-Cookie.
+  let last = null;
+  const fake = http.createServer((req, res) => {
+    last = { url: req.url, headers: req.headers };
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'sid=secret; HttpOnly', 'X-Fake': '1' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  const fakePort = await listen(fake);
+
+  const proxy = createMedioraProxy({ target: 'http://127.0.0.1:' + fakePort });
+  const front = http.createServer((req, res) => proxy(req, res, () => { res.writeHead(299); res.end('next'); }));
+  const frontPort = await listen(front);
+
+  // 1. /__mediora/api/status доходить як /api/status; Origin, Referer, Cookie не доходять.
+  last = null;
+  const r1 = await get(frontPort, '/__mediora/api/status?x=1', {
+    Origin: 'http://evil.example', Referer: 'http://evil.example/page', Cookie: 'sid=abc',
+    Authorization: 'Bearer t', 'X-App-Version': '1.0.0', 'X-App-Platform': 'android',
+  });
+  check('status 200', r1.status === 200, String(r1.status));
+  check('path /api/status', last && last.url === '/api/status?x=1', last && last.url);
+  check('origin stripped', last && !('origin' in last.headers), last && last.headers.origin);
+  check('referer stripped', last && !('referer' in last.headers), last && last.headers.referer);
+  check('cookie stripped', last && !('cookie' in last.headers), last && last.headers.cookie);
+  check('authorization passed', last && last.headers.authorization === 'Bearer t');
+  check('x-app-version passed', last && last.headers['x-app-version'] === '1.0.0');
+  check('x-app-platform passed', last && last.headers['x-app-platform'] === 'android');
+  check('host = target', last && last.headers.host === '127.0.0.1:' + fakePort, last && last.headers.host);
+  check('set-cookie removed', !('set-cookie' in r1.headers), String(r1.headers['set-cookie']));
+  check('other headers kept', r1.headers['x-fake'] === '1');
+  check('body passed', r1.body === '{"ok":true}', r1.body);
+
+  // 2. Інші шляхи під /__mediora/ → 404, до сервера не доходять.
+  for (const p of ['/__mediora/x', '/__mediora/', '/__mediora/apix/status', '/__mediora/api/../x', '/__mediora/api/%2e%2e/x']) {
+    last = null;
+    const r = await get(frontPort, p);
+    check('404 ' + p, r.status === 404 && last === null, r.status + ' ' + (last && last.url));
+    if (p === '/__mediora/x') check('404 json', JSON.parse(r.body).error === 'not_found', r.body);
+  }
+
+  // 3. Інші шляхи — у next().
+  for (const p of ['/', '/index.bundle?platform=android', '/__mediora', '/api/status']) {
+    last = null;
+    const r = await get(frontPort, p);
+    check('next ' + p, r.status === 299 && r.body === 'next' && last === null, r.status + ' ' + r.body);
+  }
+
+  // 4. Недоступний сервер → 502 { error: 'dev_unreachable' }.
+  const tmp = http.createServer();
+  const deadPort = await listen(tmp);
+  await new Promise((r) => tmp.close(r));
+  const deadProxy = createMedioraProxy({ target: 'http://127.0.0.1:' + deadPort });
+  const front2 = http.createServer((req, res) => deadProxy(req, res, () => { res.writeHead(299); res.end(); }));
+  const front2Port = await listen(front2);
+  const r4 = await get(front2Port, '/__mediora/api/status');
+  let err4 = null;
+  try { err4 = JSON.parse(r4.body).error; } catch (e) { /* лишається null */ }
+  check('502 dev_unreachable', r4.status === 502 && err4 === 'dev_unreachable', r4.status + ' ' + r4.body);
+
+  // 5. Лише http:// як адреса дева.
+  let threw = false;
+  try { createMedioraProxy({ target: 'https://example.invalid' }); } catch (e) { threw = true; }
+  check('https target rejected', threw);
+
+  fake.close(); front.close(); front2.close();
+  console.log(pass + ' PASS / ' + fail + ' FAIL');
+  process.exitCode = fail ? 1 : 0;
+}
+
+main().catch((e) => { console.log('FAIL crash :: ' + (e && e.stack)); process.exitCode = 1; });
