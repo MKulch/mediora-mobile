@@ -1,6 +1,7 @@
 // MM-2 Т1: ядро сесії (Л3) з підробними сховищем і API; без react-native / expo.
 // Запуск: node --experimental-strip-types tests/session.test.ts
-import { Session } from '../src/auth/session.ts';
+import { loginErrorText } from '../src/auth/messages.ts';
+import { Session, toFailure } from '../src/auth/session.ts';
 import type { AuthApi, LoginResponse, StoredToken, TokenStore, User } from '../src/auth/session.ts';
 
 let pass = 0;
@@ -117,6 +118,24 @@ async function main(): Promise<void> {
     await s2.login('a', 'b');
     await s2.logout();
     check('вихід: токен стерто', store2.value === null);
+  }
+  // тексти помилок входу (Л6)
+  {
+    const t = (code: string, extra: { message?: string; retryAfter?: number } = {}) =>
+      loginErrorText({ code, status: 0, ...extra });
+    check('Л6 message сервера має перевагу', t('invalid_credentials', { message: 'Від сервера' }) === 'Від сервера');
+    check('Л6 invalid_credentials', t('invalid_credentials') === 'Неправильна пошта або пароль.');
+    check('Л6 account_disabled', t('account_disabled') === 'Обліковий запис вимкнено. Звернись до адміністратора.');
+    check('Л6 app_external_closed', t('app_external_closed') === 'Застосунок поки відкритий лише для співробітників.');
+    check('Л6 too_many_attempts 61 с → 2 хв', t('too_many_attempts', { retryAfter: 61 }) === 'Забагато спроб. Спробуй через 2 хв.');
+    check('Л6 too_many_attempts без Retry-After → 1 хв', t('too_many_attempts') === 'Забагато спроб. Спробуй через 1 хв.');
+    check('Л6 network', t('network') === 'Немає зв\'язку з Медіорою. Перевір інтернет і спробуй ще.');
+    check('Л6 no_server', t('no_server') === t('network'));
+    check('Л6 mixed_auth', t('mixed_auth') === 'Помилка застосунку (mixed_auth). Напиши адміністратору.');
+    check('Л6 bad_origin', t('bad_origin') === 'Помилка застосунку (bad_origin). Напиши адміністратору.');
+    check('Л6 інше', t('internal_error') === 'Не вдалося увійти (internal_error).');
+    // toFailure: message, що дорівнює коду (ApiError без message), — не message сервера
+    check('toFailure: message = code не показується', loginErrorText(toFailure(err('invalid_credentials', 401))) === 'Неправильна пошта або пароль.');
   }
 }
 

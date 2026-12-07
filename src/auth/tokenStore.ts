@@ -1,5 +1,5 @@
 // MM-2 (Л2): токен — лише в Keychain / Keystore (правило 401), лише цей пристрій;
-// один ключ на { token, expires_at }. ⛔ AsyncStorage, файли, логи, console.
+// один ключ на { token, expires_at }. ⛔ інші сховища, файли, логи, console.
 import * as SecureStore from 'expo-secure-store';
 
 import type { StoredToken, TokenStore } from './session';

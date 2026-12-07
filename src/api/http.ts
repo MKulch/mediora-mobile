@@ -27,7 +27,7 @@ export type RequestOptions = {
   token?: string;
 };
 
-// MM-2: адреса Metro — лише з hostUri (без deep import getDevServer).
+// MM-2: адреса Metro — лише з hostUri (без deep import внутрішнього модуля RN).
 function devOrigin(): string | null {
   const host = Constants.expoConfig?.hostUri?.split('/')[0];
   if (!host) return null;
