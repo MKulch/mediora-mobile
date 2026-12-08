@@ -16,8 +16,8 @@ const fs = (globalThis as unknown as { process: { getBuiltinModule(n: string): F
 const read = (p: string) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 const SCREENS = fs.readdirSync(new URL('../src/screens/', import.meta.url)).filter((f) => f.endsWith('.tsx'));
-check('екрани на місці', ['LoginScreen.tsx', 'UpdateScreen.tsx', 'StatusScreens.tsx', 'TabPlaceholder.tsx', 'ProfileScreen.tsx']
-  .every((f) => SCREENS.includes(f)));
+check('екрани на місці', ['LoginScreen.tsx', 'UpdateScreen.tsx', 'StatusScreens.tsx', 'TabPlaceholder.tsx', 'ProfileScreen.tsx',
+  'ChatsScreen.tsx', 'TabHeader.tsx'].every((f) => SCREENS.includes(f)));
 check('HomeScreen.tsx прибрано', !SCREENS.includes('HomeScreen.tsx'));
 const src: Record<string, string> = {};
 for (const f of SCREENS) src[f] = read('src/screens/' + f);
@@ -103,13 +103,12 @@ check('(tabs)/_layout.tsx: порядок Чати → Сповіщення → 
   const a = s.indexOf("name: 'index'"), b = s.indexOf("name: 'notifications'"), c = s.indexOf("name: 'tasks'");
   return a >= 0 && a < b && b < c;
 })());
-hasRoute('(tabs)/index.tsx', ['title="Чати"', 'text="Тут будуть твої особисті чати й групи з Медіори."']);
+hasRoute('(tabs)/index.tsx', ['<ChatsScreen />']);
 hasRoute('(tabs)/notifications.tsx', ['title="Сповіщення"', 'text="Згадки, нові завдання й нагадування — ті самі, що в дзвіночку Медіори."']);
 hasRoute('(tabs)/tasks.tsx', ['title="Мої завдання"', 'text="Завдання, де ти виконавець, з термінами й статусами."']);
-has('TabPlaceholder.tsx', [
-  '>Скоро тут<', 'accessibilityLabel="Профіль"', 'accessibilityRole="header"', 'accessibilityRole="button"',
-  "router.push('/profile')", 'insets="top"', 'accessible={false}', 'maxWidth: 320', '<Screen scroll',
-]);
+has('TabPlaceholder.tsx', ['>Скоро тут<', 'insets="top"', 'accessible={false}', 'maxWidth: 320', '<Screen scroll', '<TabHeader title={title} />']);
+// MM-7a (Б): заголовок вкладок — спільний TabHeader.tsx.
+has('TabHeader.tsx', ['accessibilityLabel="Профіль"', 'accessibilityRole="header"', 'accessibilityRole="button"', "router.push('/profile')"]);
 has('ProfileScreen.tsx', [
   "'Вийти з Медіори на цьому телефоні?'", "text: 'Скасувати', style: 'cancel'", "text: 'Вийти', style: 'destructive'",
   'variant="destructive" label="Вийти"', '`Версія ${version}`', 'accessibilityRole="header"', '__DEV__ && devLine',
@@ -126,7 +125,7 @@ check(`${profile}: radiogroup — рівно 1`, (src[profile].match(/accessibil
 check(`${profile}: варіанти теми — масив із трьох у порядку system → light → dark`,
   /THEME_OPTIONS[^=]*=\s*\[\s*\{\s*value: 'system', label: 'Як у системі' \},\s*\{\s*value: 'light', label: 'Світла' \},\s*\{\s*value: 'dark', label: 'Темна' \},\s*\]/
     .test(src[profile]));
-has('TabPlaceholder.tsx', ['<Avatar', 'size={32}', 'accessibilityLabel="Профіль"', 'useSession()']);
+has('TabHeader.tsx', ['<Avatar', 'size={32}', 'accessibilityLabel="Профіль"', 'useSession()']);
 const pref = read('src/theme/preference.ts');
 check('src/theme/preference.ts: ключ mediora.themePreference', pref.includes("'mediora.themePreference'"));
 const avatar = read('src/ui/Avatar.tsx');
@@ -156,7 +155,18 @@ has('PushBanner.tsx', [
   "'Сповіщення вимкнено'", "'Увімкни їх у налаштуваннях телефона.'", 'label="Відкрити налаштування"',
   '<Button', 'notifications-outline', 'accessible={false}', 'variant="secondary"', "flexWrap: 'wrap'", 'usePush()',
 ]);
-has('TabPlaceholder.tsx', ['<PushBanner />']);
+has('TabHeader.tsx', ['<PushBanner />']);
+check('TabPlaceholder.tsx: без власного заголовка й PushBanner', !/<PushBanner|router\.push/.test(src['TabPlaceholder.tsx']));
+// MM-7a (Б): екран «Чати» (Л7, Л8); заборони Л9 — циклом по SCREENS вище.
+has('ChatsScreen.tsx', [
+  "'Усі'", "'Непрочитані'", "'Групи'", 'accessibilityLabel="Фільтр чатів"', '>Чекають на тебе<', "'@ тебе'", "'питання'",
+  "'особисто'", `"Немає зв'язку з Медіорою."`, "'Не вдалося завантажити чати.'", 'label="Спробувати ще"',
+  `"Немає зв'язку. Показуємо те, що вже завантажено."`, "'Не вдалося оновити. Показуємо те, що вже завантажено.'",
+  '>Розмов ще немає<', '>Тут будуть твої особисті чати й групи з Медіори.<', "'Усе прочитано'", "'Груп поки немає'",
+  'accessibilityLabel="Завантаження…"', '<TabHeader title="Чати" />', '<Screen insets="top">', 'FlatList', 'RefreshControl',
+  'accessibilityRole="radiogroup"', 'accessibilityRole="radio"', 'accessibilityState={{ checked }}', 'useMessenger()',
+  'waitingList(', 'rowLabel(', 'avatarUri(', 'accessibilityLiveRegion="polite"', 'progressBackgroundColor={c.surface}',
+]);
 
 // (ж) MM-7a (А): список чатів — дані лише в пам'яті (Л2), провайдер (Л5), значок вкладки (Л6).
 const MSG = fs.readdirSync(new URL('../src/messenger/', import.meta.url)).filter((f) => /\.tsx?$/.test(f));

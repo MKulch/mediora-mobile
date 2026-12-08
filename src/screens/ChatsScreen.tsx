@@ -1,0 +1,207 @@
+// MM-7a (Л7): вкладка «Чати» — список розмов з Медіори, фільтри, смуга «Чекають на тебе», «потягни, щоб оновити».
+// Розмова відкривається з MM-7b: рядки й картки поки не натискаються.
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+
+import {
+  avatarUri, badgeText, filterConversations, lastTime, previewText, rowLabel, timeLabel, waitingList,
+  type ChatFilter, type Conversation, type WaitingTag,
+} from '../messenger/messengerCore';
+import { useMessenger } from '../messenger/MessengerProvider';
+import { useTheme } from '../theme/ThemeProvider';
+import type { ColorName } from '../theme/tokens';
+import { AppText } from '../ui/AppText';
+import { Avatar } from '../ui/Avatar';
+import { Button } from '../ui/Button';
+import { Screen } from '../ui/Screen';
+import { TabHeader } from './TabHeader';
+
+const FILTERS: { value: ChatFilter; label: string }[] = [
+  { value: 'all', label: 'Усі' },
+  { value: 'unread', label: 'Непрочитані' },
+  { value: 'groups', label: 'Групи' },
+];
+const TAGS: Record<WaitingTag, { label: string; bg: ColorName; fg: ColorName }> = {
+  mention: { label: '@ тебе', bg: 'accent', fg: 'onAccent' },
+  question: { label: 'питання', bg: 'bubbleOther', fg: 'accentText' },
+  direct: { label: 'особисто', bg: 'bubbleOther', fg: 'text' },
+};
+// Згадки — з MM-7c; до того порожньо.
+const NO_MENTIONS: ReadonlySet<number> = new Set();
+
+export function ChatsScreen() {
+  const theme = useTheme();
+  const c = theme.colors;
+  const { conversations, loading, error, refresh } = useMessenger();
+  const [filter, setFilter] = useState<ChatFilter>('all');
+  const list = useMemo(() => filterConversations(conversations ?? [], filter), [conversations, filter]);
+  const waiting = useMemo(() => waitingList(conversations ?? [], NO_MENTIONS), [conversations]);
+  const now = new Date();
+
+  let body;
+  if (conversations === null && !error) {
+    body = (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={c.accent} accessibilityLabel="Завантаження…" />
+      </View>
+    );
+  } else if (conversations === null) {
+    body = (
+      <View style={[styles.center, { gap: theme.space.md }]}>
+        <AppText variant="body" style={styles.textCenter}>
+          {error === 'network' ? "Немає зв'язку з Медіорою." : 'Не вдалося завантажити чати.'}
+        </AppText>
+        <Button label="Спробувати ще" onPress={() => void refresh()} />
+      </View>
+    );
+  } else {
+    const header = (
+      <View style={{ gap: theme.space.md, paddingBottom: theme.space.sm }}>
+        {error ? (
+          <AppText variant="caption" color="textMuted" accessibilityLiveRegion="polite">
+            {error === 'network'
+              ? "Немає зв'язку. Показуємо те, що вже завантажено."
+              : 'Не вдалося оновити. Показуємо те, що вже завантажено.'}
+          </AppText>
+        ) : null}
+        <View accessibilityRole="radiogroup" accessibilityLabel="Фільтр чатів" style={[styles.wrap, { gap: theme.space.sm }]}>
+          {FILTERS.map((f) => {
+            const checked = f.value === filter;
+            return (
+              <Pressable
+                key={f.value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked }}
+                onPress={() => setFilter(f.value)}
+                hitSlop={theme.space.xs}
+                style={[styles.chip, {
+                  borderRadius: theme.radius.lg, paddingHorizontal: theme.space.md,
+                  backgroundColor: checked ? c.accent : c.surface, borderColor: checked ? c.accent : c.border,
+                }]}
+              >
+                <AppText variant="label" color={checked ? 'onAccent' : 'text'}>{f.label}</AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+        {filter === 'all' && waiting.length > 0 ? (
+          <View style={{ gap: theme.space.sm }}>
+            <AppText variant="caption" color="textMuted" accessibilityRole="header">Чекають на тебе</AppText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space.sm }}>
+              {waiting.map(({ conversation: w, tag }) => {
+                const t = TAGS[tag];
+                return (
+                  <View
+                    key={w.id}
+                    accessible
+                    accessibilityLabel={`${t.label}: ${w.title}. ${previewText(w)}`}
+                    style={[styles.card, { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md, padding: theme.space.md, gap: theme.space.xs }]}
+                  >
+                    <View style={[styles.row, { gap: theme.space.sm }]}>
+                      <Avatar name={w.title} pictureUrl={avatarUri(w.avatar_url)} size={28} />
+                      <View style={[styles.pill, { backgroundColor: c[t.bg], paddingHorizontal: theme.space.sm }]}>
+                        <AppText variant="caption" color={t.fg}>{t.label}</AppText>
+                      </View>
+                    </View>
+                    <AppText variant="label" numberOfLines={1}>{w.title}</AppText>
+                    <AppText variant="body" color="textMuted" numberOfLines={2}>{previewText(w)}</AppText>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    );
+    body = (
+      <FlatList
+        data={list}
+        keyExtractor={(item) => String(item.id)}
+        ListHeaderComponent={header}
+        renderItem={({ item }) => <ChatRow c={item} now={now} />}
+        ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border, marginLeft: 48 + theme.space.md }]} />}
+        ListEmptyComponent={<Empty filter={filter} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={() => void refresh()}
+            colors={[c.accent]}
+            tintColor={c.accent}
+            progressBackgroundColor={c.surface}
+          />
+        }
+      />
+    );
+  }
+
+  return (
+    <Screen insets="top">
+      <TabHeader title="Чати" />
+      {body}
+    </Screen>
+  );
+}
+
+function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const unread = chat.unread_count > 0;
+  const badge = badgeText(chat.unread_count);
+  return (
+    <View accessible accessibilityLabel={rowLabel(chat, now)} style={[styles.row, { gap: theme.space.md, paddingVertical: theme.space.sm }]}>
+      <Avatar name={chat.title} pictureUrl={avatarUri(chat.avatar_url)} size={48} />
+      <View style={[styles.fill, { gap: theme.space.xs }]}>
+        <View style={[styles.row, { gap: theme.space.xs }]}>
+          <AppText variant={unread ? 'bodyStrong' : 'body'} numberOfLines={1} style={styles.shrink}>{chat.title}</AppText>
+          {chat.pinned ? <Ionicons name="pin" size={14} color={c.textMuted} accessible={false} /> : null}
+          {chat.muted ? <Ionicons name="notifications-off-outline" size={16} color={c.textMuted} accessible={false} /> : null}
+          <View style={styles.fill} />
+          <AppText variant="caption" color={unread && !chat.muted ? 'accentText' : 'textMuted'}>{timeLabel(lastTime(chat), now)}</AppText>
+        </View>
+        <View style={[styles.row, { gap: theme.space.sm }]}>
+          <AppText variant="body" color="textMuted" numberOfLines={1} style={styles.fill}>{previewText(chat)}</AppText>
+          {badge ? (
+            <View style={[styles.pill, styles.count, { backgroundColor: chat.muted ? c.bubbleOther : c.accent, paddingHorizontal: theme.space.xs }]}>
+              <AppText variant="caption" color={chat.muted ? 'text' : 'onAccent'}>{badge}</AppText>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Empty({ filter }: { filter: ChatFilter }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.empty, { gap: theme.space.sm, paddingVertical: theme.space.xl }]}>
+      <View accessible={false} importantForAccessibility="no-hide-descendants">
+        <Ionicons name="chatbubbles" size={48} color={theme.colors.accent} />
+      </View>
+      {filter === 'all' ? (
+        <>
+          <AppText variant="subtitle" style={styles.textCenter}>Розмов ще немає</AppText>
+          <AppText variant="body" color="textMuted" style={styles.textCenter}>Тут будуть твої особисті чати й групи з Медіори.</AppText>
+        </>
+      ) : (
+        <AppText variant="subtitle" style={styles.textCenter}>{filter === 'unread' ? 'Усе прочитано' : 'Груп поки немає'}</AppText>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  textCenter: { textAlign: 'center' },
+  chip: { minHeight: 40, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  card: { width: 240, borderWidth: StyleSheet.hairlineWidth },
+  pill: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  count: { minWidth: 22, minHeight: 22 },
+  sep: { height: StyleSheet.hairlineWidth },
+  empty: { alignItems: 'center', justifyContent: 'center' },
+});

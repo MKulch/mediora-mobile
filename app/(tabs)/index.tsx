@@ -1,6 +1,6 @@
-// MM-5c (Л3, Л6): вкладка «Чати» (адреса /) — порожній стан.
-import { TabPlaceholder } from '../../src/screens/TabPlaceholder';
+// MM-5c (Л3), MM-7a (Л7б): вкладка «Чати» (адреса /) — список розмов з Медіори.
+import { ChatsScreen } from '../../src/screens/ChatsScreen';
 
 export default function Chats() {
-  return <TabPlaceholder title="Чати" icon="chatbubbles" text="Тут будуть твої особисті чати й групи з Медіори." />;
+  return <ChatsScreen />;
 }
