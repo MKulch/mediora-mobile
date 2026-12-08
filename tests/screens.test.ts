@@ -135,5 +135,20 @@ for (const s of ['accessible={false}', 'accessibilityIgnoresInvertColors', 'onEr
   check(`src/ui/Avatar.tsx: містить ${s}`, avatar.includes(s));
 }
 
+// (є) MM-6: пуші (Л5, Л9)
+const PUSH = fs.readdirSync(new URL('../src/push/', import.meta.url)).filter((f) => /\.tsx?$/.test(f));
+check('src/push: PushProvider.tsx, pushCore.ts, devicesApi.ts на місці',
+  ['PushProvider.tsx', 'pushCore.ts', 'devicesApi.ts'].every((f) => PUSH.includes(f)));
+const pushSrc: Record<string, string> = {};
+for (const f of PUSH) pushSrc[f] = read('src/push/' + f);
+for (const s of ['DEFAULT_ACTION_IDENTIFIER', "'default'", 'Сповіщення', 'dismissAllNotificationsAsync', 'StoreClient']) {
+  check(`src/push/PushProvider.tsx: містить ${s}`, (pushSrc['PushProvider.tsx'] ?? '').includes(s));
+}
+for (const f of PUSH) {
+  check(`src/push/${f}: без console.`, !/console\./.test(pushSrc[f]));
+  check(`src/push/${f}: без /app/devices/current`, !pushSrc[f].includes('/app/devices/current'));
+}
+hasRoute('_layout.tsx', ['<PushProvider>', '<PushRouteHandler />']);
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

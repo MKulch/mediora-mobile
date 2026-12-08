@@ -1,0 +1,53 @@
+// MM-6 Т1 (Л3, Л9): чисте ядро пушів. Запуск: node --experimental-strip-types tests/push.test.ts
+import { bannerFor, isExpoPushToken, isSilentPush, pushRoute } from '../src/push/pushCore.ts';
+
+let pass = 0;
+let fail = 0;
+function check(name: string, ok: boolean): void {
+  if (ok) pass++;
+  else { fail++; console.log('FAIL: ' + name); }
+}
+
+// pushRoute
+check('message → /', pushRoute({ type: 'message', url: '/mediora/messenger?c=1&m=2', conversation_id: 1, message_id: 2 }) === '/');
+check('message_mention → /', pushRoute({ type: 'message_mention', conversation_id: 1, message_id: 2 }) === '/');
+check('task → /tasks', pushRoute({ type: 'task', url: '/mediora/work-items?wi=5' }) === '/tasks');
+check('notification → /notifications', pushRoute({ type: 'notification', url: '/x' }) === '/notifications');
+check('read → null', pushRoute({ type: 'read', conversation_id: 1, up_to_message_id: 2 }) === null);
+check("невідомий type 'foo' → /notifications", pushRoute({ type: 'foo' }) === '/notifications');
+for (const [name, v] of [['null', null], ['undefined', undefined], ["'message'", 'message'], ['{}', {}], ['{type:1}', { type: 1 }]] as [string, unknown][]) {
+  check(`pushRoute(${name}) → null`, pushRoute(v) === null);
+}
+
+// isSilentPush
+check('isSilentPush read — так', isSilentPush({ type: 'read' }) === true);
+check('isSilentPush message — ні', isSilentPush({ type: 'message' }) === false);
+check('isSilentPush null — ні', isSilentPush(null) === false);
+
+// isExpoPushToken
+check('ExponentPushToken[abc] — так', isExpoPushToken('ExponentPushToken[abc]'));
+check('ExpoPushToken[abc] — так', isExpoPushToken('ExpoPushToken[abc]'));
+check('ExponentPushToken[] — ні', !isExpoPushToken('ExponentPushToken[]'));
+check('abc — ні', !isExpoPushToken('abc'));
+check("'' — ні", !isExpoPushToken(''));
+check('null — ні', !isExpoPushToken(null));
+const long = 'ExponentPushToken[' + 'a'.repeat(257 - 'ExponentPushToken[]'.length) + ']';
+check('довжина 257 — справді 257', long.length === 257);
+check('257 знаків — ні', !isExpoPushToken(long));
+check('256 знаків — так', isExpoPushToken(long.slice(0, 255) + ']'));
+
+// bannerFor — уся матриця Л3
+check('null → none', bannerFor(null, false) === 'none');
+check('null, dismissed → none', bannerFor(null, true) === 'none');
+for (const can of [true, false]) {
+  check(`granted (canAskAgain ${can}) → none`, bannerFor({ status: 'granted', canAskAgain: can }, false) === 'none');
+  check(`undetermined (canAskAgain ${can}) → ask`, bannerFor({ status: 'undetermined', canAskAgain: can }, false) === 'ask');
+  for (const status of ['granted', 'undetermined', 'denied'] as const) {
+    check(`${status} (canAskAgain ${can}), dismissed → none`, bannerFor({ status, canAskAgain: can }, true) === 'none');
+  }
+}
+check('denied + canAskAgain → ask', bannerFor({ status: 'denied', canAskAgain: true }, false) === 'ask');
+check('denied без canAskAgain → settings', bannerFor({ status: 'denied', canAskAgain: false }, false) === 'settings');
+
+console.log(`${pass} PASS / ${fail} FAIL`);
+if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

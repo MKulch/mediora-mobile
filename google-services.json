@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "902456577640",
+    "project_id": "mediora-496617",
+    "storage_bucket": "mediora-496617.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:902456577640:android:8d341e3c48a0ab96b635dd",
+        "android_client_info": {
+          "package_name": "ua.com.medias.mediora"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "902456577640-vdodrjjarat88g6e40nsb79ibch3g4gk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCJnXURkyaPt1PtqAR8KmFwfSL6BW6bVTU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "902456577640-vdodrjjarat88g6e40nsb79ibch3g4gk.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "902456577640-oqtdn8ppah0kq0k7pjhphk7jrheurgls.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "ua.com.medias.mediora"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

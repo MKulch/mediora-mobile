@@ -25,7 +25,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "ua.com.medias.mediora"
+      "package": "ua.com.medias.mediora",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -50,7 +51,15 @@
           }
         }
       ],
-      "expo-router"
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#5e6ad2",
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "extra": {
       "eas": {

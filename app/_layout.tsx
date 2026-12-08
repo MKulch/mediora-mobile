@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
+import { PushProvider, PushRouteHandler } from '../src/push/PushProvider';
 import { LoadingScreen, RetryScreen } from '../src/screens/StatusScreens';
 import { UpdateScreen } from '../src/screens/UpdateScreen';
 import { loadPreference } from '../src/theme/preference';
@@ -32,7 +33,9 @@ export default function RootLayout() {
   // Сесія стартує одразу, паралельно зі шрифтами (як в App.tsx до MM-5c).
   return (
     <SessionProvider>
-      <Root />
+      <PushProvider>
+        <Root />
+      </PushProvider>
     </SessionProvider>
   );
 }
@@ -104,6 +107,8 @@ function RootNavigator() {
   const signedIn = state.kind === 'signedIn';
   const c = theme.colors;
   return (
+    <>
+    {signedIn ? <PushRouteHandler /> : null}
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" />
@@ -123,5 +128,6 @@ function RootNavigator() {
         <Stack.Screen name="login" />
       </Stack.Protected>
     </Stack>
+    </>
   );
 }
