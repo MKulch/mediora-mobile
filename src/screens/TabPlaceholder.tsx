@@ -11,6 +11,7 @@ import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Screen } from '../ui/Screen';
+import { PushBanner } from './PushBanner';
 
 type Props = {
   title: string;
@@ -39,6 +40,7 @@ export function TabPlaceholder({ title, icon, text }: Props) {
           )}
         </Pressable>
       </View>
+      <PushBanner />
       <View style={[styles.body, { gap: theme.space.sm, paddingVertical: theme.space.xl }]}>
         <View accessible={false} importantForAccessibility="no-hide-descendants">
           <Ionicons name={icon} size={48} color={theme.colors.accent} />

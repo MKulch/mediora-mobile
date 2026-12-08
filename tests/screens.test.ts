@@ -149,6 +149,14 @@ for (const f of PUSH) {
   check(`src/push/${f}: без /app/devices/current`, !pushSrc[f].includes('/app/devices/current'));
 }
 hasRoute('_layout.tsx', ['<PushProvider>', '<PushRouteHandler />']);
+// MM-6 (Б): картка дозволу (Л6, Л7); заборони Л8 — циклом по SCREENS вище (PushBanner.tsx у src/screens).
+check('екран PushBanner.tsx на місці', SCREENS.includes('PushBanner.tsx'));
+has('PushBanner.tsx', [
+  "'Увімкни сповіщення'", "'Щоб не пропустити нові повідомлення й завдання.'", 'label="Увімкнути"', 'label="Не зараз"',
+  "'Сповіщення вимкнено'", "'Увімкни їх у налаштуваннях телефона.'", 'label="Відкрити налаштування"',
+  '<Button', 'notifications-outline', 'accessible={false}', 'variant="secondary"', "flexWrap: 'wrap'", 'usePush()',
+]);
+has('TabPlaceholder.tsx', ['<PushBanner />']);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
