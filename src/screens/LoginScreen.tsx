@@ -91,7 +91,6 @@ export function LoginScreen({ sessionEnded, version, onLogin, onGoogle }: Props)
         <View style={[styles.head, { gap: theme.space.sm }]}>
           <Image source={require('../../assets/brand/logo-tile.png')} style={styles.tile} accessible={false} />
           <AppText variant="title" accessibilityRole="header" style={styles.center}>Mediora</AppText>
-          <AppText variant="body" color="textMuted" style={styles.center}>Робочий акаунт Медіори</AppText>
         </View>
 
         <View accessibilityLiveRegion="polite">

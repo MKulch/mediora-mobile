@@ -6,17 +6,21 @@ import { useTheme } from '../theme/ThemeProvider';
 
 // MM-5a (Л8): екран — фон bg і відступи безпечних зон; scroll — прокрутка, keyboard — зсув над клавіатурою.
 // Android теж 'padding': з edge-to-edge (SDK 58) система не стискає вікно під клавіатуру.
-export function Screen({ children, scroll = false, keyboard = false, centered = false }: {
+// MM-5c: insets — які безпечні зони бере екран (верх віддає заголовок стека, низ — панель вкладок).
+export function Screen({ children, scroll = false, keyboard = false, centered = false, insets: edges = 'all' }: {
   children: ReactNode;
   scroll?: boolean;
   keyboard?: boolean;
   centered?: boolean;
+  insets?: 'all' | 'top' | 'bottom';
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const top = edges !== 'bottom' ? insets.top : 0;
+  const bottom = edges !== 'top' ? insets.bottom : 0;
   const pad = {
-    paddingTop: insets.top + theme.space.lg,
-    paddingBottom: insets.bottom + theme.space.lg,
+    paddingTop: top + theme.space.lg,
+    paddingBottom: bottom + theme.space.lg,
     paddingLeft: insets.left + theme.space.lg,
     paddingRight: insets.right + theme.space.lg,
   };

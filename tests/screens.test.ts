@@ -1,4 +1,4 @@
-// MM-5b Т1 (Л1, Л3–Л9): тексти й заборони екранів — читає вихідні файли як текст.
+// MM-5b Т1 (Л1, Л3–Л9), MM-5c Т1 (Л3–Л9, Л13): тексти й заборони екранів і маршрутів — читає вихідні файли як текст.
 // Запуск: node --experimental-strip-types tests/screens.test.ts
 let pass = 0;
 let fail = 0;
@@ -8,19 +8,34 @@ function check(name: string, ok: boolean): void {
 }
 
 // Без @types/node у проєкті: fs — через process.getBuiltinModule (Node ≥ 22.3).
-type Fs = { readFileSync(p: URL, enc: 'utf8'): string; readdirSync(p: URL): string[] };
+type Fs = {
+  readFileSync(p: URL, enc: 'utf8'): string;
+  readdirSync(p: URL, o?: { recursive: boolean }): string[];
+};
 const fs = (globalThis as unknown as { process: { getBuiltinModule(n: string): Fs } }).process.getBuiltinModule('node:fs');
 const read = (p: string) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 const SCREENS = fs.readdirSync(new URL('../src/screens/', import.meta.url)).filter((f) => f.endsWith('.tsx'));
-check('екранів — усі три на місці', ['HomeScreen.tsx', 'LoginScreen.tsx', 'UpdateScreen.tsx'].every((f) => SCREENS.includes(f)));
+check('екрани на місці', ['LoginScreen.tsx', 'UpdateScreen.tsx', 'StatusScreens.tsx', 'TabPlaceholder.tsx', 'ProfileScreen.tsx']
+  .every((f) => SCREENS.includes(f)));
+check('HomeScreen.tsx прибрано', !SCREENS.includes('HomeScreen.tsx'));
 const src: Record<string, string> = {};
 for (const f of SCREENS) src[f] = read('src/screens/' + f);
-const app = read('App.tsx');
 
-// (а) назва
-check('App.tsx: без «Mediora Mobile»', !app.includes('Mediora Mobile'));
-// (б) заборони стилів
+// MM-5c (Л3): маршрути — усі файли app/**/*.tsx (Windows дає \ у recursive).
+const ROUTES = fs.readdirSync(new URL('../app/', import.meta.url), { recursive: true })
+  .map((f) => f.replace(/\\/g, '/')).filter((f) => f.endsWith('.tsx'));
+const route: Record<string, string> = {};
+for (const f of ROUTES) route[f] = read('app/' + f);
+check('маршрути Л3 на місці', ['_layout.tsx', 'login.tsx', 'profile.tsx', '(tabs)/_layout.tsx', '(tabs)/index.tsx',
+  '(tabs)/notifications.tsx', '(tabs)/tasks.tsx'].every((f) => ROUTES.includes(f)));
+for (const f of ROUTES) {
+  if (f.endsWith('_layout.tsx')) continue;
+  const lines = route[f].split('\n').filter((l) => l.trim() !== '').length;
+  check(`app/${f}: тонка обгортка (${lines} ≤ 25 рядків)`, lines <= 25);
+}
+
+// (а) назва; (б) заборони стилів — екрани й маршрути (expo-constants — лише в екранах: версію дають маршрути).
 const BANNED: [string, RegExp][] = [
   ['«Mediora Mobile»', /Mediora Mobile/],
   ['шістнадцятковий колір', /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/],
@@ -28,20 +43,26 @@ const BANNED: [string, RegExp][] = [
   ["'black'", /'black'/],
   ['rgb(', /rgba?\(/],
   ['allowFontScaling={false}', /allowFontScaling=\{false\}/],
+  ['tabBarAllowFontScaling: false', /tabBarAllowFontScaling:\s*false/],
   ['maxFontSizeMultiplier', /maxFontSizeMultiplier/],
   ['fontWeight', /fontWeight/],
-  ['expo-constants', /expo-constants/],
 ];
-for (const f of SCREENS) for (const [name, re] of BANNED) check(`${f}: без ${name}`, !re.test(src[f]));
+for (const f of SCREENS) for (const [name, re] of [...BANNED, ['expo-constants', /expo-constants/] as [string, RegExp]]) {
+  check(`${f}: без ${name}`, !re.test(src[f]));
+}
+for (const f of ROUTES) for (const [name, re] of BANNED) check(`app/${f}: без ${name}`, !re.test(route[f]));
 
 function has(f: string, list: string[]) {
   for (const s of list) check(`${f}: містить ${s}`, src[f].includes(s));
+}
+function hasRoute(f: string, list: string[]) {
+  for (const s of list) check(`app/${f}: містить ${s}`, route[f].includes(s));
 }
 
 // (в) вхід
 const login = 'LoginScreen.tsx';
 has(login, [
-  '>Mediora<', 'Робочий акаунт Медіори', '>або<', '`Версія ${version}`',
+  '>Mediora<', '>або<', '`Версія ${version}`',
   'Увійти через Google', 'Входимо…', 'Сесію завершено. Увійди знову.', 'Вхід паролем (розробка)',
   '"Пошта"', '"Пароль"', "'Увійти'",
   'accessibilityLiveRegion="polite"', 'announceForAccessibility', 'BackHandler', 'sub.remove()',
@@ -50,22 +71,50 @@ has(login, [
   'maxWidth: 400', 'loginErrorText(',
 ]);
 check(`${login}: «Увійди своїм акаунтом» прибрано`, !src[login].includes('Увійди своїм акаунтом'));
+check(`${login}: «Робочий акаунт Медіори» прибрано`, !src[login].includes('Робочий акаунт Медіори'));
 const inputs = (src[login].match(/<TextInput\s/g) ?? []).length;
 const labels = (src[login].match(/accessibilityLabel=/g) ?? []).length;
 check(`${login}: кожне поле з accessibilityLabel (${inputs}/${labels})`, inputs >= 2 && inputs === labels);
-// (г) «Онови застосунок» і головний
+check('app/login.tsx: версія передається у LoginScreen',
+  /<LoginScreen[\s\S]*?version=\{Constants\.expoConfig\?\.version/.test(route['login.tsx']));
+// (г) «Онови застосунок»
 const update = 'UpdateScreen.tsx';
 has(update, [
   'Онови застосунок</', "'Онови застосунок, щоб продовжити.'", '`Твоя версія — ${currentVersion}, потрібна — ${minVersion} або новіша.`',
   'Встанови нову версію Mediora і відкрий застосунок знову.', 'label="Спробувати ще"', 'variant="secondary" label="Вийти"',
   'accessibilityRole="header"', 'accessible={false}', 'logo-tile.png', 'maxWidth: 400', '<Screen scroll centered>',
 ]);
-const home = 'HomeScreen.tsx';
-has(home, [
-  'variant="subtitle" accessibilityRole="header"', '{user.email}', 'variant="secondary" label="Вийти"', '__DEV__ && devLine',
-  'accessible={false}', 'logo-tile.png', 'maxWidth: 400', '<Screen scroll centered>',
+
+// (д) MM-5c: корінь, вкладки, порожні стани, профіль
+hasRoute('_layout.tsx', [
+  'SplashScreen.preventAutoHideAsync()', 'SPLASH_MAX_MS = 3000', 'FONTS_MAX_MS = 10000', "title: 'Профіль'",
+  "headerBackButtonDisplayMode: 'minimal'", 'headerShown: true', 'guard={signedIn}', 'guard={!signedIn}',
+  'name="(tabs)"', 'name="profile"', 'name="login"', '<SessionProvider>',
 ]);
-check('App.tsx: версія передається у LoginScreen', /<LoginScreen[\s\S]*?version=\{Constants\.expoConfig\?\.version/.test(app));
+check('app/_layout.tsx: Stack.Protected — двічі', (route['_layout.tsx'].match(/<Stack\.Protected\s/g) ?? []).length === 2);
+check('app/_layout.tsx: без ручних router.replace', !/router\.replace/.test(route['_layout.tsx']));
+hasRoute('(tabs)/_layout.tsx', [
+  'backBehavior="firstRoute"', "from 'expo-router/js-tabs'", 'headerShown: false', 'tabBarHideOnKeyboard: true',
+  "title: 'Чати'", "title: 'Сповіщення'", "title: 'Мої завдання'", 'tabBarAccessibilityLabel: t.title',
+  "'chatbubbles-outline'", "'chatbubbles'", "'notifications-outline'", "'notifications'", "'checkbox-outline'", "'checkbox'",
+]);
+check('(tabs)/_layout.tsx: порядок Чати → Сповіщення → Мої завдання', (() => {
+  const s = route['(tabs)/_layout.tsx'];
+  const a = s.indexOf("name: 'index'"), b = s.indexOf("name: 'notifications'"), c = s.indexOf("name: 'tasks'");
+  return a >= 0 && a < b && b < c;
+})());
+hasRoute('(tabs)/index.tsx', ['title="Чати"', 'text="Тут будуть твої особисті чати й групи з Медіори."']);
+hasRoute('(tabs)/notifications.tsx', ['title="Сповіщення"', 'text="Згадки, нові завдання й нагадування — ті самі, що в дзвіночку Медіори."']);
+hasRoute('(tabs)/tasks.tsx', ['title="Мої завдання"', 'text="Завдання, де ти виконавець, з термінами й статусами."']);
+has('TabPlaceholder.tsx', [
+  '>Скоро тут<', 'accessibilityLabel="Профіль"', 'accessibilityRole="header"', 'accessibilityRole="button"',
+  "router.push('/profile')", 'insets="top"', 'accessible={false}', 'maxWidth: 320', '<Screen scroll',
+]);
+has('ProfileScreen.tsx', [
+  "'Вийти з Медіори на цьому телефоні?'", "text: 'Скасувати', style: 'cancel'", "text: 'Вийти', style: 'destructive'",
+  'variant="destructive" label="Вийти"', '`Версія ${version}`', 'accessibilityRole="header"', '__DEV__ && devLine',
+  'insets="bottom"', '<Screen scroll',
+]);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

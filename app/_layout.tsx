@@ -1,0 +1,120 @@
+// MM-5c (Л4): корінь застосунку (expo-router) — перенесено з App.tsx: заставка, шрифти, сесія, службові стани.
+// Підшляхи, а не корінь пакета: корінь тягне в збірку всі 18 накреслень (~6 МБ), нам потрібні 4.
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
+import { useFonts } from '@expo-google-fonts/inter/useFonts';
+import Constants from 'expo-constants';
+import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect, useState } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { SessionProvider, useSession } from '../src/auth/SessionProvider';
+import { LoadingScreen, RetryScreen } from '../src/screens/StatusScreens';
+import { UpdateScreen } from '../src/screens/UpdateScreen';
+import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
+
+// MM-5a (Л7): заставка тримається до шрифтів і першого стану сесії (не довше 3 с від старту).
+// expo-router не ховає заставку сам, якщо її втримано тут (той самий нативний ExpoSplashScreen).
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const SPLASH_MAX_MS = 3000;
+// Запобіжник: шрифти не відповіли за 10 с — далі системним шрифтом, щоб заставка не висіла вічно.
+const FONTS_MAX_MS = 10000;
+
+export default function RootLayout() {
+  // Сесія стартує одразу, паралельно зі шрифтами (як в App.tsx до MM-5c).
+  return (
+    <SessionProvider>
+      <Root />
+    </SessionProvider>
+  );
+}
+
+function Root() {
+  const { state } = useSession();
+  const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const [splashTimeUp, setSplashTimeUp] = useState(false);
+  const [fontsTimeUp, setFontsTimeUp] = useState(false);
+  const fontsReady = fontsLoaded || fontError != null || fontsTimeUp;
+  const showUi = fontsReady && (state.kind !== 'loading' || splashTimeUp);
+
+  useEffect(() => {
+    const a = setTimeout(() => setSplashTimeUp(true), SPLASH_MAX_MS);
+    const b = setTimeout(() => setFontsTimeUp(true), FONTS_MAX_MS);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, []);
+
+  useEffect(() => {
+    if (showUi) SplashScreen.hideAsync().catch(() => {});
+  }, [showUi]);
+
+  // До готовності шрифтів (чи їхньої помилки) — жодного тексту: видно заставку.
+  if (!fontsReady) return null;
+
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider preference="system" fontsLoaded={fontsLoaded}>
+        <RootNavigator />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+// Службові стани — замість стека; вхід і вихід — охороною маршрутів (без ручних переходів).
+function RootNavigator() {
+  const { state, session } = useSession();
+  const theme = useTheme();
+  const version = Constants.expoConfig?.version ?? '0.0.0';
+
+  switch (state.kind) {
+    case 'loading':
+      return <LoadingScreen />;
+    case 'offline':
+      return <RetryScreen text="Немає зв'язку з Медіорою." onRetry={() => void session.start()} />;
+    case 'appError':
+      return (
+        <RetryScreen
+          text={`Помилка застосунку (${state.code}). Напиши адміністратору.`}
+          onRetry={() => void session.start()}
+        />
+      );
+    case 'updateRequired':
+      return (
+        <UpdateScreen
+          message={state.message}
+          minVersion={state.minVersion}
+          currentVersion={version}
+          canLogout={state.canLogout}
+          onRetry={() => void session.start()}
+          onLogout={() => void session.logout()}
+        />
+      );
+  }
+
+  const signedIn = state.kind === 'signedIn';
+  const c = theme.colors;
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
+      <Stack.Protected guard={signedIn}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="profile"
+          options={{
+            title: 'Профіль',
+            headerShown: true,
+            headerStyle: { backgroundColor: c.surface },
+            headerTintColor: c.accentText,
+            headerTitleStyle: { color: c.text, ...(theme.fontsLoaded ? { fontFamily: theme.type.subtitle.fontFamily } : null) },
+            headerBackButtonDisplayMode: 'minimal',
+          }}
+        />
+      </Stack.Protected>
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="login" />
+      </Stack.Protected>
+    </Stack>
+  );
+}

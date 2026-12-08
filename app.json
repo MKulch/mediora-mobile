@@ -7,6 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "scheme": "mediora",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "ua.com.medias.mediora",
@@ -48,7 +49,8 @@
             "backgroundColor": "#0b1022"
           }
         }
-      ]
+      ],
+      "expo-router"
     ],
     "extra": {
       "eas": {

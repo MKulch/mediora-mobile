@@ -28,8 +28,11 @@ check('android.adaptiveIcon — рівно чотири ключі', same(app.an
 }));
 const plugins: unknown[] = app.plugins;
 const pluginName = (p: unknown) => (Array.isArray(p) ? p[0] : p);
-check('plugins — рівно три в порядку Л4', same(plugins.map(pluginName),
-  ['expo-secure-store', '@react-native-google-signin/google-signin', 'expo-splash-screen']));
+// MM-5c (Л2): четвертим — expo-router (рядком, без опцій); схема адрес — mediora.
+check('plugins — рівно чотири в порядку MM-5c Л2', same(plugins,
+  [plugins[0], plugins[1], plugins[2], 'expo-router']) && same(plugins.map(pluginName),
+  ['expo-secure-store', '@react-native-google-signin/google-signin', 'expo-splash-screen', 'expo-router']));
+check('scheme = mediora', app.scheme === 'mediora');
 check('expo-splash-screen — рівно опції Л4', same((plugins[2] as unknown[])[1], {
   image: './assets/splash-icon.png', imageWidth: 200, backgroundColor: '#0b1022',
   dark: { image: './assets/splash-icon.png', backgroundColor: '#0b1022' },
