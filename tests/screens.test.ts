@@ -185,6 +185,13 @@ for (const s of ['session.authed(', 'AppState', 'parseConversations(']) {
   check(`src/messenger/MessengerProvider.tsx: містить ${s}`, (msgSrc['MessengerProvider.tsx'] ?? '').includes(s));
 }
 hasRoute('_layout.tsx', ['<MessengerProvider>']);
+// MM-7b (А): нитка розмови — ядро без react-native / expo; «прочитано» у списку (Л6). Заборони Л2 — циклом по MSG вище.
+check('src/messenger: threadCore.ts на місці', MSG.includes('threadCore.ts'));
+check('src/messenger/threadCore.ts: без react-native / expo', !/from '(react-native|expo)/.test(msgSrc['threadCore.ts'] ?? ''));
+check('src/messenger/MessengerProvider.tsx: містить markReadLocal', (msgSrc['MessengerProvider.tsx'] ?? '').includes('markReadLocal'));
+for (const s of ['/messages', '/read', "method: 'POST'", 'up_to_message_id']) {
+  check(`src/messenger/messengerApi.ts: містить ${s}`, (msgSrc['messengerApi.ts'] ?? '').includes(s));
+}
 hasRoute('(tabs)/_layout.tsx', ['tabBarBadge', 'badgeText(', 'Чати, непрочитаних розмов: ', 'c.badge', 'c.onBadge']);
 
 console.log(`${pass} PASS / ${fail} FAIL`);

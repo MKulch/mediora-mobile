@@ -14,6 +14,7 @@ type MessengerContextValue = {
   error: string | null;
   unread: number;
   refresh(): Promise<void>;
+  markReadLocal(id: number, upTo: number): void;
 };
 
 const MessengerContext = createContext<MessengerContextValue | null>(null);
@@ -67,9 +68,18 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   const refresh = useCallback(() => load(true), [load]);
+  // MM-7b (Л6): відкрита розмова прочитана — лічильник гасне одразу, курсор лише вперед.
+  const markReadLocal = useCallback((id: number, upTo: number) => {
+    setConversations((list) => {
+      if (!list || !list.some((c) => c.id === id)) return list;
+      return list.map((c) => (c.id === id
+        ? { ...c, unread_count: 0, last_read_message_id: Math.max(c.last_read_message_id ?? upTo, upTo) }
+        : c));
+    });
+  }, []);
   const value = useMemo<MessengerContextValue>(
-    () => ({ conversations, loading, error, unread: unreadChats(conversations ?? []), refresh }),
-    [conversations, loading, error, refresh],
+    () => ({ conversations, loading, error, unread: unreadChats(conversations ?? []), refresh, markReadLocal }),
+    [conversations, loading, error, refresh, markReadLocal],
   );
   return <MessengerContext.Provider value={value}>{children}</MessengerContext.Provider>;
 }

@@ -9,14 +9,16 @@ function pushType(data: unknown): string | null {
   return typeof t === 'string' ? t : null;
 }
 
-// Вкладка за data.type (§5.10): розмова й завдання за url — з їхніми екранами (поки немає).
+// Маршрут за data.type (§5.10): повідомлення — у розмову за conversation_id (MM-7b), завдання — вкладка.
 export function pushRoute(data: unknown): string | null {
   const t = pushType(data);
   if (t === null) return null;
   switch (t) {
     case 'message':
-    case 'message_mention':
-      return '/';
+    case 'message_mention': {
+      const id = (data as { conversation_id?: unknown }).conversation_id;
+      return typeof id === 'number' && Number.isInteger(id) && id > 0 ? '/chat/' + id : '/';
+    }
     case 'task':
       return '/tasks';
     case 'read':

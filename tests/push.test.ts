@@ -9,8 +9,13 @@ function check(name: string, ok: boolean): void {
 }
 
 // pushRoute
-check('message → /', pushRoute({ type: 'message', url: '/mediora/messenger?c=1&m=2', conversation_id: 1, message_id: 2 }) === '/');
-check('message_mention → /', pushRoute({ type: 'message_mention', conversation_id: 1, message_id: 2 }) === '/');
+check('message → /chat/1', pushRoute({ type: 'message', url: '/mediora/messenger?c=1&m=2', conversation_id: 1, message_id: 2 }) === '/chat/1');
+check('message_mention → /chat/1', pushRoute({ type: 'message_mention', conversation_id: 1, message_id: 2 }) === '/chat/1');
+// MM-7b (Л5): без цілого додатного conversation_id — вкладка «Чати».
+for (const [name, v] of [['без conversation_id', undefined], ["'1'", '1'], ['0', 0], ['-2', -2], ['1.5', 1.5]] as [string, unknown][]) {
+  check(`message з conversation_id ${name} → /`, pushRoute({ type: 'message', conversation_id: v, message_id: 2 }) === '/');
+}
+check('message_mention з conversation_id 42 → /chat/42', pushRoute({ type: 'message_mention', conversation_id: 42 }) === '/chat/42');
 check('task → /tasks', pushRoute({ type: 'task', url: '/mediora/work-items?wi=5' }) === '/tasks');
 check('notification → /notifications', pushRoute({ type: 'notification', url: '/x' }) === '/notifications');
 check('read → null', pushRoute({ type: 'read', conversation_id: 1, up_to_message_id: 2 }) === null);
