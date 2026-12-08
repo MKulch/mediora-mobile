@@ -5,9 +5,11 @@ import { router } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { useSession } from '../auth/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { Avatar } from '../ui/Avatar';
 import { Screen } from '../ui/Screen';
 
 type Props = {
@@ -18,6 +20,7 @@ type Props = {
 
 export function TabPlaceholder({ title, icon, text }: Props) {
   const theme = useTheme();
+  const { state } = useSession();
   return (
     <Screen scroll insets="top">
       <View style={[styles.header, { gap: theme.space.sm }]}>
@@ -29,7 +32,11 @@ export function TabPlaceholder({ title, icon, text }: Props) {
           hitSlop={theme.space.xs}
           style={({ pressed }) => [styles.profile, pressed ? styles.pressed : null]}
         >
-          <Ionicons name="person-circle-outline" size={32} color={theme.colors.accentText} />
+          {state.kind === 'signedIn' ? (
+            <Avatar name={state.user.name} pictureUrl={state.user.picture_url} size={32} />
+          ) : (
+            <Ionicons name="person-circle-outline" size={32} color={theme.colors.accentText} />
+          )}
         </Pressable>
       </View>
       <View style={[styles.body, { gap: theme.space.sm, paddingVertical: theme.space.xl }]}>

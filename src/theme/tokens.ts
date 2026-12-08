@@ -81,6 +81,11 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 20 } as const;
 export const minTouch = 48;
 
+// MM-5d (Л3): збережений вибір теми — лише відомі значення, решта (зіпсоване, старе) → 'system'.
+export function parsePreference(raw: unknown): SchemePreference {
+  return raw === 'system' || raw === 'light' || raw === 'dark' ? raw : 'system';
+}
+
 export function resolveScheme(preference: SchemePreference, system: Scheme | null | undefined): Scheme {
   if (preference !== 'system') return preference;
   return system === 'dark' ? 'dark' : 'light';

@@ -1,9 +1,13 @@
-// MM-5c (Л7): профіль — ім'я, пошта, «Вийти» з підтвердженням, версія. Заголовок і «Назад» дає стек.
-import { Alert, StyleSheet, View } from 'react-native';
+// MM-5c (Л7), MM-5d (Л4, Л5): профіль — аватар, ім'я, пошта, тема, «Вийти» з підтвердженням, версія.
+// Заголовок і «Назад» дає стек.
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import type { User } from '../auth/session';
 import { useTheme } from '../theme/ThemeProvider';
+import { minTouch, type SchemePreference } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 
@@ -14,8 +18,15 @@ type Props = {
   onLogout: () => void;
 };
 
+const THEME_OPTIONS: { value: SchemePreference; label: string }[] = [
+  { value: 'system', label: 'Як у системі' },
+  { value: 'light', label: 'Світла' },
+  { value: 'dark', label: 'Темна' },
+];
+
 export function ProfileScreen({ user, version, devLine, onLogout }: Props) {
   const theme = useTheme();
+  const c = theme.colors;
   const confirmLogout = () =>
     Alert.alert('Вийти з Медіори на цьому телефоні?', undefined, [
       { text: 'Скасувати', style: 'cancel' },
@@ -25,8 +36,44 @@ export function ProfileScreen({ user, version, devLine, onLogout }: Props) {
   return (
     <Screen scroll insets="bottom">
       <View style={[styles.who, { gap: theme.space.xs, marginBottom: theme.space.xl }]}>
+        <View style={{ marginBottom: theme.space.sm }}>
+          <Avatar name={user.name} pictureUrl={user.picture_url} size={72} />
+        </View>
         <AppText variant="subtitle" accessibilityRole="header">{user.name}</AppText>
         <AppText variant="body" color="textMuted">{user.email}</AppText>
+      </View>
+      <View style={{ gap: theme.space.sm, marginBottom: theme.space.xl }}>
+        <AppText variant="caption" color="textMuted">Тема</AppText>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Тема"
+          style={[styles.group, { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md }]}
+        >
+          {THEME_OPTIONS.map((o, i) => {
+            const checked = theme.preference === o.value;
+            return (
+              <Pressable
+                key={o.value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked }}
+                onPress={() => theme.setPreference(o.value)}
+                style={({ pressed }) => [
+                  styles.row,
+                  { paddingHorizontal: theme.space.lg, gap: theme.space.sm },
+                  i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border } : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <AppText variant="body" style={styles.label}>{o.label}</AppText>
+                {checked ? (
+                  <View accessible={false} importantForAccessibility="no-hide-descendants">
+                    <Ionicons name="checkmark" size={24} color={c.accentText} />
+                  </View>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
       <Button variant="destructive" label="Вийти" onPress={confirmLogout} />
       <View style={[styles.footer, { gap: theme.space.xs, paddingTop: theme.space.xl }]}>
@@ -39,5 +86,9 @@ export function ProfileScreen({ user, version, devLine, onLogout }: Props) {
 
 const styles = StyleSheet.create({
   who: {},
+  group: { borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { minHeight: minTouch, flexDirection: 'row', alignItems: 'center' },
+  label: { flex: 1 },
+  pressed: { opacity: 0.6 },
   footer: { flexGrow: 1, justifyContent: 'flex-end' },
 });

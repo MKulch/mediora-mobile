@@ -116,5 +116,24 @@ has('ProfileScreen.tsx', [
   'insets="bottom"', '<Screen scroll',
 ]);
 
+// (е) MM-5d: тема на вибір і аватар (Л4–Л8)
+const profile = 'ProfileScreen.tsx';
+has(profile, [
+  '>Тема<', "'Як у системі'", "'Світла'", "'Темна'", 'accessibilityRole="radio"', 'accessibilityState={{ checked }}',
+  'checked', '<Avatar', 'size={72}', 'theme.setPreference(', 'accessibilityLabel="Тема"',
+]);
+check(`${profile}: radiogroup — рівно 1`, (src[profile].match(/accessibilityRole="radiogroup"/g) ?? []).length === 1);
+check(`${profile}: варіанти теми — масив із трьох у порядку system → light → dark`,
+  /THEME_OPTIONS[^=]*=\s*\[\s*\{\s*value: 'system', label: 'Як у системі' \},\s*\{\s*value: 'light', label: 'Світла' \},\s*\{\s*value: 'dark', label: 'Темна' \},\s*\]/
+    .test(src[profile]));
+has('TabPlaceholder.tsx', ['<Avatar', 'size={32}', 'accessibilityLabel="Профіль"', 'useSession()']);
+const pref = read('src/theme/preference.ts');
+check('src/theme/preference.ts: ключ mediora.themePreference', pref.includes("'mediora.themePreference'"));
+const avatar = read('src/ui/Avatar.tsx');
+for (const [name, re] of BANNED) check(`src/ui/Avatar.tsx: без ${name}`, !re.test(avatar));
+for (const s of ['accessible={false}', 'accessibilityIgnoresInvertColors', 'onError', 'minWidth: size', 'minHeight: size', 'initials(name)']) {
+  check(`src/ui/Avatar.tsx: містить ${s}`, avatar.includes(s));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

@@ -1,8 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
-import { useColorScheme } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Appearance, useColorScheme } from 'react-native';
 
+import { savePreference } from './preference';
 import { colors, radius, resolveScheme, space, type, type Palette, type Scheme, type SchemePreference } from './tokens';
 
 export type Theme = {
@@ -12,23 +13,42 @@ export type Theme = {
   space: typeof space;
   radius: typeof radius;
   preference: SchemePreference;
+  setPreference: (p: SchemePreference) => void;
   // Inter завантажено; ні — AppText бере системний шрифт з fontWeight.
   fontsLoaded: boolean;
 };
 
 const ThemeContext = createContext<Theme | null>(null);
 
-// MM-5a (Л6): схема — за системою через resolveScheme; preference у MM-5a завжди 'system' (перемикач — MM-5c).
-export function ThemeProvider({ preference = 'system', fontsLoaded, children }: {
-  preference?: SchemePreference;
+// Нативні елементи (Alert, клавіатура) і useColorScheme ідуть за вибраною темою; 'unspecified' — назад до системи.
+function applyNative(p: SchemePreference): void {
+  Appearance.setColorScheme(p === 'system' ? 'unspecified' : p);
+}
+
+// MM-5d (Л3): тема на вибір — початкове значення з телефона (корінь), далі власний стан і збереження.
+export function ThemeProvider({ initialPreference = 'system', fontsLoaded, children }: {
+  initialPreference?: SchemePreference;
   fontsLoaded: boolean;
   children: ReactNode;
 }) {
+  const [preference, setPreferenceState] = useState<SchemePreference>(initialPreference);
   const system = useColorScheme();
   const scheme = resolveScheme(preference, system === 'dark' || system === 'light' ? system : null);
+
+  useEffect(() => {
+    if (initialPreference !== 'system') applyNative(initialPreference);
+    // Лише при старті: далі перемикає setPreference.
+  }, []);
+
+  const setPreference = useCallback((p: SchemePreference) => {
+    setPreferenceState(p);
+    void savePreference(p);
+    applyNative(p);
+  }, []);
+
   const theme = useMemo<Theme>(
-    () => ({ scheme, colors: colors[scheme], type, space, radius, preference, fontsLoaded }),
-    [scheme, preference, fontsLoaded],
+    () => ({ scheme, colors: colors[scheme], type, space, radius, preference, setPreference, fontsLoaded }),
+    [scheme, preference, setPreference, fontsLoaded],
   );
 
   useEffect(() => {

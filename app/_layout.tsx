@@ -14,7 +14,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { LoadingScreen, RetryScreen } from '../src/screens/StatusScreens';
 import { UpdateScreen } from '../src/screens/UpdateScreen';
+import { loadPreference } from '../src/theme/preference';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
+import type { SchemePreference } from '../src/theme/tokens';
 
 // MM-5a (Л7): заставка тримається до шрифтів і першого стану сесії (не довше 3 с від старту).
 // expo-router не ховає заставку сам, якщо її втримано тут (той самий нативний ExpoSplashScreen).
@@ -23,6 +25,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 const SPLASH_MAX_MS = 3000;
 // Запобіжник: шрифти не відповіли за 10 с — далі системним шрифтом, щоб заставка не висіла вічно.
 const FONTS_MAX_MS = 10000;
+// MM-5d (Л3): збережена тема не прочиталась за 1 с — 'system', щоб заставка не чекала сховища.
+const PREFERENCE_MAX_MS = 1000;
 
 export default function RootLayout() {
   // Сесія стартує одразу, паралельно зі шрифтами (як в App.tsx до MM-5c).
@@ -38,25 +42,28 @@ function Root() {
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   const [splashTimeUp, setSplashTimeUp] = useState(false);
   const [fontsTimeUp, setFontsTimeUp] = useState(false);
-  const fontsReady = fontsLoaded || fontError != null || fontsTimeUp;
+  const [preference, setPreference] = useState<SchemePreference | null>(null);
+  const fontsReady = (fontsLoaded || fontError != null || fontsTimeUp) && preference !== null;
   const showUi = fontsReady && (state.kind !== 'loading' || splashTimeUp);
 
   useEffect(() => {
     const a = setTimeout(() => setSplashTimeUp(true), SPLASH_MAX_MS);
     const b = setTimeout(() => setFontsTimeUp(true), FONTS_MAX_MS);
-    return () => { clearTimeout(a); clearTimeout(b); };
+    const c = setTimeout(() => setPreference((p) => p ?? 'system'), PREFERENCE_MAX_MS);
+    void loadPreference().then((p) => setPreference((cur) => cur ?? p));
+    return () => { clearTimeout(a); clearTimeout(b); clearTimeout(c); };
   }, []);
 
   useEffect(() => {
     if (showUi) SplashScreen.hideAsync().catch(() => {});
   }, [showUi]);
 
-  // До готовності шрифтів (чи їхньої помилки) — жодного тексту: видно заставку.
+  // До готовності шрифтів (чи їхньої помилки) і теми — жодного тексту: видно заставку.
   if (!fontsReady) return null;
 
   return (
     <SafeAreaProvider>
-      <ThemeProvider preference="system" fontsLoaded={fontsLoaded}>
+      <ThemeProvider initialPreference={preference} fontsLoaded={fontsLoaded}>
         <RootNavigator />
       </ThemeProvider>
     </SafeAreaProvider>
