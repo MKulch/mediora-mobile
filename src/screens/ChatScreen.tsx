@@ -1,19 +1,24 @@
 // MM-7b (Л7): розмова — бульбашки, дні, «Нові повідомлення», цитати, реакції, файли (показ), згадки іменами.
-// Новіше внизу (FlatList inverted), старіші догружаються прокруткою вгору. Натискань у MM-7b немає; надсилання — MM-7c.
+// Новіше внизу (FlatList inverted), старіші догружаються прокруткою вгору.
+// MM-7c (Л9): поле вводу, надсилання, черга неотриманих («Надсилається…», «Не надіслано»), швидкі відповіді.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
-import { useMemo } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { useMessenger } from '../messenger/MessengerProvider';
+import { outgoingLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
 import { clockLabel, fileSize, messageLabel, renderBody, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
+import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 
 const HIDDEN = { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
+
+type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 
 export function ChatScreen({ id }: { id: number | null }) {
   const theme = useTheme();
@@ -23,10 +28,22 @@ export function ChatScreen({ id }: { id: number | null }) {
   const title = chat?.title || 'Розмова';
   const isGroup = chat ? chat.type !== 'direct' : false;
   const t = useThread(id);
-  const items = useMemo(
-    () => threadItems(t.messages, t.lastReadAtOpen, isGroup, new Date()).reverse(),
-    [t.messages, t.lastReadAtOpen, isGroup],
+  const items = useMemo<Row[]>(
+    () => [
+      // Черга — після повідомлень (новіше внизу); список перевернутий, тож вона — на початку даних.
+      ...t.outgoing.map((o) => ({ kind: 'out' as const, key: 'out:' + o.key, o })).reverse(),
+      ...threadItems(t.messages, t.lastReadAtOpen, isGroup, new Date()).reverse(),
+    ],
+    [t.messages, t.lastReadAtOpen, isGroup, t.outgoing],
   );
+  const [draft, setDraft] = useState('');
+  // Поки щось у черзі — швидких відповідей немає (щоб не надіслати дві поспіль).
+  const last = t.outgoing.length === 0 ? t.messages[t.messages.length - 1] : undefined;
+  const quick = quickReplies(isGroup, last, draft);
+  const submit = () => {
+    t.send(draft);
+    setDraft('');
+  };
 
   let body;
   if (t.status === 'loading') {
@@ -45,7 +62,7 @@ export function ChatScreen({ id }: { id: number | null }) {
         {closed ? null : <Button label="Спробувати ще" onPress={t.reload} />}
       </View>
     );
-  } else if (t.messages.length === 0) {
+  } else if (t.messages.length === 0 && t.outgoing.length === 0) {
     body = (
       <View style={styles.center}>
         <AppText variant="body" color="textMuted" style={styles.textCenter}>Повідомлень ще немає.</AppText>
@@ -57,7 +74,9 @@ export function ChatScreen({ id }: { id: number | null }) {
         inverted
         data={items}
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <Item item={item} />}
+        renderItem={({ item }) => (item.kind === 'out'
+          ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
+          : <Item item={item} />)}
         onEndReached={t.loadOlder}
         onEndReachedThreshold={0.3}
         ListFooterComponent={t.loadingOlder ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}
@@ -66,10 +85,95 @@ export function ChatScreen({ id }: { id: number | null }) {
   }
 
   return (
-    <Screen insets="bottom">
+    <Screen insets="bottom" keyboard>
       <Stack.Screen options={{ title }} />
       {body}
+      {t.status === 'ready' ? (
+        <View style={{ gap: theme.space.sm, paddingTop: theme.space.sm }}>
+          {quick.length > 0 ? (
+            <View accessibilityLabel="Швидкі відповіді">
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: theme.space.sm }}>
+                {quick.map((q) => (
+                  <Pressable
+                    key={q}
+                    accessibilityRole="button"
+                    onPress={() => t.send(q)}
+                    hitSlop={theme.space.xs}
+                    style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null, {
+                      backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.lg, paddingHorizontal: theme.space.md,
+                    }]}
+                  >
+                    <AppText variant="label">{q}</AppText>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+          <View style={[styles.composer, { gap: theme.space.sm }]}>
+            <TextInput
+              multiline
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Повідомлення"
+              placeholderTextColor={c.textMuted}
+              accessibilityLabel="Повідомлення"
+              style={[styles.input, {
+                backgroundColor: c.surface, borderColor: c.fieldBorder, borderRadius: theme.radius.lg,
+                paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, color: c.text,
+                fontSize: theme.type.body.fontSize,
+              }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Надіслати"
+              accessibilityState={{ disabled: draft.trim() === '' }}
+              disabled={draft.trim() === ''}
+              onPress={submit}
+              style={({ pressed }) => [styles.send, { backgroundColor: c.accent }, draft.trim() === '' ? styles.disabled : null, pressed ? styles.pressed : null]}
+            >
+              <Ionicons name="send" size={20} color={c.onAccent} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
     </Screen>
+  );
+}
+
+// MM-7c (Л9): моя неотримана бульбашка — «Надсилається…» чи «Не надіслано» з «Повторити» / «Видалити».
+function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string): void; onDiscard(key: string): void }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const failed = o.status === 'failed';
+  return (
+    <View style={{ alignItems: 'flex-end', paddingVertical: theme.space.xs, gap: theme.space.xs }}>
+      <View
+        accessible
+        accessibilityLabel={outgoingLabel(o)}
+        style={[styles.bubble, {
+          backgroundColor: c.accent, borderRadius: theme.radius.lg, borderBottomRightRadius: theme.radius.sm,
+          paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, gap: theme.space.xs,
+        }, failed ? styles.faded : null]}
+      >
+        <AppText variant="body" color="onAccent" {...HIDDEN}>{o.body}</AppText>
+        {failed ? null : <AppText variant="caption" color="onAccent" style={styles.stamp} {...HIDDEN}>Надсилається…</AppText>}
+      </View>
+      {failed ? (
+        <View style={[styles.failed, { gap: theme.space.xs }]}>
+          <AppText variant="caption" color="danger" style={styles.textEnd}>
+            {o.reason ? `Не надіслано\n${o.reason}` : 'Не надіслано'}
+          </AppText>
+          <View style={[styles.row, { gap: theme.space.md }]}>
+            <Pressable accessibilityRole="button" onPress={() => onRetry(o.key)} style={({ pressed }) => [styles.textButton, pressed ? styles.pressed : null]}>
+              <AppText variant="label" color="accentText">Повторити</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => onDiscard(o.key)} style={({ pressed }) => [styles.textButton, pressed ? styles.pressed : null]}>
+              <AppText variant="label" color="accentText">Видалити</AppText>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -182,4 +286,14 @@ const styles = StyleSheet.create({
   reaction: { borderWidth: StyleSheet.hairlineWidth },
   bubble: { maxWidth: '80%' },
   stamp: { alignSelf: 'flex-end' },
+  textEnd: { textAlign: 'right' },
+  failed: { alignItems: 'flex-end', maxWidth: '80%' },
+  faded: { opacity: 0.7 },
+  textButton: { minHeight: minTouch, justifyContent: 'center' },
+  chip: { minHeight: 40, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  composer: { flexDirection: 'row', alignItems: 'flex-end' },
+  input: { flex: 1, minHeight: minTouch, maxHeight: 120, borderWidth: StyleSheet.hairlineWidth },
+  send: { width: minTouch, height: minTouch, borderRadius: minTouch / 2, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.4 },
+  pressed: { opacity: 0.6 },
 });

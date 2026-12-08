@@ -203,8 +203,23 @@ has('ChatScreen.tsx', [
   '>Повідомлень ще немає.<', `"Немає зв'язку з Медіорою."`, "'Розмова недоступна.'", "'Не вдалося завантажити розмову.'",
   'label="Спробувати ще"', 'accessibilityLabel="Завантаження…"', 'inverted', 'onEndReached', 'threadItems(', 'messageLabel(',
   'useThread(', '<Stack.Screen options={{ title }} />', 'accessibilityRole="header"', '"document-outline"', 'numberOfLines={2}',
-  '<Screen insets="bottom">',
+  '<Screen insets="bottom" keyboard>',
 ]);
+// MM-7c (Б): надсилання (Л9, Л10).
+has('ChatScreen.tsx', [
+  'placeholder="Повідомлення"', 'accessibilityLabel="Повідомлення"', 'accessibilityLabel="Надіслати"', 'accessibilityLabel="Швидкі відповіді"',
+  '>Надсилається…<', "'Не надіслано'", '>Повторити<', '>Видалити<', 'TextInput', 'multiline', 'keyboard', 'quickReplies(',
+  'outgoingLabel(', 'retry', 'discard', "'out:'", 'accessibilityState={{ disabled:', 'name="send"',
+]);
+for (const s of ['uuidV4(', 'sendMessage(', 'retryWait(', 'reloadQuiet', 'failReason(', 'parseMessage(']) {
+  check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
+}
+check('src/messenger/sendCore.ts на місці, без react-native / expo',
+  MSG.includes('sendCore.ts') && !/from '(react-native|expo)/.test(msgSrc['sendCore.ts'] ?? ''));
+for (const s of ['client_key: clientKey', "method: 'POST'"]) {
+  check(`src/messenger/messengerApi.ts: містить ${s}`, (msgSrc['messengerApi.ts'] ?? '').includes(s));
+}
+check('src/messenger/MessengerProvider.tsx: reloadQuiet = load(false)', (msgSrc['MessengerProvider.tsx'] ?? '').includes('useCallback(() => load(false)'));
 for (const s of ['markRead(', 'markReadLocal(', 'session.authed(', 'mergeMessages(', 'parsePage(']) {
   check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
 }
