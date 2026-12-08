@@ -1,19 +1,24 @@
 {
   "expo": {
-    "name": "Mediora Mobile",
+    "name": "Mediora",
     "slug": "mediora-mobile",
     "owner": "media-service-llc",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "ua.com.medias.mediora"
+      "bundleIdentifier": "ua.com.medias.mediora",
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/ios-icon-dark.png",
+        "tinted": "./assets/ios-icon-tinted.png"
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0f1530",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -30,6 +35,18 @@
         "@react-native-google-signin/google-signin",
         {
           "iosUrlScheme": "com.googleusercontent.apps.902456577640-oqtdn8ppah0kq0k7pjhphk7jrheurgls"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "backgroundColor": "#0b1022",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#0b1022"
+          }
         }
       ]
     ],

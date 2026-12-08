@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+ <defs>
+  <linearGradient id="gRoof" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9e4f8"/><stop offset="1" stop-color="#5fc3ee"/></linearGradient>
+  <linearGradient id="gL" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#5cc4ee"/><stop offset="1" stop-color="#1f7fe0"/></linearGradient>
+  <linearGradient id="gBand" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2f8be6"/><stop offset="1" stop-color="#4a4fcf"/></linearGradient>
+  <linearGradient id="gCL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b7fdc"/><stop offset="1" stop-color="#2459c8"/></linearGradient>
+  <linearGradient id="gCR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d3fb2"/><stop offset="1" stop-color="#36309c"/></linearGradient>
+  <linearGradient id="gR" x1="0" y1="0" x2=".2" y2="1"><stop offset="0" stop-color="#ffd23f"/><stop offset=".5" stop-color="#f68b2c"/><stop offset="1" stop-color="#e5334d"/></linearGradient>
+ </defs>
+ <polygon points="0,17.5 25,32.5 25,97.5 0,82.5" fill="url(#gL)"/>
+ <polygon points="75,32.5 100,17.5 100,82.5 75,97.5" fill="url(#gR)"/>
+ <polygon points="30,35.5 50,47.5 50,72.5 30,60.5" fill="url(#gCL)"/>
+ <polygon points="50,47.5 70,35.5 70,60.5 50,72.5" fill="url(#gCR)"/>
+ <polygon points="25,32.5 75,2.5 100,17.5 50,47.5" fill="url(#gBand)"/>
+ <polygon points="0,17.5 25,2.5 50,17.5 25,32.5" fill="url(#gRoof)"/>
+</svg>
