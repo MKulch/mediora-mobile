@@ -282,6 +282,12 @@ check('src/push: tray.ts на місці', PUSH.includes('tray.ts'));
 has('ChatScreen.tsx', ['richBody(', 'Linking.openURL', 'safeHref(', 'codeFont(', 'accessibilityActions', 'nestedScrollEnabled',
   'Переслано · ', 'Відкрити посилання']);
 check('src/messenger: richText.ts на місці', MSG.includes('richText.ts'));
+// MM-7e Б (Л12): фото в бульбашці й перегляд на весь екран.
+check('PhotoViewer.tsx на місці', SCREENS.includes('PhotoViewer.tsx'));
+has('PhotoViewer.tsx', ['Modal', 'pagingEnabled', 'maximumZoomScale', 'onRequestClose', 'accessibilityLabel="Закрити"', 'useMedioraImage(',
+  'statusBarTranslucent', 'Фото: ', 'viewerBg', 'onViewer']);
+has('ChatScreen.tsx', ['isInlineImage(', 'attachmentPath(', 'PhotoViewer', 'resizeMethod="resize"', 'onError=']);
+for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

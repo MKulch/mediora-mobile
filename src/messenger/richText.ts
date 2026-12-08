@@ -1,6 +1,6 @@
 // MM-7e (Л2): розмітка тіла повідомлення як у вебі Медіори (не контракт API — вигляд): код блоком і в рядку,
 // посилання http(s) і www., плашка «Переслано». Чистий модуль без react-native / expo: tests/rich.test.ts.
-import type { Message } from './threadCore.ts';
+import type { Attachment, Message } from './threadCore.ts';
 
 export type CodePart = { type: 'text' | 'inline'; value: string } | { type: 'block'; value: string };
 export type LinkPart = { type: 'text'; value: string } | { type: 'link'; href: string; value: string };
@@ -180,4 +180,16 @@ export function plainText(m: Message): string {
 
 export function safeHref(href: string): string | null {
   return /^https?:\/\//i.test(href) ? href : null;
+}
+
+// MM-7e (Л7): фото в бульбашці — лише показувані формати й до 15 МБ (зменшених картинок сервер ще не віддає).
+export const INLINE_IMAGE_MAX = 15 * 1024 * 1024;
+const INLINE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+
+export function isInlineImage(a: Attachment): boolean {
+  return INLINE_TYPES.has((a.mime_type ?? '').toLowerCase()) && typeof a.byte_size === 'number' && a.byte_size <= INLINE_IMAGE_MAX;
+}
+
+export function attachmentPath(id: number, inline: boolean): string {
+  return '/api/mediora/attachments/' + id + '/download' + (inline ? '?inline=1' : '');
 }

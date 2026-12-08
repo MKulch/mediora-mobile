@@ -21,7 +21,7 @@ function contrast(a: string, b: string): number {
 
 const keys = (p: Palette) => JSON.stringify(Object.keys(p).sort());
 check('light і dark — однаковий набір ключів', keys(colors.light) === keys(colors.dark));
-check('набір ключів — 23 токени', Object.keys(colors.light).length === 23);
+check('набір ключів — 25 токенів', Object.keys(colors.light).length === 25);
 
 type Pair = [keyof Palette, keyof Palette, number];
 const PAIRS: Pair[] = [];
@@ -34,6 +34,8 @@ PAIRS.push(['accent', 'bg', 3], ['accent', 'surface', 3], ['googleBorder', 'goog
 // MM-7c2 (Л4): нитка розмови — текст, час і ім'я на вхідній бульбашці; бульбашка виразна на тлі розмови.
 PAIRS.push(['text', 'bubbleIn', 4.5], ['bubbleInMuted', 'bubbleIn', 4.5], ['accentText', 'bubbleIn', 4.5],
   ['bubbleIn', 'chatBg', 1.2], ['accent', 'chatBg', 3], ['textMuted', 'chatBg', 4.5], ['accentText', 'chatBg', 4.5]);
+// MM-7e (Л12): перегляд фото — підпис і хрестик на тлі перегляду.
+PAIRS.push(['onViewer', 'viewerBg', 4.5]);
 
 for (const scheme of ['light', 'dark'] as const) {
   const p = colors[scheme];

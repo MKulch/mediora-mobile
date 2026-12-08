@@ -29,6 +29,9 @@ const light = {
   googleBg: '#ffffff',
   googleBorder: '#747775',
   googleText: '#1f1f1f',
+  // MM-7e (Л9): перегляд фото на весь екран — в обох темах темний.
+  viewerBg: '#000000',
+  onViewer: '#ffffff',
 };
 
 export type ColorName = keyof typeof light;
@@ -58,6 +61,8 @@ const dark: Palette = {
   googleBg: '#131314',
   googleBorder: '#8e918f',
   googleText: '#e3e3e3',
+  viewerBg: '#000000',
+  onViewer: '#ffffff',
 };
 
 export const colors: Record<Scheme, Palette> = { light, dark };

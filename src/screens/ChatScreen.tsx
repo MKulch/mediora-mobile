@@ -4,13 +4,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator, FlatList, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+} from 'react-native';
 
 import { useMedioraImage } from '../media/useMedioraImage';
 import { useMessenger } from '../messenger/MessengerProvider';
-import { richBody, safeHref, type RichBlock } from '../messenger/richText';
+import { attachmentPath, isInlineImage, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import { outgoingLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
-import { clockLabel, fileSize, messageLabel, renderBody, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
+import {
+  clockLabel, fileSize, messageLabel, renderBody, threadItems, type Attachment, type Message, type ThreadItem,
+} from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
 import { codeFont, minTouch } from '../theme/tokens';
@@ -18,6 +22,7 @@ import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { PhotoViewer } from './PhotoViewer';
 
 const HIDDEN = { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 // MM-7c2 (Л6): колонка аватара автора в нитці.
@@ -260,6 +265,17 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
   // Посилання — діями бульбашки для читача екрана (до 5).
   const links = blocks.flatMap((b) => (b.kind === 'para' ? b.parts : []))
     .flatMap((p) => (p.type === 'link' ? [p] : [])).slice(0, 5);
+  // MM-7e (Л8): фото — над текстом; не завантажилось — рядком файлу. Тап — перегляд на весь екран.
+  const win = useWindowDimensions();
+  const [failed, setFailed] = useState<number[]>([]);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const photos = m.attachments.filter((f) => isInlineImage(f) && !failed.includes(f.id));
+  const files = m.attachments.filter((f) => !photos.includes(f));
+  const photoW = Math.min(240, Math.round(win.width * 0.8) - (mine ? 0 : AVATAR + theme.space.sm) - 2 * theme.space.md);
+  const actions = [
+    ...links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })),
+    ...photos.map((f, i) => ({ name: `photo${i}`, label: `Фото: ${f.original_filename || 'Файл без назви'}` })),
+  ];
   const edited = m.edited && !m.deleted;
   const stamp = `${edited ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
   const src = useMedioraImage(mine ? null : m.author.avatar_url);
@@ -280,10 +296,11 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
       <View
         accessible
         accessibilityLabel={tick ? `${messageLabel(m)}. ${receipt}` : messageLabel(m)}
-        accessibilityActions={links.length ? links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })) : undefined}
-        onAccessibilityAction={links.length ? (e) => {
-          const l = links[Number(e.nativeEvent.actionName.slice(4))];
-          if (e.nativeEvent.actionName.startsWith('link') && l) openLink(l.href);
+        accessibilityActions={actions.length ? actions : undefined}
+        onAccessibilityAction={actions.length ? (e) => {
+          const name = e.nativeEvent.actionName;
+          if (name.startsWith('link')) { const l = links[Number(name.slice(4))]; if (l) openLink(l.href); }
+          if (name.startsWith('photo') && photos[Number(name.slice(5))]) setViewer(Number(name.slice(5)));
         } : undefined}
         style={[styles.shrink, {
           backgroundColor: mine ? c.accent : c.bubbleIn,
@@ -302,8 +319,13 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
         ) : null}
         {m.deleted ? (
           <AppText variant="body" color={muted} {...HIDDEN}>Повідомлення видалено</AppText>
-        ) : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
-        {m.attachments.map((f) => {
+        ) : null}
+        {photos.map((f, i) => (
+          <Photo key={f.id} f={f} mine={mine} width={photoW} onPress={() => setViewer(i)}
+            onFail={() => setFailed((x) => (x.includes(f.id) ? x : [...x, f.id]))} />
+        ))}
+        {m.deleted ? null : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
+        {files.map((f) => {
           const size = fileSize(f.byte_size);
           return (
             <View key={f.id} style={[styles.row, { gap: theme.space.xs }]} {...HIDDEN}>
@@ -337,7 +359,29 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
           ))}
         </View>
       ) : null}
+      {viewer !== null && photos.length > 0 ? (
+        <PhotoViewer photos={photos} index={Math.min(viewer, photos.length - 1)} onClose={() => setViewer(null)} />
+      ) : null}
     </View>
+  );
+}
+
+// MM-7e (Л8): фото в бульбашці — 4 : 3 до завантаження, далі за пропорцією; висота ≤ 320.
+function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boolean; width: number; onPress(): void; onFail(): void }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const src = useMedioraImage(attachmentPath(f.id, true));
+  const [ratio, setRatio] = useState(4 / 3);
+  const size = { width, height: Math.min(320, Math.round(width / ratio)) };
+  return (
+    <Pressable onPress={onPress} {...HIDDEN}
+      style={({ pressed }) => [size, styles.clip, { backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm },
+        pressed ? styles.pressed : null]}>
+      {src ? (
+        <Image source={src} resizeMethod="resize" resizeMode="cover" style={size} onError={onFail}
+          onLoad={(e) => { const s = e.nativeEvent.source; if (s && s.width > 0 && s.height > 0) setRatio(s.width / s.height); }} />
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -384,6 +428,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', maxWidth: '80%' },
   shrink: { flexShrink: 1 },
+  clip: { overflow: 'hidden' },
   line: { flex: 1, height: StyleSheet.hairlineWidth },
   pill: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   reaction: { borderWidth: StyleSheet.hairlineWidth },

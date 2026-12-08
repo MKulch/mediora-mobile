@@ -1,6 +1,8 @@
 // MM-7e Т1 (Л5): розмітка тіла як у вебі Медіори. Запуск: node --experimental-strip-types tests/rich.test.ts
-import { parseForwarded, plainText, richBody, safeHref, splitCode, splitLinks } from '../src/messenger/richText.ts';
-import type { Message } from '../src/messenger/threadCore.ts';
+import {
+  attachmentPath, INLINE_IMAGE_MAX, isInlineImage, parseForwarded, plainText, richBody, safeHref, splitCode, splitLinks,
+} from '../src/messenger/richText.ts';
+import { messageLabel, type Message } from '../src/messenger/threadCore.ts';
 
 let pass = 0;
 let fail = 0;
@@ -77,6 +79,26 @@ check('safeHref: https', safeHref('https://x.ua') === 'https://x.ua');
 check('safeHref: HTTP://', safeHref('HTTP://X.UA') === 'HTTP://X.UA');
 check('safeHref: ftp → null', safeHref('ftp://x.ua') === null);
 check('safeHref: javascript: → null', safeHref('javascript:alert(1)') === null);
+
+// MM-7e Б (Л12): фото в бульбашці й адреса вкладення.
+const A = (mime_type: string | null, byte_size: number | null) => ({ id: 3, mime_type, original_filename: 'f', byte_size });
+const MB = 1024 * 1024;
+check('isInlineImage: jpeg 1 МБ', isInlineImage(A('image/jpeg', MB)));
+check('isInlineImage: IMAGE/PNG', isInlineImage(A('IMAGE/PNG', 10)));
+check('isInlineImage: gif і webp', isInlineImage(A('image/gif', 10)) && isInlineImage(A('image/webp', 10)));
+check('isInlineImage: heic — ні', !isInlineImage(A('image/heic', 10)));
+check('isInlineImage: pdf — ні', !isInlineImage(A('application/pdf', 10)));
+check('isInlineImage: 15 МБ — так', INLINE_IMAGE_MAX === 15 * MB && isInlineImage(A('image/png', 15 * MB)));
+check('isInlineImage: 15 МБ + 1 — ні', !isInlineImage(A('image/png', 15 * MB + 1)));
+check('isInlineImage: byte_size null — ні', !isInlineImage(A('image/png', null)));
+check('isInlineImage: mime null — ні', !isInlineImage(A(null, 10)));
+check('attachmentPath: inline', attachmentPath(42, true) === '/api/mediora/attachments/42/download?inline=1');
+check('attachmentPath: файл', attachmentPath(42, false) === '/api/mediora/attachments/42/download');
+check('messageLabel: фото і файл разом', messageLabel(M({
+  body: 'Ось', created_at: 'x',
+  attachments: [{ id: 1, mime_type: 'image/jpeg', original_filename: 'a.jpg', byte_size: 2048 }, { id: 2, mime_type: 'application/pdf', original_filename: 'b.pdf', byte_size: 2048 }],
+})) === 'Олена: Ось. Фото: a.jpg. Файл: b.pdf, 2 КБ');
+check('messageLabel: код у рядку — без лапок', messageLabel(M({ body: 'a `b` c', created_at: 'x' })) === 'Олена: a b c');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) process.exitCode = 1;

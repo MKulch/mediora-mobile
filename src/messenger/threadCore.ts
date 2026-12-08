@@ -1,6 +1,6 @@
 // MM-7b (Л3): чисте ядро нитки розмови — розбір GET /conversations/:id/messages (§5.11.2), згадки, дні,
 // «Нові повідомлення», тексти для читача екрана. Без react-native / expo: тестується node --experimental-strip-types.
-import { plainText } from './richText.ts';
+import { isInlineImage, plainText } from './richText.ts';
 
 export type Attachment = { id: number; mime_type: string | null; original_filename: string | null; byte_size: number | null };
 
@@ -182,7 +182,9 @@ export function messageLabel(m: Message): string {
   if (m.reply) s += `. Відповідь на ${m.reply.author ?? 'Невідомий'}${m.reply.text ? `: ${m.reply.text}` : ''}`;
   for (const f of m.attachments) {
     const size = fileSize(f.byte_size);
-    s += `. Файл: ${f.original_filename || 'Файл без назви'}${size ? `, ${size}` : ''}`;
+    // MM-7e (Л7): фото — «Фото: <назва>», без розміру.
+    if (isInlineImage(f)) s += `. Фото: ${f.original_filename || 'Файл без назви'}`;
+    else s += `. Файл: ${f.original_filename || 'Файл без назви'}${size ? `, ${size}` : ''}`;
   }
   if (m.reactions.length) s += `. Реакції: ${m.reactions.map((r) => `${r.glyph} ${r.count}`).join(', ')}`;
   if (clock) s += `. ${clock}`;
