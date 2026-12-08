@@ -203,7 +203,7 @@ has('ChatScreen.tsx', [
   '>Повідомлень ще немає.<', `"Немає зв'язку з Медіорою."`, "'Розмова недоступна.'", "'Не вдалося завантажити розмову.'",
   'label="Спробувати ще"', 'accessibilityLabel="Завантаження…"', 'inverted', 'onEndReached', 'threadItems(', 'messageLabel(',
   'useThread(', '<Stack.Screen options={{ title }} />', 'accessibilityRole="header"', '"document-outline"', 'numberOfLines={2}',
-  '<Screen insets="bottom" keyboard>',
+  '<Screen insets="bottom" keyboard background="chatBg">',
 ]);
 // MM-7c (Б): надсилання (Л9, Л10).
 has('ChatScreen.tsx', [
@@ -241,6 +241,17 @@ for (const f of MEDIA) check(`src/media/${f}: без console.`, !/console\./.tes
 check('src/media/imageSource.ts: без react-native / expo', !/from '(react-native|expo)/.test(read('src/media/imageSource.ts')));
 check("src/messenger/waitingPref.ts: ключ 'mediora.showWaiting'", (msgSrc['waitingPref.ts'] ?? '').includes("'mediora.showWaiting'"));
 hasRoute('(tabs)/_layout.tsx', ['tabBarBadge', 'badgeText(', 'Чати, непрочитаних розмов: ', 'c.badge', 'c.onBadge']);
+
+// MM-7c2 (Л4): клавіатура — відступ за її висотою замість KeyboardAvoidingView; тло розмови й вхідні бульбашки.
+const screenUi = read('src/ui/Screen.tsx');
+check('src/ui/Screen.tsx: без KeyboardAvoidingView', !screenUi.includes('KeyboardAvoidingView'));
+check('src/ui/Screen.tsx: містить useKeyboardInset(', screenUi.includes('useKeyboardInset('));
+const kbInset = read('src/ui/useKeyboardInset.ts');
+for (const s of ['keyboardDidShow', 'keyboardDidHide', 'keyboardWillShow', 'keyboardWillHide', '.remove()']) {
+  check(`src/ui/useKeyboardInset.ts: містить ${s}`, kbInset.includes(s));
+}
+has('ChatScreen.tsx', ['background="chatBg"', 'c.bubbleIn', 'bubbleInMuted']);
+check('ChatScreen.tsx: без bubbleOther', !src['ChatScreen.tsx'].includes('bubbleOther'));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

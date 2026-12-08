@@ -85,7 +85,7 @@ export function ChatScreen({ id }: { id: number | null }) {
   }
 
   return (
-    <Screen insets="bottom" keyboard>
+    <Screen insets="bottom" keyboard background="chatBg">
       <Stack.Screen options={{ title }} />
       {body}
       {t.status === 'ready' ? (
@@ -183,8 +183,8 @@ function Item({ item }: { item: ThreadItem }) {
   if (item.kind === 'day') {
     return (
       <View style={[styles.centerRow, { paddingVertical: theme.space.sm }]}>
-        <View style={[styles.pill, { backgroundColor: c.bubbleOther, paddingHorizontal: theme.space.md, paddingVertical: theme.space.xs }]}>
-          <AppText variant="caption" color="textMuted" accessibilityRole="header">{item.label}</AppText>
+        <View style={[styles.pill, { backgroundColor: c.bubbleIn, paddingHorizontal: theme.space.md, paddingVertical: theme.space.xs }]}>
+          <AppText variant="caption" color="bubbleInMuted" accessibilityRole="header">{item.label}</AppText>
         </View>
       </View>
     );
@@ -216,7 +216,7 @@ function Bubble({ m, showAuthor }: { m: Message; showAuthor: boolean }) {
   const c = theme.colors;
   const mine = m.author.is_me;
   const fg = mine ? 'onAccent' : 'text';
-  const muted = mine ? 'onAccent' : 'textMuted';
+  const muted = mine ? 'onAccent' : 'bubbleInMuted';
   const text = renderBody(m);
   const stamp = `${m.edited && !m.deleted ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
   return (
@@ -226,7 +226,7 @@ function Bubble({ m, showAuthor }: { m: Message; showAuthor: boolean }) {
         accessible
         accessibilityLabel={messageLabel(m)}
         style={[styles.bubble, {
-          backgroundColor: mine ? c.accent : c.bubbleOther,
+          backgroundColor: mine ? c.accent : c.bubbleIn,
           borderRadius: theme.radius.lg,
           [mine ? 'borderBottomRightRadius' : 'borderBottomLeftRadius']: theme.radius.sm,
           paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, gap: theme.space.xs,
