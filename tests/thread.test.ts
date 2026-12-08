@@ -137,6 +137,11 @@ check('messageLabel: моє з реакціями й файлом', messageLabel
   author: ME, body: 'Ось', reactions: [{ glyph: '👍', count: 2, mine: true }],
   attachments: [{ id: 1, mime_type: null, original_filename: 'a.pdf', byte_size: 2048 }, { id: 2, mime_type: null, original_filename: null, byte_size: null }],
 })) === `Ти: Ось. Файл: a.pdf, 2 КБ. Файл: Файл без назви. Реакції: 👍 2. ${t}`);
+// MM-7f (Л12): відео — «Відео: <назва>», без розміру; webm — файлом.
+check('messageLabel: відео', messageLabel(M({ attachments: [
+  { id: 4, mime_type: 'video/mp4', original_filename: 'clip.mp4', byte_size: 5 * 1048576 },
+  { id: 5, mime_type: 'video/webm', original_filename: 'w.webm', byte_size: 2048 },
+] })) === `Олена: Привіт. Відео: clip.mp4. Файл: w.webm, 2 КБ. ${t}`);
 check('messageLabel: чуже з відповіддю і змінено', messageLabel(M({ edited: true, reply: { author: 'Іван', text: 'Що там?' } }))
   === `Олена: Привіт. Відповідь на Іван: Що там?. ${t}, змінено`);
 check('messageLabel: видалене (без «змінено»)', messageLabel(M({ deleted: true, body: null, edited: true })) === `Олена: Повідомлення видалено. ${t}`);

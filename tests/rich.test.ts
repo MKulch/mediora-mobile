@@ -1,6 +1,6 @@
 // MM-7e Т1 (Л5): розмітка тіла як у вебі Медіори. Запуск: node --experimental-strip-types tests/rich.test.ts
 import {
-  attachmentPath, INLINE_IMAGE_MAX, isInlineImage, parseForwarded, plainText, richBody, safeHref, splitCode, splitLinks,
+  attachmentPath, INLINE_IMAGE_MAX, isInlineImage, isPlayableVideo, parseForwarded, plainText, richBody, safeHref, splitCode, splitLinks,
 } from '../src/messenger/richText.ts';
 import { messageLabel, type Message } from '../src/messenger/threadCore.ts';
 
@@ -84,6 +84,12 @@ check('safeHref: javascript: → null', safeHref('javascript:alert(1)') === null
 const A = (mime_type: string | null, byte_size: number | null) => ({ id: 3, mime_type, original_filename: 'f', byte_size });
 const MB = 1024 * 1024;
 check('isInlineImage: jpeg 1 МБ', isInlineImage(A('image/jpeg', MB)));
+// MM-7f (Л12): відео — mp4 і mov (регістр не важить), розмір не обмежуємо.
+check('isPlayableVideo: mp4', isPlayableVideo(A('video/mp4', 900 * MB)));
+check('isPlayableVideo: VIDEO/QUICKTIME', isPlayableVideo(A('VIDEO/QUICKTIME', null)));
+check('isPlayableVideo: webm — ні', !isPlayableVideo(A('video/webm', MB)));
+check('isPlayableVideo: mkv — ні', !isPlayableVideo(A('video/x-matroska', MB)));
+check('isPlayableVideo: null — ні', !isPlayableVideo(A(null, MB)));
 check('isInlineImage: IMAGE/PNG', isInlineImage(A('IMAGE/PNG', 10)));
 check('isInlineImage: gif і webp', isInlineImage(A('image/gif', 10)) && isInlineImage(A('image/webp', 10)));
 check('isInlineImage: heic — ні', !isInlineImage(A('image/heic', 10)));

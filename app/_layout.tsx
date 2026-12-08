@@ -9,6 +9,7 @@ import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
@@ -32,7 +33,9 @@ const PREFERENCE_MAX_MS = 1000;
 
 export default function RootLayout() {
   // Сесія стартує одразу, паралельно зі шрифтами (як в App.tsx до MM-5c).
+  // MM-7f (Л9): жести (gesture-handler) — корінь у GestureHandlerRootView.
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <SessionProvider>
       <PushProvider>
         <MessengerProvider>
@@ -40,6 +43,7 @@ export default function RootLayout() {
         </MessengerProvider>
       </PushProvider>
     </SessionProvider>
+    </GestureHandlerRootView>
   );
 }
 

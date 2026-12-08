@@ -190,6 +190,13 @@ export function isInlineImage(a: Attachment): boolean {
   return INLINE_TYPES.has((a.mime_type ?? '').toLowerCase()) && typeof a.byte_size === 'number' && a.byte_size <= INLINE_IMAGE_MAX;
 }
 
+// MM-7f (Л9): відео в розмові — mp4 і mov, розмір не обмежуємо (потік з Range, §5.11.6).
+const VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime']);
+
+export function isPlayableVideo(a: Attachment): boolean {
+  return VIDEO_TYPES.has((a.mime_type ?? '').toLowerCase());
+}
+
 export function attachmentPath(id: number, inline: boolean): string {
   return '/api/mediora/attachments/' + id + '/download' + (inline ? '?inline=1' : '');
 }

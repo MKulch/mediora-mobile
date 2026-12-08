@@ -1,5 +1,6 @@
 // MM-7f (Л1): бульбашка повідомлення винесена з ChatScreen.tsx без зміни поведінки (екран розрісся понад ~520 рядків).
 // MM-7b (Л7): бульбашки, дні, «Нові повідомлення», цитати, реакції, файли (показ), згадки іменами.
+// MM-7f (Л9): відео — плитка в бульбашці, тап — перегляд (сторінки — фото й відео в їх порядку).
 // MM-7f (Л5): у групі під повідомленням — мініаватари тих, хто дочитав до нього; тап — список «Прочитали».
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState } from 'react';
@@ -7,7 +8,7 @@ import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useW
 
 import { useMedioraImage } from '../media/useMedioraImage';
 import { headsLabel, type Reader } from '../messenger/liveCore';
-import { attachmentPath, isInlineImage, richBody, safeHref, type RichBlock } from '../messenger/richText';
+import { attachmentPath, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import {
   clockLabel, fileSize, messageLabel, renderBody, type Attachment, type Message, type ThreadItem,
 } from '../messenger/threadCore';
@@ -88,11 +89,15 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
   const [failed, setFailed] = useState<number[]>([]);
   const [viewer, setViewer] = useState<number | null>(null);
   const photos = m.attachments.filter((f) => isInlineImage(f) && !failed.includes(f.id));
-  const files = m.attachments.filter((f) => !photos.includes(f));
+  const videos = m.attachments.filter((f) => isPlayableVideo(f));
+  const files = m.attachments.filter((f) => !photos.includes(f) && !videos.includes(f));
+  const media = m.attachments.filter((f) => photos.includes(f) || videos.includes(f));
+  const open = (f: Attachment) => setViewer(media.indexOf(f));
   const photoW = Math.min(240, Math.round(win.width * 0.8) - (mine ? 0 : AVATAR + theme.space.sm) - 2 * theme.space.md);
   const actions = [
     ...links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })),
     ...photos.map((f, i) => ({ name: `photo${i}`, label: `Фото: ${f.original_filename || 'Файл без назви'}` })),
+    ...videos.map((f, i) => ({ name: `video${i}`, label: `Відео: ${f.original_filename || 'Файл без назви'}` })),
   ];
   const edited = m.edited && !m.deleted;
   const stamp = `${edited ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
@@ -117,7 +122,8 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
         onAccessibilityAction={actions.length ? (e) => {
           const name = e.nativeEvent.actionName;
           if (name.startsWith('link')) { const l = links[Number(name.slice(4))]; if (l) openLink(l.href); }
-          if (name.startsWith('photo') && photos[Number(name.slice(5))]) setViewer(Number(name.slice(5)));
+          if (name.startsWith('photo') && photos[Number(name.slice(5))]) open(photos[Number(name.slice(5))]);
+          if (name.startsWith('video') && videos[Number(name.slice(5))]) open(videos[Number(name.slice(5))]);
         } : undefined}
         style={[styles.shrink, {
           backgroundColor: mine ? c.accent : c.bubbleIn,
@@ -137,10 +143,11 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
         {m.deleted ? (
           <AppText variant="body" color={muted} {...HIDDEN}>Повідомлення видалено</AppText>
         ) : null}
-        {photos.map((f, i) => (
-          <Photo key={f.id} f={f} mine={mine} width={photoW} onPress={() => setViewer(i)}
+        {photos.map((f) => (
+          <Photo key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)}
             onFail={() => setFailed((x) => (x.includes(f.id) ? x : [...x, f.id]))} />
         ))}
+        {videos.map((f) => <VideoTile key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)} />)}
         {m.deleted ? null : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
         {files.map((f) => {
           const size = fileSize(f.byte_size);
@@ -176,8 +183,8 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
           ))}
         </View>
       ) : null}
-      {viewer !== null && photos.length > 0 ? (
-        <PhotoViewer photos={photos} index={Math.min(viewer, photos.length - 1)} onClose={() => setViewer(null)} />
+      {viewer !== null && media.length > 0 ? (
+        <PhotoViewer photos={media} index={Math.min(Math.max(viewer, 0), media.length - 1)} onClose={() => setViewer(null)} />
       ) : null}
     </View>
   );
@@ -234,6 +241,33 @@ function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boole
   );
 }
 
+// MM-7f (Л9): відео в бульбашці — плитка 240 × 135 (16 : 9), «play» посередині, назва · розмір знизу.
+function VideoTile({ f, mine, width, onPress }: { f: Attachment; mine: boolean; width: number; onPress(): void }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const name = f.original_filename || 'Файл без назви';
+  const size = fileSize(f.byte_size);
+  return (
+    <Pressable
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={`Відео: ${name}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.video, {
+        width, height: Math.round((width * 135) / 240), backgroundColor: mine ? c.accentPressed : c.surface,
+        borderRadius: theme.radius.sm, padding: theme.space.sm,
+      }, pressed ? styles.pressed : null]}
+    >
+      <View style={styles.videoPlay} {...HIDDEN}>
+        <Ionicons name="play-circle" size={48} color={mine ? c.onAccent : c.accentText} />
+      </View>
+      <AppText variant="caption" color={mine ? 'onAccent' : 'text'} numberOfLines={1} {...HIDDEN}>
+        {`${name}${size ? ` · ${size}` : ''}`}
+      </AppText>
+    </Pressable>
+  );
+}
+
 // MM-7e (Л3): блок тексту — абзац (посилання, код у рядку), код блоком (прокрутка вбік), плашка «Переслано».
 function RichView({ b, mine }: { b: RichBlock; mine: boolean }) {
   const theme = useTheme();
@@ -283,5 +317,7 @@ const styles = StyleSheet.create({
   bubbleRow: { maxWidth: '80%' },
   stamp: { alignSelf: 'flex-end' },
   overlap: { marginLeft: -4 },
+  video: { justifyContent: 'flex-end' },
+  videoPlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

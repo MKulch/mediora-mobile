@@ -286,7 +286,8 @@ has('ChatScreen.tsx', ['richBody(', 'Linking.openURL', 'safeHref(', 'codeFont(',
 check('src/messenger: richText.ts на місці', MSG.includes('richText.ts'));
 // MM-7e Б (Л12): фото в бульбашці й перегляд на весь екран.
 check('PhotoViewer.tsx на місці', SCREENS.includes('PhotoViewer.tsx'));
-has('PhotoViewer.tsx', ['Modal', 'pagingEnabled', 'maximumZoomScale', 'onRequestClose', 'accessibilityLabel="Закрити"', 'useMedioraImage(',
+// MM-7f: збільшення й завантаження — у ZoomableImage.tsx / VideoPage.tsx (перевірки нижче).
+has('PhotoViewer.tsx', ['Modal', 'pagingEnabled', 'onRequestClose', 'accessibilityLabel="Закрити"',
   'statusBarTranslucent', 'Фото: ', 'viewerBg', 'onViewer']);
 has('ChatScreen.tsx', ['isInlineImage(', 'attachmentPath(', 'PhotoViewer', 'resizeMethod="resize"', 'onError=']);
 // MM-7f А (Л7): кнопка «вниз» і читачі в групі.
@@ -296,6 +297,25 @@ has('ChatScreen.tsx', ['scrollToOffset', 'onScroll', 'showJump(', 'newCount(', '
 check('ChatScreen.tsx: без «Переглянули»', !src['ChatScreen.tsx'].includes('Переглянули'));
 has('ReadersSheet.tsx', ['>Прочитали<', 'Modal', 'onRequestClose', 'accessibilityRole="header"', 'useMedioraImage(', 'readersOf(',
   'c.scrim', "localeCompare(b.name, 'uk')", 'label="Закрити"', 'numberOfLines={1}']);
+// MM-7f Б (Л12): жести й відео.
+check('ZoomableImage.tsx, VideoPage.tsx на місці', ['ZoomableImage.tsx', 'VideoPage.tsx'].every((f) => SCREENS.includes(f)));
+hasRoute('_layout.tsx', ['GestureHandlerRootView', "from 'react-native-gesture-handler'"]);
+has('PhotoViewer.tsx', ['GestureHandlerRootView', '<ZoomableImage', '<VideoPage', 'isPlayableVideo(', 'scrollEnabled={!zoomed}', 'Відео: ']);
+check('PhotoViewer.tsx: без maximumZoomScale', !src['PhotoViewer.tsx'].includes('maximumZoomScale'));
+has('ZoomableImage.tsx', ['usePinchGesture', 'usePanGesture', 'useTapGesture', 'GestureDetector', 'useSharedValue', 'useAnimatedStyle',
+  'withTiming', 'useMedioraImage(', 'attachmentPath(f.id, true)', 'numberOfTaps: 2', 'enabled: zoomed', 'resizeMode="contain"']);
+check('ZoomableImage.tsx: без застарілого Gesture.', !/Gesture./.test(src['ZoomableImage.tsx']));
+has('VideoPage.tsx', ['useVideoPlayer', 'VideoView', 'nativeControls', 'contentFit="contain"', 'pause()', 'attachmentPath(f.id, false)', 'useMedioraImage(']);
+check('VideoPage.tsx: без автостарту', !src['VideoPage.tsx'].includes('.play('));
+has('ChatScreen.tsx', ['isPlayableVideo(', '"play-circle"', 'Відео: ', 'accessibilityRole="button"']);
+const MSG_ALL = fs.readdirSync(new URL('../src/messenger/', import.meta.url)).filter((f) => /.tsx?$/.test(f));
+for (const f of MSG_ALL) check(`src/messenger/${f}: без console.`, !/console./.test(read('src/messenger/' + f)));
+// MM-7f (Л8): нові пакети — рівно версії SDK 58.
+const deps = (JSON.parse(read('package.json')) as { dependencies: Record<string, string> }).dependencies;
+check('package.json: expo-video ~58.0.14', deps['expo-video'] === '~58.0.14');
+check('package.json: react-native-gesture-handler ~3.3.0', deps['react-native-gesture-handler'] === '~3.3.0');
+check('package.json: react-native-reanimated 4.7.1', deps['react-native-reanimated'] === '4.7.1');
+check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'] === '0.13.0');
 for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
