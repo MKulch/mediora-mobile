@@ -1,0 +1,87 @@
+// MM-5a (Л5): токени теми — чистий модуль без RN / expo (тест: tests/theme.test.ts).
+// Палітра — токени вебу Медіори з поправками на контраст WCAG AA (Р31).
+
+export type Scheme = 'light' | 'dark';
+export type SchemePreference = 'system' | Scheme;
+
+const light = {
+  bg: '#f3f4f7',
+  surface: '#ffffff',
+  elevated: '#ffffff',
+  border: '#e3e5ea',
+  fieldBorder: '#80858e',
+  text: '#0c0d0e',
+  textMuted: '#6b7078',
+  accent: '#5e6ad2',
+  accentPressed: '#4d59c4',
+  accentText: '#4d59c4',
+  onAccent: '#ffffff',
+  bubbleOther: '#eef0f5',
+  badge: '#d93535',
+  onBadge: '#ffffff',
+  success: '#24774f',
+  warning: '#8a6508',
+  danger: '#c62f2f',
+  googleBg: '#ffffff',
+  googleBorder: '#747775',
+  googleText: '#1f1f1f',
+};
+
+export type ColorName = keyof typeof light;
+export type Palette = Record<ColorName, string>;
+
+const dark: Palette = {
+  bg: '#08090a',
+  surface: '#0f1011',
+  elevated: '#16181a',
+  border: '#1f2123',
+  fieldBorder: '#686d75',
+  text: '#f7f8f8',
+  textMuted: '#8a8f98',
+  accent: '#5e6ad2',
+  accentPressed: '#4d59c4',
+  accentText: '#9aa3f5',
+  onAccent: '#ffffff',
+  bubbleOther: '#1d2022',
+  badge: '#d93535',
+  onBadge: '#ffffff',
+  success: '#4cb782',
+  warning: '#f2c94c',
+  danger: '#eb5757',
+  googleBg: '#131314',
+  googleBorder: '#8e918f',
+  googleText: '#e3e3e3',
+};
+
+export const colors: Record<Scheme, Palette> = { light, dark };
+
+export const fontFamily = {
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semiBold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+} as const;
+
+export type FontWeight = '400' | '500' | '600' | '700';
+export type TypeStyle = { fontSize: number; lineHeight: number; fontWeight: FontWeight; fontFamily: string };
+
+// fontWeight — лише для системного шрифту, коли Inter не завантажився (AppText не ставить обидва).
+export const type = {
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', fontFamily: fontFamily.bold },
+  subtitle: { fontSize: 20, lineHeight: 26, fontWeight: '600', fontFamily: fontFamily.semiBold },
+  body: { fontSize: 16, lineHeight: 22, fontWeight: '400', fontFamily: fontFamily.regular },
+  bodyStrong: { fontSize: 16, lineHeight: 22, fontWeight: '600', fontFamily: fontFamily.semiBold },
+  label: { fontSize: 15, lineHeight: 20, fontWeight: '600', fontFamily: fontFamily.semiBold },
+  caption: { fontSize: 13, lineHeight: 18, fontWeight: '500', fontFamily: fontFamily.medium },
+} satisfies Record<string, TypeStyle>;
+
+export type TypeVariant = keyof typeof type;
+
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
+export const radius = { sm: 8, md: 12, lg: 20 } as const;
+export const minTouch = 48;
+
+export function resolveScheme(preference: SchemePreference, system: Scheme | null | undefined): Scheme {
+  if (preference !== 'system') return preference;
+  return system === 'dark' ? 'dark' : 'light';
+}

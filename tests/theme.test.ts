@@ -1,0 +1,64 @@
+// MM-5a Т1 (Л5): токени теми й контраст WCAG AA. Запуск: node --experimental-strip-types tests/theme.test.ts
+import { colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
+
+let pass = 0;
+let fail = 0;
+function check(name: string, ok: boolean): void {
+  if (ok) pass++;
+  else { fail++; console.log('FAIL: ' + name); }
+}
+
+// WCAG 2.x: відносна яскравість sRGB, (L1 + 0,05) / (L2 + 0,05).
+function luminance(hex: string): number {
+  const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+function contrast(a: string, b: string): number {
+  const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+const keys = (p: Palette) => JSON.stringify(Object.keys(p).sort());
+check('light і dark — однаковий набір ключів', keys(colors.light) === keys(colors.dark));
+check('набір ключів — 20 токенів', Object.keys(colors.light).length === 20);
+
+type Pair = [keyof Palette, keyof Palette, number];
+const PAIRS: Pair[] = [];
+for (const fg of ['text', 'textMuted', 'accentText', 'danger', 'success', 'warning'] as const) {
+  for (const bg of ['bg', 'surface', 'elevated'] as const) PAIRS.push([fg, bg, 4.5]);
+}
+PAIRS.push(['onAccent', 'accent', 4.5], ['onAccent', 'accentPressed', 4.5], ['onBadge', 'badge', 4.5], ['googleText', 'googleBg', 4.5]);
+for (const bg of ['bg', 'surface', 'elevated'] as const) PAIRS.push(['fieldBorder', bg, 3]);
+PAIRS.push(['accent', 'bg', 3], ['accent', 'surface', 3], ['googleBorder', 'googleBg', 3]);
+
+for (const scheme of ['light', 'dark'] as const) {
+  const p = colors[scheme];
+  for (const [k, v] of Object.entries(p)) check(`${scheme}.${k} — #rrggbb`, /^#[0-9a-f]{6}$/.test(v));
+  for (const [fg, bg, min] of PAIRS) {
+    const r = contrast(p[fg], p[bg]);
+    check(`${scheme}: ${fg} на ${bg} = ${r.toFixed(2)} ≥ ${min}`, r >= min);
+  }
+}
+
+check('resolveScheme(system, light)', resolveScheme('system', 'light') === 'light');
+check('resolveScheme(system, dark)', resolveScheme('system', 'dark') === 'dark');
+check('resolveScheme(system, null)', resolveScheme('system', null) === 'light');
+check('resolveScheme(system, undefined)', resolveScheme('system', undefined) === 'light');
+check('resolveScheme(light, dark)', resolveScheme('light', 'dark') === 'light');
+check('resolveScheme(dark, light)', resolveScheme('dark', 'light') === 'dark');
+check('resolveScheme(dark, null)', resolveScheme('dark', null) === 'dark');
+
+const SCALE = {
+  title: [28, 34, 'Inter_700Bold'], subtitle: [20, 26, 'Inter_600SemiBold'], body: [16, 22, 'Inter_400Regular'],
+  bodyStrong: [16, 22, 'Inter_600SemiBold'], label: [15, 20, 'Inter_600SemiBold'], caption: [13, 18, 'Inter_500Medium'],
+};
+check('шкала — рівно шість стилів', JSON.stringify(Object.keys(type).sort()) === JSON.stringify(Object.keys(SCALE).sort()));
+for (const [name, [size, line, family]] of Object.entries(SCALE)) {
+  const t = (type as Record<string, { fontSize: number; lineHeight: number; fontFamily: string; fontWeight: string }>)[name];
+  check(`шкала ${name}`, t?.fontSize === size && t.lineHeight === line && t.fontFamily === family
+    && t.fontWeight === String(family).slice(6, 9));
+}
+
+console.log(`${pass} PASS / ${fail} FAIL`);
+if (fail) process.exitCode = 1;
