@@ -1,5 +1,5 @@
 // MM-6 Т1 (Л3, Л9): чисте ядро пушів. Запуск: node --experimental-strip-types tests/push.test.ts
-import { bannerFor, chatPush, isExpoPushToken, isSilentPush, pushRoute, readPush, staleIds, toDismiss } from '../src/push/pushCore.ts';
+import { bannerFor, chatPush, isExpoPushToken, isSilentPush, pushRoute, readPush, staleIds, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
 
 let pass = 0;
 let fail = 0;
@@ -77,6 +77,27 @@ check('toDismiss: повтор на вже прибраному → []', toDismi
 check('toDismiss: повтор — той самий результат', toDismiss(shown, 3, 40).join() === 'a,b');
 check('staleIds', staleIds(shown, new Map([[3, 39], [4, 10]])).join() === 'a,d');
 check('staleIds: розмови немає в мапі — не чіпати', staleIds(shown, new Map([[4, 9]])).length === 0);
+
+// MM-7f2 (Л10): taskReadPush — дані фонової задачі.
+const RD = { conversationId: 5, upTo: 9 };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+check('task: Android dataString', same(taskReadPush({ notification: null, data: { dataString: '{"type":"read","conversation_id":5,"up_to_message_id":9}' } }), RD));
+check('task: iOS полями data', same(taskReadPush({ notification: null, data: { type: 'read', conversation_id: 5, up_to_message_id: 9 } }), RD));
+check('task: iOS у data.body', same(taskReadPush({ notification: null, data: { body: { type: 'read', conversation_id: 5, up_to_message_id: 9 } } }), RD));
+check('task: сам payload', same(taskReadPush({ type: 'read', conversation_id: 5, up_to_message_id: 9 }), RD));
+let threw = false;
+let bad: unknown = 'x';
+try { bad = taskReadPush({ data: { dataString: '{' } }); } catch { threw = true; }
+check('task: кривий dataString → null без винятку', !threw && bad === null);
+check('task: кривий dataString, але поля data — з полів', same(taskReadPush({ data: { dataString: '{', type: 'read', conversation_id: 5, up_to_message_id: 9 } }), RD));
+check('task: type message → null', taskReadPush({ data: { dataString: '{"type":"message","conversation_id":5,"message_id":9}' } }) === null);
+check('task: actionIdentifier → null', taskReadPush({ actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+  notification: { request: { content: { data: { type: 'read', conversation_id: 5, up_to_message_id: 9 } } } },
+  data: { type: 'read', conversation_id: 5, up_to_message_id: 9 } }) === null);
+check('task: null → null', taskReadPush(null) === null);
+check('task: undefined → null', taskReadPush(undefined) === null);
+check('task: рядок → null', taskReadPush('read') === null);
+check('task: без id → null', taskReadPush({ data: { dataString: '{"type":"read"}' } }) === null);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

@@ -1,7 +1,7 @@
 {
   "name": "mediora-mobile",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo/metro-runtime": "~58.0.18",
@@ -21,6 +21,7 @@
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.15",
     "expo-video": "~58.0.14",
     "react": "19.3.0",
     "react-dom": "19.3.0",

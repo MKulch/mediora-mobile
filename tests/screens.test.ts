@@ -331,6 +331,21 @@ check('fileShare.ts: без Authorization і Bearer', !/Authorization|Bearer/.te
 check('PushProvider.tsx: purgeFileCache()', read('src/push/PushProvider.tsx').includes('void purgeFileCache();'));
 check('package.json: expo-file-system ~58.0.16', deps['expo-file-system'] === '~58.0.16');
 check('package.json: expo-sharing ~58.0.24', deps['expo-sharing'] === '~58.0.24');
+// MM-7f2 Б (Л10): тихий «прочитано» у фоні.
+const entry = read('index.ts');
+const iTask = entry.indexOf("import './src/push/readTask'");
+const iRouter = entry.indexOf("import 'expo-router/entry'");
+check('index.ts: readTask раніше за expo-router/entry', iTask >= 0 && iRouter >= 0 && iTask < iRouter);
+check('package.json: main = index.ts', (JSON.parse(read('package.json')) as { main: string }).main === 'index.ts');
+check('package.json: expo-task-manager ~58.0.15', deps['expo-task-manager'] === '~58.0.15');
+const readTask = read('src/push/readTask.ts');
+for (const s of ['defineTask(', 'registerTaskAsync(', 'PUSH_AVAILABLE', 'dismissChat(', 'BackgroundNotificationTaskResult.NoData', "'mediora-read-push'", 'taskReadPush(']) {
+  check(`readTask.ts: ${s}`, readTask.includes(s));
+}
+check('readTask.ts: без console., fetch( і /api/', !/console\.|fetch\(|\/api\//.test(readTask));
+const notifPlugin = (JSON.parse(read('app.json')) as { expo: { plugins: unknown[] } }).expo.plugins
+  .find((p) => Array.isArray(p) && p[0] === 'expo-notifications') as [string, Record<string, unknown>] | undefined;
+check('app.json: enableBackgroundRemoteNotifications = true', notifPlugin?.[1].enableBackgroundRemoteNotifications === true);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

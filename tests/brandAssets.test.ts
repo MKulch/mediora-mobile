@@ -33,8 +33,9 @@ const pluginName = (p: unknown) => (Array.isArray(p) ? p[0] : p);
 check('plugins — рівно п\'ять: порядок MM-5c Л2 + expo-notifications', same(plugins,
   [plugins[0], plugins[1], plugins[2], 'expo-router', plugins[4]]) && same(plugins.map(pluginName),
   ['expo-secure-store', '@react-native-google-signin/google-signin', 'expo-splash-screen', 'expo-router', 'expo-notifications']));
-check('expo-notifications — рівно опції MM-6 Л2', same((plugins[4] as unknown[])?.[1], {
-  icon: './assets/notification-icon.png', color: '#5e6ad2', defaultChannel: 'default',
+// MM-7f2 (Л9): + enableBackgroundRemoteNotifications (iOS remote-notification для фонового «прочитано»).
+check('expo-notifications — рівно опції MM-6 Л2 + MM-7f2 Л9', same((plugins[4] as unknown[])?.[1], {
+  icon: './assets/notification-icon.png', color: '#5e6ad2', defaultChannel: 'default', enableBackgroundRemoteNotifications: true,
 }));
 check('android.googleServicesFile = ./google-services.json', app.android.googleServicesFile === './google-services.json');
 check('scheme = mediora', app.scheme === 'mediora');

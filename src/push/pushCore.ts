@@ -56,6 +56,29 @@ export function readPush(data: unknown): { conversationId: number; upTo: number 
   return conversationId === null || upTo === null ? null : { conversationId, upTo };
 }
 
+// MM-7f2 (Л8): тихий «прочитано» у фоновій задачі — Android: дані в `data.dataString` (JSON-рядок), iOS: полями `data`
+// або вкладено в `data.body`; відповідь на тап (`actionIdentifier`) — не наш випадок. Ніколи не кидає.
+const obj = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === 'object' ? v as Record<string, unknown> : null);
+export function taskReadPush(payload: unknown): { conversationId: number; upTo: number } | null {
+  try {
+    const p = obj(payload);
+    if (!p || 'actionIdentifier' in p) return null;
+    const data = obj(p.data);
+    const candidates: unknown[] = [];
+    if (data && typeof data.dataString === 'string') {
+      try { candidates.push(JSON.parse(data.dataString)); } catch { /* кривий рядок — пропустити */ }
+    }
+    candidates.push(data, data ? obj(data.body) : null, p);
+    for (const c of candidates) {
+      const r = readPush(c);
+      if (r) return r;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function chatPush(data: unknown): { conversationId: number; messageId: number } | null {
   const t = pushType(data);
   if (t !== 'message' && t !== 'message_mention') return null;
