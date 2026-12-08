@@ -197,6 +197,13 @@ export function isPlayableVideo(a: Attachment): boolean {
   return VIDEO_TYPES.has((a.mime_type ?? '').toLowerCase());
 }
 
+// MM-7g2 (Л8): кадр-заставку телефон бере з самого відео — лише відтворюване і не більше 50 МБ.
+export const POSTER_MAX = 50 * 1024 * 1024;
+
+export function posterEligible(a: Attachment): boolean {
+  return isPlayableVideo(a) && typeof a.byte_size === 'number' && a.byte_size <= POSTER_MAX;
+}
+
 export function attachmentPath(id: number, inline: boolean): string {
   return '/api/mediora/attachments/' + id + '/download' + (inline ? '?inline=1' : '');
 }

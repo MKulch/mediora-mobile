@@ -1,8 +1,11 @@
 // MM-7f2 (Л4): файл із розмови — завантажити в кеш застосунку й відкрити системне «Поділитись».
+// MM-7g2 (Л7): тап — відкрити (openAttachment), «Поділитись» — окремою кнопкою.
 // Кеш — лише `Paths.cache/mediora-files`, підтека на кожне завантаження; старше доби прибирається перед кожним
 // завантаженням, при виході — уся тека (правило 400). Заголовки — лише з `src` (useMedioraImage: токен лише Медіорі).
 import { Directory, File, Paths } from 'expo-file-system';
+import { startActivityAsync } from 'expo-intent-launcher';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 
 import type { Attachment } from '../messenger/threadCore';
 import { cacheDirName, FILE_CACHE_MAX_AGE, safeFileName, shareMime, staleDirs } from './fileCore';
@@ -28,17 +31,45 @@ export async function purgeFileCache(): Promise<void> {
   } catch { /* тихо */ }
 }
 
-export async function shareAttachment(src: { uri: string; headers?: Record<string, string> }, f: Attachment): Promise<'ok' | 'failed'> {
+type Src = { uri: string; headers?: Record<string, string> };
+
+// MM-7g2 (Л7): одне завантаження в кеш для обох дій — поведінка кешу й прибирання як у MM-7f2.
+async function download(src: Src, f: Attachment): Promise<File> {
+  const root = filesRoot();
+  pruneStale(root);
+  const dir = new Directory(root, cacheDirName(f.id, Date.now()));
+  dir.create({ intermediates: true });
+  const file = new File(dir, safeFileName(f.original_filename, f.id));
+  return File.downloadFileAsync(src.uri, file, { headers: src.headers, idempotent: true });
+}
+
+async function shareFile(file: File, f: Attachment): Promise<'ok' | 'failed'> {
+  if (!(await Sharing.isAvailableAsync())) return 'failed';
+  await Sharing.shareAsync(file.uri, { mimeType: shareMime(f.mime_type), dialogTitle: f.original_filename || 'Файл без назви' });
+  return 'ok';
+}
+
+export async function shareAttachment(src: Src, f: Attachment): Promise<'ok' | 'failed'> {
   try {
-    const root = filesRoot();
-    pruneStale(root);
-    const dir = new Directory(root, cacheDirName(f.id, Date.now()));
-    dir.create({ intermediates: true });
-    const file = new File(dir, safeFileName(f.original_filename, f.id));
-    const got = await File.downloadFileAsync(src.uri, file, { headers: src.headers, idempotent: true });
-    if (!(await Sharing.isAvailableAsync())) return 'failed';
-    await Sharing.shareAsync(got.uri, { mimeType: shareMime(f.mime_type), dialogTitle: f.original_filename || 'Файл без назви' });
-    return 'ok';
+    return await shareFile(await download(src, f), f);
+  } catch {
+    return 'failed';
+  }
+}
+
+// MM-7g2 (Л7): відкрити файл. Android — ACTION_VIEW застосунком для типу (content:// з кешу застосунку,
+// 1 = FLAG_GRANT_READ_URI_PERMISSION); застосунку для типу немає — «Поділитись» тим самим файлом.
+// iOS — системне «Поділитись» (там є перегляд і «Відкрити в…»).
+export async function openAttachment(src: Src, f: Attachment): Promise<'ok' | 'failed'> {
+  try {
+    const file = await download(src, f);
+    if (Platform.OS !== 'android') return await shareFile(file, f);
+    try {
+      await startActivityAsync('android.intent.action.VIEW', { data: file.contentUri, type: shareMime(f.mime_type) ?? '*/*', flags: 1 });
+      return 'ok';
+    } catch {
+      return await shareFile(file, f);
+    }
   } catch {
     return 'failed';
   }

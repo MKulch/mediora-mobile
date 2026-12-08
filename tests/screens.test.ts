@@ -289,7 +289,7 @@ check('PhotoViewer.tsx на місці', SCREENS.includes('PhotoViewer.tsx'));
 // MM-7f: збільшення й завантаження — у ZoomableImage.tsx / VideoPage.tsx (перевірки нижче).
 has('PhotoViewer.tsx', ['Modal', 'pagingEnabled', 'onRequestClose', 'accessibilityLabel="Закрити"',
   'statusBarTranslucent', 'Фото: ', 'viewerBg', 'onViewer']);
-has('ChatScreen.tsx', ['isInlineImage(', 'attachmentPath(', 'PhotoViewer', 'resizeMethod="resize"', 'onError=']);
+has('ChatScreen.tsx', ['isInlineImage(', 'attachmentPath(', 'PhotoViewer', 'onError=']);
 // MM-7f А (Л7): кнопка «вниз» і читачі в групі.
 check('MessageBubble.tsx, ReadersSheet.tsx на місці', ['MessageBubble.tsx', 'ReadersSheet.tsx'].every((f) => SCREENS.includes(f)));
 has('ChatScreen.tsx', ['scrollToOffset', 'onScroll', 'showJump(', 'newCount(', 'До останніх повідомлень', ', нових: ', "'99+'",
@@ -318,7 +318,7 @@ check('package.json: react-native-reanimated 4.7.1', deps['react-native-reanimat
 check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'] === '0.13.0');
 for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
 // MM-7f2 А (Л6): файли — відкрити чи поділитись.
-has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Відкрити або поділитись', 'Не вдалося завантажити файл. Спробуй ще раз.',
+has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Не вдалося завантажити файл. Спробуй ще раз.',
   'attachmentPath(f.id, false)', '`Файл: ${name}', 'accessibilityState={{ busy }}', 'minHeight: minTouch', '<ActivityIndicator', '"document-outline"']);
 has('PhotoViewer.tsx', ['"Поділитись"', '"share-outline"', 'shareAttachment(', 'attachmentPath(cur.id, false)', 'accessibilityState={{ busy }}',
   'Не вдалося завантажити файл. Спробуй ще раз.']);
@@ -392,5 +392,21 @@ check('messengerApi.ts: limit=', read('src/messenger/messengerApi.ts').includes(
 check('MessengerProvider.tsx: clearThreads()', read('src/messenger/MessengerProvider.tsx').includes('clearThreads()'));
 check('threadCache.ts: без AsyncStorage, expo-file-system, SecureStore', !/AsyncStorage|expo-file-system|SecureStore/.test(read('src/messenger/threadCache.ts')));
 check('PushProvider.tsx: hideForOpenChat(', read('src/push/PushProvider.tsx').includes('hideForOpenChat('));
+// MM-7g2 Б (Л12): відкрити файл, заставка відео, кеш фото.
+const fileShare2 = read('src/media/fileShare.ts');
+for (const s of ['openAttachment', 'startActivityAsync(', "'android.intent.action.VIEW'", 'contentUri', 'flags: 1']) {
+  check(`fileShare.ts: містить ${s}`, fileShare2.includes(s));
+}
+check('fileShare.ts: рівно один downloadFileAsync(', (fileShare2.match(/downloadFileAsync\(/g) ?? []).length === 1);
+check('fileShare.ts: без console. (Б)', !/console\./.test(fileShare2));
+has('MessageBubble.tsx', ['openAttachment(', 'Поділитись ', 'accessibilityHint="Відкрити"', "from 'expo-image'", 'cachePolicy="disk"', 'recyclingKey', 'useVideoPoster(']);
+const poster = read('src/media/videoPoster.ts');
+for (const s of ['createVideoPlayer(', 'generateThumbnailsAsync(', 'release()', 'posterEligible(']) check(`videoPoster.ts: містить ${s}`, poster.includes(s));
+check('videoPoster.ts: без console.', !/console\./.test(poster));
+check('package.json: expo-image ~58.0.19', deps['expo-image'] === '~58.0.19');
+check('package.json: expo-intent-launcher ~58.0.3', deps['expo-intent-launcher'] === '~58.0.3');
+const SRC_ALL = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
+check('src: «Відкрити або поділитись» — 0', SRC_ALL.length > 10 && SRC_ALL.every((f) => !read('src/' + f.replace(/\\/g, '/')).includes('Відкрити або поділитись')));
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

@@ -4,10 +4,12 @@
 // MM-7f (Л5): у групі під повідомленням — мініаватари тих, хто дочитав до нього; тап — список «Прочитали».
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { shareAttachment } from '../media/fileShare';
+import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
+import { useVideoPoster } from '../media/videoPoster';
 import { headsLabel, type Reader } from '../messenger/liveCore';
 import { attachmentPath, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import {
@@ -214,6 +216,7 @@ function HeadAvatar({ r, first }: { r: Reader; first: boolean }) {
 }
 
 // MM-7e (Л8): фото в бульбашці — 4 : 3 до завантаження, далі за пропорцією; висота ≤ 320.
+// MM-7g2 (Л9): expo-image з дисковим кешем (повторний вхід — без нового завантаження).
 function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boolean; width: number; onPress(): void; onFail(): void }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -225,15 +228,17 @@ function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boole
       style={({ pressed }) => [size, styles.clip, { backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm },
         pressed ? styles.pressed : null]}>
       {src ? (
-        <Image source={src} resizeMethod="resize" resizeMode="cover" style={size} onError={onFail}
-          onLoad={(e) => { const s = e.nativeEvent.source; if (s && s.width > 0 && s.height > 0) setRatio(s.width / s.height); }} />
+        <Image source={{ uri: src.uri, headers: src.headers }} cachePolicy="disk" recyclingKey={String(f.id)} contentFit="cover"
+          transition={150} style={size} onError={onFail}
+          onLoad={(e) => { const s = e.source; if (s && s.width > 0 && s.height > 0) setRatio(s.width / s.height); }} />
       ) : null}
     </Pressable>
   );
 }
 
-// MM-7f2 (Л5): рядок файлу — тап завантажує файл (без inline, Bearer лише Медіорі) і відкриває системне «Поділитись»;
-// під час завантаження — індикатор, повторний тап ігнорується; помилка — підпис під рядком до наступного тапу.
+// MM-7f2 (Л5): рядок файлу — завантаження без inline, Bearer лише Медіорі; під час завантаження — індикатор,
+// повторний тап ігнорується; помилка — підпис під рядком до наступного тапу.
+// MM-7g2 (Л7): тап по рядку — відкрити файл; праворуч — окрема кнопка «Поділитись»; поки одна дія йде, друга не запускається.
 function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -244,12 +249,12 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
   const [failed, setFailed] = useState(false);
   const name = f.original_filename || 'Файл без назви';
   const size = fileSize(f.byte_size);
-  const onPress = () => {
+  const run = (act: (from: NonNullable<typeof src>) => Promise<'ok' | 'failed'>) => {
     if (going.current || !src) return;
     going.current = true;
     setBusy(true);
     setFailed(false);
-    shareAttachment(src, f).then((r) => {
+    act(src).then((r) => {
       going.current = false;
       setBusy(false);
       setFailed(r === 'failed');
@@ -257,20 +262,31 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
   };
   return (
     <View>
-      <Pressable
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={`Файл: ${name}${size ? `, ${size}` : ''}`}
-        accessibilityHint="Відкрити або поділитись"
-        accessibilityState={{ busy }}
-        onPress={onPress}
-        style={({ pressed }) => [styles.row, { gap: theme.space.xs, minHeight: minTouch }, pressed ? styles.pressed : null]}
-      >
-        {busy ? <ActivityIndicator size="small" color={c[fg]} /> : <Ionicons name="document-outline" size={16} color={c[fg]} />}
-        <AppText variant="caption" color={fg} numberOfLines={1} style={styles.shrink}>
-          {`${name}${size ? ` · ${size}` : ''}`}
-        </AppText>
-      </Pressable>
+      <View style={[styles.row, { gap: theme.space.xs }]}>
+        <Pressable
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`Файл: ${name}${size ? `, ${size}` : ''}`}
+          accessibilityHint="Відкрити"
+          accessibilityState={{ busy }}
+          onPress={() => run((from) => openAttachment(from, f))}
+          style={({ pressed }) => [styles.row, styles.shrink, { gap: theme.space.xs, minHeight: minTouch }, pressed ? styles.pressed : null]}
+        >
+          {busy ? <ActivityIndicator size="small" color={c[fg]} /> : <Ionicons name="document-outline" size={16} color={c[fg]} />}
+          <AppText variant="caption" color={fg} numberOfLines={1} style={styles.shrink}>
+            {`${name}${size ? ` · ${size}` : ''}`}
+          </AppText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Поділитись ${name}`}
+          accessibilityState={{ busy }}
+          onPress={() => run((from) => shareAttachment(from, f))}
+          style={({ pressed }) => [styles.share, pressed ? styles.pressed : null]}
+        >
+          <Ionicons name="share-outline" size={18} color={c[fg]} />
+        </Pressable>
+      </View>
       {failed ? (
         <AppText variant="caption" color={mine ? 'onAccent' : 'danger'}>Не вдалося завантажити файл. Спробуй ще раз.</AppText>
       ) : null}
@@ -279,9 +295,12 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
 }
 
 // MM-7f (Л9): відео в бульбашці — плитка 240 × 135 (16 : 9), «play» посередині, назва · розмір знизу.
+// MM-7g2 (Л8): є кадр-заставка — на всю плитку, «play» на напівпрозорому колі, назва · розмір на підкладці scrim.
 function VideoTile({ f, mine, width, onPress }: { f: Attachment; mine: boolean; width: number; onPress(): void }) {
   const theme = useTheme();
   const c = theme.colors;
+  const src = useMedioraImage(attachmentPath(f.id, false));
+  const poster = useVideoPoster(f, src);
   const name = f.original_filename || 'Файл без назви';
   const size = fileSize(f.byte_size);
   return (
@@ -295,12 +314,25 @@ function VideoTile({ f, mine, width, onPress }: { f: Attachment; mine: boolean; 
         borderRadius: theme.radius.sm, padding: theme.space.sm,
       }, pressed ? styles.pressed : null]}
     >
+      {poster ? <Image source={poster} contentFit="cover" style={[StyleSheet.absoluteFill, { borderRadius: theme.radius.sm }]} {...HIDDEN} /> : null}
       <View style={styles.videoPlay} {...HIDDEN}>
-        <Ionicons name="play-circle" size={48} color={mine ? c.onAccent : c.accentText} />
+        {poster ? (
+          <View style={[styles.playDisc, { backgroundColor: c.scrim }]}>
+            <Ionicons name="play-circle" size={48} color={c.onAccent} />
+          </View>
+        ) : <Ionicons name="play-circle" size={48} color={mine ? c.onAccent : c.accentText} />}
       </View>
-      <AppText variant="caption" color={mine ? 'onAccent' : 'text'} numberOfLines={1} {...HIDDEN}>
-        {`${name}${size ? ` · ${size}` : ''}`}
-      </AppText>
+      {poster ? (
+        <View style={[styles.videoCaption, { backgroundColor: c.scrim, borderRadius: theme.radius.sm, paddingHorizontal: theme.space.xs }]} {...HIDDEN}>
+          <AppText variant="caption" color="onAccent" numberOfLines={1}>
+            {`${name}${size ? ` · ${size}` : ''}`}
+          </AppText>
+        </View>
+      ) : (
+        <AppText variant="caption" color={mine ? 'onAccent' : 'text'} numberOfLines={1} {...HIDDEN}>
+          {`${name}${size ? ` · ${size}` : ''}`}
+        </AppText>
+      )}
     </Pressable>
   );
 }
@@ -356,5 +388,8 @@ const styles = StyleSheet.create({
   overlap: { marginLeft: -4 },
   video: { justifyContent: 'flex-end' },
   videoPlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  playDisc: { borderRadius: 999 },
+  videoCaption: { alignSelf: 'flex-start', maxWidth: '100%' },
+  share: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

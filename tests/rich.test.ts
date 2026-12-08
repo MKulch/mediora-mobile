@@ -1,6 +1,6 @@
 // MM-7e Т1 (Л5): розмітка тіла як у вебі Медіори. Запуск: node --experimental-strip-types tests/rich.test.ts
 import {
-  attachmentPath, INLINE_IMAGE_MAX, isInlineImage, isPlayableVideo, parseForwarded, plainText, richBody, safeHref, splitCode, splitLinks,
+  attachmentPath, INLINE_IMAGE_MAX, isInlineImage, isPlayableVideo, parseForwarded, POSTER_MAX, posterEligible, plainText, richBody, safeHref, splitCode, splitLinks,
 } from '../src/messenger/richText.ts';
 import { messageLabel, type Message } from '../src/messenger/threadCore.ts';
 
@@ -105,6 +105,14 @@ check('messageLabel: фото і файл разом', messageLabel(M({
   attachments: [{ id: 1, mime_type: 'image/jpeg', original_filename: 'a.jpg', byte_size: 2048 }, { id: 2, mime_type: 'application/pdf', original_filename: 'b.pdf', byte_size: 2048 }],
 })) === 'Олена: Ось. Фото: a.jpg. Файл: b.pdf, 2 КБ');
 check('messageLabel: код у рядку — без лапок', messageLabel(M({ body: 'a `b` c', created_at: 'x' })) === 'Олена: a b c');
+
+// MM-7g2 (Л8): posterEligible — відтворюване відео до 50 МБ включно.
+check('posterEligible: межа 50 МБ', POSTER_MAX === 50 * MB);
+check('posterEligible: mp4 10 МБ — так', posterEligible(A('video/mp4', 10 * MB)) === true);
+check('posterEligible: mp4 рівно 50 МБ — так', posterEligible(A('video/mp4', 50 * MB)) === true);
+check('posterEligible: mp4 51 МБ — ні', posterEligible(A('video/mp4', 51 * MB)) === false);
+check('posterEligible: byte_size null — ні', posterEligible(A('video/mp4', null)) === false);
+check('posterEligible: webm — ні', posterEligible(A('video/webm', 1 * MB)) === false);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) process.exitCode = 1;
