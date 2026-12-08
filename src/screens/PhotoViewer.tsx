@@ -1,13 +1,16 @@
 // MM-7e (Л9): перегляд фото повідомлення на весь екран — гортання вбік. Bearer — лише на Медіору (useMedioraImage).
 // MM-7f (Л9): збільшення жестами — ZoomableImage (iOS і Android); сторінки — фото й відео повідомлення в їх порядку,
 // відео — VideoPage; жести в Modal на Android — власний GestureHandlerRootView.
+// MM-7f2 (Л5): ліворуч від «Закрити» — «Поділитись» поточної сторінки (fileShare).
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isPlayableVideo } from '../messenger/richText';
+import { shareAttachment } from '../media/fileShare';
+import { useMedioraImage } from '../media/useMedioraImage';
+import { attachmentPath, isPlayableVideo } from '../messenger/richText';
 import type { Attachment } from '../messenger/threadCore';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -26,6 +29,22 @@ export function PhotoViewer({ photos, index, onClose }: { photos: Attachment[]; 
   // Збільшене фото — гортання сторінок вимкнене, щоб перетягування не перехоплювало сторінку.
   const [zoomed, setZoomed] = useState(false);
   const cur = photos[page] ?? photos[0];
+  // MM-7f2 (Л5): «Поділитись» поточної сторінки — файл без inline (фото чи відео), Bearer лише Медіорі.
+  const src = useMedioraImage(cur ? attachmentPath(cur.id, false) : null);
+  const going = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const share = () => {
+    if (going.current || !src || !cur) return;
+    going.current = true;
+    setBusy(true);
+    setFailed(false);
+    shareAttachment(src, cur).then((r) => {
+      going.current = false;
+      setBusy(false);
+      setFailed(r === 'failed');
+    });
+  };
   return (
     <Modal visible animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <GestureHandlerRootView style={[styles.fill, { backgroundColor: c.viewerBg }]}>
@@ -52,6 +71,20 @@ export function PhotoViewer({ photos, index, onClose }: { photos: Attachment[]; 
         >
           <Ionicons name="close" size={24} color={c.onViewer} />
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Поділитись"
+          accessibilityState={{ busy }}
+          onPress={share}
+          style={({ pressed }) => [styles.close, { top: insets.top + theme.space.sm, right: insets.right + theme.space.sm + minTouch }, pressed ? styles.pressed : null]}
+        >
+          {busy ? <ActivityIndicator size="small" color={c.onViewer} /> : <Ionicons name="share-outline" size={24} color={c.onViewer} />}
+        </Pressable>
+        {failed ? (
+          <View style={[styles.error, { top: insets.top + theme.space.sm + minTouch, right: insets.right + theme.space.sm, left: insets.left + theme.space.lg }]}>
+            <AppText variant="caption" color="onViewer" style={styles.textEnd}>Не вдалося завантажити файл. Спробуй ще раз.</AppText>
+          </View>
+        ) : null}
         {/* Відео — підпис не накриває кнопки програвача. */}
         {cur && !isPlayableVideo(cur) ? (
           <View style={[styles.footer, { bottom: insets.bottom + theme.space.md, paddingHorizontal: theme.space.lg }]}>
@@ -68,5 +101,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   close: { position: 'absolute', width: minTouch, height: minTouch, alignItems: 'center', justifyContent: 'center' },
   footer: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  error: { position: 'absolute' },
+  textEnd: { textAlign: 'right' },
   pressed: { opacity: 0.6 },
 });

@@ -317,6 +317,20 @@ check('package.json: react-native-gesture-handler ~3.3.0', deps['react-native-ge
 check('package.json: react-native-reanimated 4.7.1', deps['react-native-reanimated'] === '4.7.1');
 check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'] === '0.13.0');
 for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
+// MM-7f2 А (Л6): файли — відкрити чи поділитись.
+has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Відкрити або поділитись', 'Не вдалося завантажити файл. Спробуй ще раз.',
+  'attachmentPath(f.id, false)', '`Файл: ${name}', 'accessibilityState={{ busy }}', 'minHeight: minTouch', '<ActivityIndicator', '"document-outline"']);
+has('PhotoViewer.tsx', ['"Поділитись"', '"share-outline"', 'shareAttachment(', 'attachmentPath(cur.id, false)', 'accessibilityState={{ busy }}',
+  'Не вдалося завантажити файл. Спробуй ще раз.']);
+const fileShare = read('src/media/fileShare.ts');
+for (const s of ['Paths.cache', "'mediora-files'", 'staleDirs(', 'idempotent: true', 'FILE_CACHE_MAX_AGE', 'safeFileName(', 'purgeFileCache']) {
+  check(`fileShare.ts: ${s}`, fileShare.includes(s));
+}
+check('fileShare.ts: без console.', !/console\./.test(fileShare));
+check('fileShare.ts: без Authorization і Bearer', !/Authorization|Bearer/.test(fileShare));
+check('PushProvider.tsx: purgeFileCache()', read('src/push/PushProvider.tsx').includes('void purgeFileCache();'));
+check('package.json: expo-file-system ~58.0.16', deps['expo-file-system'] === '~58.0.16');
+check('package.json: expo-sharing ~58.0.24', deps['expo-sharing'] === '~58.0.24');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, Linking, Platform } from 'react-native';
 
 import { useSession } from '../auth/SessionProvider';
+import { purgeFileCache } from '../media/fileShare';
 import { registerDevice } from './devicesApi';
 import { emitLive } from '../messenger/liveBus';
 import { bannerFor, isExpoPushToken, isSilentPush, pushRoute, readPush, type PushBannerKind, type PushPermission } from './pushCore';
@@ -104,6 +105,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
       setLoginEpoch(epochRef.current);
     }
     if (!signedIn && was && PUSH_AVAILABLE) Notifications.dismissAllNotificationsAsync().catch(() => {});
+    if (!signedIn && was) void purgeFileCache();
   }, [signedIn]);
 
   const granted = perm?.status === 'granted';

@@ -3,9 +3,10 @@
 // MM-7f (Л9): відео — плитка в бульбашці, тап — перегляд (сторінки — фото й відео в їх порядку).
 // MM-7f (Л5): у групі під повідомленням — мініаватари тих, хто дочитав до нього; тап — список «Прочитали».
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useMemo, useState } from 'react';
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { headsLabel, type Reader } from '../messenger/liveCore';
 import { attachmentPath, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
@@ -149,17 +150,7 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
         ))}
         {videos.map((f) => <VideoTile key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)} />)}
         {m.deleted ? null : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
-        {files.map((f) => {
-          const size = fileSize(f.byte_size);
-          return (
-            <View key={f.id} style={[styles.row, { gap: theme.space.xs }]} {...HIDDEN}>
-              <Ionicons name="document-outline" size={16} color={c[fg]} />
-              <AppText variant="caption" color={fg} numberOfLines={1} style={styles.shrink}>
-                {`${f.original_filename || 'Файл без назви'}${size ? ` · ${size}` : ''}`}
-              </AppText>
-            </View>
-          );
-        })}
+        {files.map((f) => <FileRow key={f.id} f={f} mine={mine} />)}
         {(last || edited) && tick ? (
           <View style={[styles.row, styles.stamp, { gap: theme.space.xs }]} {...HIDDEN}>
             <AppText variant="caption" color={muted}>{stamp}</AppText>
@@ -238,6 +229,52 @@ function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boole
           onLoad={(e) => { const s = e.nativeEvent.source; if (s && s.width > 0 && s.height > 0) setRatio(s.width / s.height); }} />
       ) : null}
     </Pressable>
+  );
+}
+
+// MM-7f2 (Л5): рядок файлу — тап завантажує файл (без inline, Bearer лише Медіорі) і відкриває системне «Поділитись»;
+// під час завантаження — індикатор, повторний тап ігнорується; помилка — підпис під рядком до наступного тапу.
+function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const fg = mine ? 'onAccent' : 'text';
+  const src = useMedioraImage(attachmentPath(f.id, false));
+  const going = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const name = f.original_filename || 'Файл без назви';
+  const size = fileSize(f.byte_size);
+  const onPress = () => {
+    if (going.current || !src) return;
+    going.current = true;
+    setBusy(true);
+    setFailed(false);
+    shareAttachment(src, f).then((r) => {
+      going.current = false;
+      setBusy(false);
+      setFailed(r === 'failed');
+    });
+  };
+  return (
+    <View>
+      <Pressable
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`Файл: ${name}${size ? `, ${size}` : ''}`}
+        accessibilityHint="Відкрити або поділитись"
+        accessibilityState={{ busy }}
+        onPress={onPress}
+        style={({ pressed }) => [styles.row, { gap: theme.space.xs, minHeight: minTouch }, pressed ? styles.pressed : null]}
+      >
+        {busy ? <ActivityIndicator size="small" color={c[fg]} /> : <Ionicons name="document-outline" size={16} color={c[fg]} />}
+        <AppText variant="caption" color={fg} numberOfLines={1} style={styles.shrink}>
+          {`${name}${size ? ` · ${size}` : ''}`}
+        </AppText>
+      </Pressable>
+      {failed ? (
+        <AppText variant="caption" color={mine ? 'onAccent' : 'danger'}>Не вдалося завантажити файл. Спробуй ще раз.</AppText>
+      ) : null}
+    </View>
   );
 }
 
