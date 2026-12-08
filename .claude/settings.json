@@ -49,8 +49,10 @@
       "Bash(git status*)",
       "Bash(grep *)",
       "Grep",
-      "Glob"
-    ]
+      "Glob",
+      "Edit(//c/Temp/MM/**)"
+    ],
+    "additionalDirectories": ["C:\\Temp\\MM"]
   },
   "hooks": {
     "PreToolUse": [
@@ -66,7 +68,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|Write|Edit",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
@@ -77,7 +79,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|Write|Edit",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
@@ -95,6 +97,17 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/approve-readonly-bash.js\"",
             "timeout": 15,
             "statusMessage": "Read-only Bash (граматика v1)"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/approve-own-bash.js\"",
+            "timeout": 15,
+            "statusMessage": "Свої теки без питань (approve-own-bash)"
           }
         ]
       }
