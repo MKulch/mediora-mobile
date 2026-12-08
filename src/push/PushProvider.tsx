@@ -1,5 +1,5 @@
 // MM-6 (Л5): пуші Медіори — показ, канал Android, дозвіл, реєстрація пристрою (§5.9), тап (§5.10).
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router, useRootNavigationState } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -7,10 +7,11 @@ import { AppState, Linking, Platform } from 'react-native';
 
 import { useSession } from '../auth/SessionProvider';
 import { registerDevice } from './devicesApi';
-import { bannerFor, isExpoPushToken, isSilentPush, pushRoute, type PushBannerKind, type PushPermission } from './pushCore';
+import { emitLive } from '../messenger/liveBus';
+import { bannerFor, isExpoPushToken, isSilentPush, pushRoute, readPush, type PushBannerKind, type PushPermission } from './pushCore';
+import { PUSH_AVAILABLE, dismissChat } from './tray';
 
-// (б) Expo Go і web — пуші недоступні: жодних викликів дозволу, каналу, токена.
-const PUSH_AVAILABLE = Platform.OS !== 'web' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+// (б) Expo Go і web — пуші недоступні (PUSH_AVAILABLE — у tray.ts, MM-7d): жодних викликів дозволу, каналу, токена.
 
 // (а) Показ при відкритому застосунку: тихий «прочитано» — нічого; решта — банер, список і звук.
 if (PUSH_AVAILABLE) {
@@ -115,6 +116,18 @@ export function PushProvider({ children }: { children: ReactNode }) {
     const sub = Notifications.addPushTokenListener(() => { void register(); });
     return () => sub.remove();
   }, [register]);
+
+  // MM-7d (Л10): тихий «прочитано» на передньому плані — прибрати сповіщення розмови зі шторки; повтор безпечний.
+  useEffect(() => {
+    if (!PUSH_AVAILABLE) return;
+    const sub = Notifications.addNotificationReceivedListener((n) => {
+      const r = readPush(n.request.content.data);
+      if (!r) return;
+      void dismissChat(r.conversationId, r.upTo);
+      emitLive({ type: 'push_read', data: { conversation_id: r.conversationId, up_to_message_id: r.upTo } });
+    });
+    return () => sub.remove();
+  }, []);
 
   // (е) Тап: холодний старт і слухач; перехід — у PushRouteHandler, коли стек змонтовано.
   useEffect(() => {

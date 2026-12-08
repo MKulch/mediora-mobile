@@ -17,3 +17,24 @@ export function sendMessage(token: string, id: number, body: string, clientKey: 
 export function markRead(token: string, id: number, upTo: number): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/read', { method: 'POST', token, body: { up_to_message_id: upTo } });
 }
+
+// MM-7d (Л8): підписка з'єднання потоку на розмови (§5.11.4), дочитування `since` (§5.11.5), «прочитано» колег, «друкує».
+export function subscribeBatch(token: string, connId: string, ids: readonly number[]): Promise<unknown> {
+  return request('/api/mediora/events/subscribe-batch', {
+    method: 'POST',
+    token,
+    body: { conn_id: connId, add: ids.map((id) => ({ subject_type: 'conversation', subject_id: id })), remove: [] },
+  });
+}
+
+export function getSince(token: string, id: number, since: string): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/messages?since=' + encodeURIComponent(since), { token });
+}
+
+export function getReadState(token: string, id: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/read-state', { token });
+}
+
+export function sendTyping(token: string, id: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/typing', { method: 'POST', token });
+}

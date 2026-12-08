@@ -1,13 +1,21 @@
 // MM-7a (Л5): список розмов — лише в пам'яті (правило 400); завантаження після входу,
-// при поверненні на передній план і жестом. Таймерів немає (реальний час — MM-7c).
+// при поверненні на передній план і жестом; MM-7d — і за подіями потоку (useLiveStream).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { ApiError } from '../api/http';
+import { ApiError, apiBaseUrl } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
+import { clearStale } from '../push/tray';
+import { onLive } from './liveBus';
 import { getConversations } from './messengerApi';
 import { parseConversations, unreadChats, type Conversation } from './messengerCore';
+import { useLiveStream } from './useLiveStream';
 import { loadShowWaiting, saveShowWaiting } from './waitingPref';
+
+// MM-7d (Л9): події, після яких список тихо перечитується (не частіше одного разу на 500 мс).
+const LIST_EVENTS = new Set(['message', 'message_unread', 'conversation_updated', 'participants_changed', 'conversation_removed', 'resync', 'push_read']);
+const LIST_THROTTLE_MS = 500;
+const EMPTY: ReadonlySet<number> = new Set();
 
 type MessengerContextValue = {
   conversations: Conversation[] | null;
@@ -17,6 +25,7 @@ type MessengerContextValue = {
   refresh(): Promise<void>;
   reloadQuiet(): Promise<void>;
   markReadLocal(id: number, upTo: number): void;
+  mentioned: ReadonlySet<number>;
   showWaiting: boolean;
   setShowWaiting(v: boolean): void;
 };
@@ -26,6 +35,9 @@ const MessengerContext = createContext<MessengerContextValue | null>(null);
 export function MessengerProvider({ children }: { children: ReactNode }) {
   const { state, session } = useSession();
   const signedIn = state.kind === 'signedIn';
+  const meId = state.kind === 'signedIn' ? state.user.id : null;
+  const [active, setActive] = useState(AppState.currentState === 'active');
+  const [mentioned, setMentioned] = useState<ReadonlySet<number>>(EMPTY);
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +67,18 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     try {
       const data = await session.authed((t) => getConversations(t));
       if (run !== runRef.current || !signedInRef.current) return;
-      setConversations(parseConversations(data));
+      const list = parseConversations(data);
+      setConversations(list);
       setError(null);
+      // MM-7d (Л9): «@ тебе» лише в розмов, що ще непрочитані; сповіщення прочитаних — зі шторки.
+      setMentioned((s) => {
+        if (s.size === 0) return s;
+        const next = new Set([...s].filter((id) => list.some((c) => c.id === id && c.unread_count > 0)));
+        return next.size === s.size ? s : next;
+      });
+      const lastRead = new Map<number, number>();
+      for (const c of list) if (typeof c.last_read_message_id === 'number') lastRead.set(c.id, c.last_read_message_id);
+      void clearStale(lastRead);
     } catch (e) {
       // 401 / 426 обробляє authed; список лишається як був.
       if (run !== runRef.current || !signedInRef.current) return;
@@ -76,15 +98,55 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       setConversations(null);
       setError(null);
       setLoading(false);
+      setMentioned(EMPTY);
     }
   }, [signedIn, load]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
+      setActive(s === 'active');
       if (s === 'active' && signedInRef.current) void load(false);
     });
     return () => sub.remove();
   }, [load]);
+
+  // MM-7d (Л8, Л9): потік подій — лише зі входом і на передньому плані.
+  const ids = useMemo(() => (conversations ?? []).map((c) => c.id), [conversations]);
+  useLiveStream(signedIn && active && apiBaseUrl() !== null, ids);
+
+  const throttle = useRef<{ timer: ReturnType<typeof setTimeout> | null; last: number }>({ timer: null, last: 0 });
+  const kick = useCallback(() => {
+    const th = throttle.current;
+    if (th.timer) return;
+    const wait = Math.max(0, th.last + LIST_THROTTLE_MS - Date.now());
+    th.timer = setTimeout(() => {
+      th.timer = null;
+      th.last = Date.now();
+      void load(false);
+    }, wait);
+  }, [load]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const off = onLive((ev) => {
+      const d = ev.data;
+      const cid = typeof d.conversation_id === 'number' ? d.conversation_id : null;
+      if (ev.type === 'message_unread' && d.mentions_you === true && cid !== null) {
+        setMentioned((s) => (s.has(cid) ? s : new Set([...s, cid])));
+      }
+      if (ev.type === 'conversation_removed' && cid !== null) {
+        setConversations((list) => (list && list.some((c) => c.id === cid) ? list.filter((c) => c.id !== cid) : list));
+      }
+      const mineRead = ev.type === 'read' && meId !== null && String(d.user_id) === meId;
+      if (LIST_EVENTS.has(ev.type) || mineRead) kick();
+    });
+    const th = throttle.current;
+    return () => {
+      off();
+      if (th.timer) clearTimeout(th.timer);
+      th.timer = null;
+    };
+  }, [signedIn, meId, kick]);
 
   const refresh = useCallback(() => load(true), [load]);
   // MM-7c (Л9): після надсилання — тихо, без індикатора «потягни, щоб оновити».
@@ -97,13 +159,19 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
         ? { ...c, unread_count: 0, last_read_message_id: Math.max(c.last_read_message_id ?? upTo, upTo) }
         : c));
     });
+    setMentioned((s) => {
+      if (!s.has(id)) return s;
+      const next = new Set(s);
+      next.delete(id);
+      return next;
+    });
   }, []);
   const value = useMemo<MessengerContextValue>(
     () => ({
       conversations, loading, error, unread: unreadChats(conversations ?? []), refresh, reloadQuiet, markReadLocal,
-      showWaiting, setShowWaiting,
+      mentioned, showWaiting, setShowWaiting,
     }),
-    [conversations, loading, error, refresh, reloadQuiet, markReadLocal, showWaiting, setShowWaiting],
+    [conversations, loading, error, refresh, reloadQuiet, markReadLocal, mentioned, showWaiting, setShowWaiting],
   );
   return <MessengerContext.Provider value={value}>{children}</MessengerContext.Provider>;
 }

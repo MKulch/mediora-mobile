@@ -140,7 +140,8 @@ check('src/push: PushProvider.tsx, pushCore.ts, devicesApi.ts на місці',
   ['PushProvider.tsx', 'pushCore.ts', 'devicesApi.ts'].every((f) => PUSH.includes(f)));
 const pushSrc: Record<string, string> = {};
 for (const f of PUSH) pushSrc[f] = read('src/push/' + f);
-for (const s of ['DEFAULT_ACTION_IDENTIFIER', "'default'", 'Сповіщення', 'dismissAllNotificationsAsync', 'StoreClient']) {
+// MM-7d (Л10): PUSH_AVAILABLE (StoreClient) переїхав у tray.ts.
+for (const s of ['DEFAULT_ACTION_IDENTIFIER', "'default'", 'Сповіщення', 'dismissAllNotificationsAsync']) {
   check(`src/push/PushProvider.tsx: містить ${s}`, (pushSrc['PushProvider.tsx'] ?? '').includes(s));
 }
 for (const f of PUSH) {
@@ -255,6 +256,28 @@ check('ChatScreen.tsx: без bubbleOther', !src['ChatScreen.tsx'].includes('bub
 // MM-7c2 (Л8): серії й аватари в нитці, аватар і назва в заголовку.
 has('ChatScreen.tsx', ['headerTitle', 'useMedioraImage(', '<Avatar', 'item.last', 'accessibilityRole="header" accessibilityLabel={title}',
   'numberOfLines={1}', 'm.author.avatar_url']);
+
+// MM-7d (Л15): реальний час — потік, нитка, список, шторка.
+has('ChatScreen.tsx', ['typingText', 'notifyTyping(', 'checkmark-done', 'accessibilityLiveRegion']);
+has('ChatsScreen.tsx', ['waitingList(conversations ?? [], mentioned)']);
+check('ChatsScreen.tsx: без NO_MENTIONS', !src['ChatsScreen.tsx'].includes('NO_MENTIONS'));
+const live = msgSrc['useLiveStream.ts'] ?? '';
+for (const s of ["from 'expo/fetch'", 'authHeaders(', 'abort(', 'backoffMs(', 'chunk(', "'text/event-stream'"]) {
+  check(`src/messenger/useLiveStream.ts: містить ${s}`, live.includes(s));
+}
+check('src/messenger/useLiveStream.ts: без Authorization', live !== '' && !live.includes('Authorization'));
+for (const s of ['useLiveStream(', 'mentions_you', 'clearStale(']) {
+  check(`src/messenger/MessengerProvider.tsx: містить ${s}`, (msgSrc['MessengerProvider.tsx'] ?? '').includes(s));
+}
+for (const s of ['liveMessage(', 'getSince(', 'initialSince(', 'dismissChat(']) {
+  check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
+}
+for (const s of ['addNotificationReceivedListener', 'readPush(', 'import { PUSH_AVAILABLE']) {
+  check(`src/push/PushProvider.tsx: містить ${s}`, (pushSrc['PushProvider.tsx'] ?? '').includes(s));
+}
+check('src/push/tray.ts: PUSH_AVAILABLE зі StoreClient', (pushSrc['tray.ts'] ?? '').includes('StoreClient'));
+check('src/messenger: liveBus.ts, useLiveStream.ts на місці', ['liveBus.ts', 'useLiveStream.ts'].every((f) => MSG.includes(f)));
+check('src/push: tray.ts на місці', PUSH.includes('tray.ts'));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

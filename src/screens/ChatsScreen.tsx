@@ -29,16 +29,15 @@ const TAGS: Record<WaitingTag, { label: string; bg: ColorName; fg: ColorName }> 
   question: { label: 'питання', bg: 'bubbleOther', fg: 'accentText' },
   direct: { label: 'особисто', bg: 'bubbleOther', fg: 'text' },
 };
-// Згадки — з MM-7c; до того порожньо.
-const NO_MENTIONS: ReadonlySet<number> = new Set();
+// MM-7d (Л9): «@ тебе» — зі згадок, що прийшли потоком, поки застосунок відкритий.
 
 export function ChatsScreen() {
   const theme = useTheme();
   const c = theme.colors;
-  const { conversations, loading, error, refresh, showWaiting } = useMessenger();
+  const { conversations, loading, error, refresh, showWaiting, mentioned } = useMessenger();
   const [filter, setFilter] = useState<ChatFilter>('all');
   const list = useMemo(() => filterConversations(conversations ?? [], filter), [conversations, filter]);
-  const waiting = useMemo(() => waitingList(conversations ?? [], NO_MENTIONS), [conversations]);
+  const waiting = useMemo(() => waitingList(conversations ?? [], mentioned), [conversations, mentioned]);
   const now = new Date();
 
   let body;

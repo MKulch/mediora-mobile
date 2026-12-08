@@ -2,14 +2,24 @@
 // Перша сторінка, догрузка старіших за `before`, «прочитано» до найбільшого id (best-effort).
 // MM-7c (Л9): надсилання з `client_key`; черга неотриманих — лише в пам'яті екрана; «Повторити» — той самий ключ,
 // пауза ≥ 2 с; один ключ — один запит у польоті.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// MM-7d (Л11): живі зміни з потоку (liveBus), дочитування через since після фону й обриву, «друкує…», «прочитано».
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
-import { getMessages, markRead, sendMessage } from './messengerApi';
+import { dismissChat } from '../push/tray';
+import { onLive } from './liveBus';
+import {
+  applyLive, applySince, initialSince, liveMessage, parseSincePage, readBump, readMap, receipt as receiptFor,
+  typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, type LiveKind, type Typing,
+} from './liveCore';
+import { getMessages, getReadState, getSince, markRead, sendMessage, sendTyping } from './messengerApi';
 import { useMessenger } from './MessengerProvider';
 import { failReason, retryWait, uuidV4, type Outgoing } from './sendCore';
 import { maxId, mergeMessages, parseMessage, parsePage, type Message } from './threadCore';
+
+const NO_TYPING: Typing = new Map();
 
 type ThreadState = {
   status: 'loading' | 'ready' | 'error';
@@ -29,10 +39,14 @@ type ThreadApi = {
   send(text: string): void;
   retry(key: string): void;
   discard(key: string): void;
+  typingText: string | null;
+  receipt: { messageId: number; label: string } | null;
+  notifyTyping(draft: string): void;
 };
 
-export function useThread(id: number | null): ThreadState & ThreadApi {
-  const { session } = useSession();
+export function useThread(id: number | null, isGroup = false): ThreadState & ThreadApi {
+  const { session, state: auth } = useSession();
+  const meId = auth.kind === 'signedIn' ? auth.user.id : null;
   const { markReadLocal, reloadQuiet } = useMessenger();
   const [state, setState] = useState<ThreadState>(LOADING);
   const stateRef = useRef(state);
@@ -45,6 +59,13 @@ export function useThread(id: number | null): ThreadState & ThreadApi {
   const outRef = useRef(outgoing);
   outRef.current = outgoing;
   const inflight = useRef(new Set<string>());
+  // MM-7d (Л11)
+  const sinceMark = useRef<string | null>(null);
+  const catching = useRef<{ busy: boolean; again: boolean }>({ busy: false, again: false });
+  const [reads, setReads] = useState<ReadonlyMap<number, number> | null>(null);
+  const [typing, setTyping] = useState<Typing>(NO_TYPING);
+  const [now, setNow] = useState(() => Date.now());
+  const typingSentAt = useRef<number | null>(null);
 
   // Позначити прочитаним до найбільшого id — лише вперед і лише для цієї розмови.
   const mark = useCallback((cid: number, messages: readonly Message[], lastRead: number | null) => {
@@ -54,6 +75,7 @@ export function useThread(id: number | null): ThreadState & ThreadApi {
     marked.current.upTo = top;
     session.authed((t) => markRead(t, cid, top)).catch(() => {});
     markReadLocal(cid, top);
+    void dismissChat(cid, top);
   }, [session, markReadLocal]);
 
   const reload = useCallback(() => {
@@ -64,16 +86,22 @@ export function useThread(id: number | null): ThreadState & ThreadApi {
       return;
     }
     setState(LOADING);
+    sinceMark.current = null;
     session.authed((t) => getMessages(t, id)).then((data) => {
       if (g !== gen.current) return;
       const p = parsePage(data);
       setState({ status: 'ready', error: null, messages: p.messages, lastReadAtOpen: p.lastReadId, hasMore: p.hasMore, loadingOlder: false });
+      sinceMark.current = initialSince(p.messages);
       mark(id, p.messages, p.lastReadId);
+      // «Прочитано» колег — best-effort: збій — без позначок.
+      session.authed((t) => getReadState(t, id)).then((rs) => {
+        if (g === gen.current) setReads(readMap(rs, meId));
+      }, () => {});
     }, (e: unknown) => {
       if (g !== gen.current) return;
       setState({ ...LOADING, status: 'error', error: e instanceof ApiError ? e.code : 'unknown' });
     });
-  }, [id, session, mark]);
+  }, [id, session, mark, meId]);
 
   useEffect(() => {
     reload();
@@ -105,7 +133,116 @@ export function useThread(id: number | null): ThreadState & ThreadApi {
   useEffect(() => {
     setOutgoing([]);
     inflight.current = new Set();
+    // MM-7d: інша розмова — мапи порожні, дочитування й «друкує» — з нуля.
+    setReads(null);
+    setTyping(NO_TYPING);
+    sinceMark.current = null;
+    catching.current = { busy: false, again: false };
+    typingSentAt.current = null;
   }, [id]);
+
+  // MM-7d (Л11): дочитати зміни через since — один запит у польоті, виклик під час польоту — рівно один повтор.
+  const catchUpRef = useRef<() => void>(() => {});
+  const catchUp = useCallback(() => {
+    if (id === null || stateRef.current.status !== 'ready') return;
+    const c = catching.current;
+    if (c.busy) { c.again = true; return; }
+    const since = sinceMark.current;
+    if (since === null) { reload(); return; }
+    c.busy = true;
+    const g = gen.current;
+    const done = () => {
+      c.busy = false;
+      if (c.again && g === gen.current) { c.again = false; catchUpRef.current(); }
+    };
+    session.authed((t) => getSince(t, id, since)).then((data) => {
+      if (g !== gen.current) { c.busy = false; return; }
+      const p = parseSincePage(data);
+      if (p.hasMore) { c.busy = false; c.again = false; reload(); return; }
+      if (p.serverTime) sinceMark.current = p.serverTime;
+      const next = applySince(stateRef.current.messages, p.changes);
+      setState((s) => ({ ...s, messages: applySince(s.messages, p.changes) }));
+      if (AppState.currentState === 'active') mark(id, next, stateRef.current.lastReadAtOpen);
+      done();
+    }, () => { done(); });
+  }, [id, session, reload, mark]);
+  catchUpRef.current = catchUp;
+
+  // Події потоку цієї розмови; іншої — ігнор.
+  useEffect(() => {
+    if (id === null) return;
+    return onLive((ev) => {
+      const d = ev.data;
+      if (ev.type === 'resync') { catchUpRef.current(); return; }
+      const cid = ev.type === 'subject_activity' ? (d.subject_type === 'conversation' ? d.subject_id : null) : d.conversation_id;
+      if (cid !== id) return;
+      switch (ev.type) {
+        case 'message':
+        case 'message_edited':
+        case 'message_deleted': {
+          if (stateRef.current.status !== 'ready') return;
+          const m = liveMessage(d, meId);
+          if (!m || m.conversation_id !== id) return;
+          const kind = ev.type as LiveKind;
+          const next = applyLive(stateRef.current.messages, m, kind);
+          if (next === stateRef.current.messages) return;
+          setState((s) => ({ ...s, messages: applyLive(s.messages, m, kind) }));
+          if (kind === 'message' && !m.author.is_me) {
+            if (AppState.currentState === 'active') mark(id, next, stateRef.current.lastReadAtOpen);
+            const uid = m.author.user_id;
+            if (uid !== null) setTyping((t) => typingDrop(t, uid));
+          }
+          return;
+        }
+        case 'typing':
+          setTyping((t) => typingAdd(t, { user_id: d.user_id, name: d.name }, meId, Date.now()));
+          setNow(Date.now());
+          return;
+        case 'read':
+          setReads((r) => (r === null ? r : readBump(r, { user_id: d.user_id, up_to_message_id: d.up_to_message_id }, meId)));
+          return;
+        case 'conversation_removed':
+          reload();
+          return;
+        case 'subject_activity':
+          catchUpRef.current();
+          return;
+        default:
+      }
+    });
+  }, [id, meId, mark, reload]);
+
+  // Повернення на передній план — дочитати.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') catchUpRef.current(); });
+    return () => sub.remove();
+  }, []);
+
+  // «друкує…» — перерахунок раз на 1 с, поки мапа не порожня.
+  useEffect(() => {
+    if (typing.size === 0) return;
+    const h = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      setTyping((t) => (typingNames(t, n).length === 0 ? NO_TYPING : t));
+    }, 1000);
+    return () => clearInterval(h);
+  }, [typing]);
+
+  const typingText = useMemo(() => typingLabel(typingNames(typing, now)), [typing, now]);
+  const receipt = useMemo(
+    () => (reads === null ? null : receiptFor(state.messages, reads, isGroup)),
+    [reads, state.messages, isGroup],
+  );
+
+  // Свій «друкує» — не частіше разу на 3 с і лише з непорожньою чернеткою; best-effort, без повтору.
+  const notifyTyping = useCallback((draft: string) => {
+    if (id === null) return;
+    const n = Date.now();
+    if (!typingThrottle(typingSentAt.current, n, draft)) return;
+    typingSentAt.current = n;
+    session.authed((t) => sendTyping(t, id)).catch(() => {});
+  }, [id, session]);
 
   const attempt = useCallback((key: string, body: string) => {
     if (id === null) return;
@@ -122,6 +259,7 @@ export function useThread(id: number | null): ThreadState & ThreadApi {
         if (marked.current.id !== id) marked.current = { id, upTo: 0 };
         marked.current.upTo = Math.max(marked.current.upTo, m.id);
         markReadLocal(id, m.id);
+        void dismissChat(id, m.id);
       }
       void reloadQuiet();
     }, (e: unknown) => {
@@ -160,5 +298,5 @@ export function useThread(id: number | null): ThreadState & ThreadApi {
     setOutgoing((list) => list.filter((x) => !(x.key === key && x.status === 'failed')));
   }, []);
 
-  return { ...state, outgoing, reload, loadOlder, send, retry, discard };
+  return { ...state, outgoing, reload, loadOlder, send, retry, discard, typingText, receipt, notifyTyping };
 }

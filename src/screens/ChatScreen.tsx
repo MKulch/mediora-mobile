@@ -31,7 +31,7 @@ export function ChatScreen({ id }: { id: number | null }) {
   const chat = id === null ? undefined : conversations?.find((x) => x.id === id);
   const title = chat?.title || 'Розмова';
   const isGroup = chat ? chat.type !== 'direct' : false;
-  const t = useThread(id);
+  const t = useThread(id, isGroup);
   const items = useMemo<Row[]>(
     () => [
       // Черга — після повідомлень (новіше внизу); список перевернутий, тож вона — на початку даних.
@@ -80,7 +80,9 @@ export function ChatScreen({ id }: { id: number | null }) {
         keyExtractor={(item) => item.key}
         renderItem={({ item }) => (item.kind === 'out'
           ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
-          : <Item item={item} directKey={isGroup ? null : chat?.id ?? null} />)}
+          : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
+            receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null} />)}
+        extraData={t.receipt}
         onEndReached={t.loadOlder}
         onEndReachedThreshold={0.3}
         ListFooterComponent={t.loadingOlder ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}
@@ -94,6 +96,11 @@ export function ChatScreen({ id }: { id: number | null }) {
       {body}
       {t.status === 'ready' ? (
         <View style={{ gap: theme.space.sm, paddingTop: theme.space.sm }}>
+          {t.typingText ? (
+            <AppText variant="caption" color="textMuted" accessibilityLiveRegion="polite" style={{ paddingHorizontal: theme.space.md }}>
+              {t.typingText}
+            </AppText>
+          ) : null}
           {quick.length > 0 ? (
             <View accessibilityLabel="Швидкі відповіді">
               <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: theme.space.sm }}>
@@ -117,7 +124,7 @@ export function ChatScreen({ id }: { id: number | null }) {
             <TextInput
               multiline
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={(text) => { setDraft(text); t.notifyTyping(text); }}
               placeholder="Повідомлення"
               placeholderTextColor={c.textMuted}
               accessibilityLabel="Повідомлення"
@@ -195,7 +202,7 @@ function ChatTitle({ title, avatarUrl, colorKey }: { title: string; avatarUrl: s
   );
 }
 
-function Item({ item, directKey }: { item: ThreadItem; directKey: number | null }) {
+function Item({ item, directKey, receipt }: { item: ThreadItem; directKey: number | null; receipt: string | null }) {
   const theme = useTheme();
   const c = theme.colors;
   if (item.kind === 'day') {
@@ -228,13 +235,14 @@ function Item({ item, directKey }: { item: ThreadItem; directKey: number | null 
   }
   return (
     <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
-      colorKey={directKey ?? m.author.user_id} />
+      colorKey={directKey ?? m.author.user_id} receipt={receipt} />
   );
 }
 
 // MM-7c2 (Л6): серія — щільно; час — в останньої (змінене — завжди); аватар — біля останньої вхідної.
-function Bubble({ m, showAuthor, first, last, colorKey }: {
-  m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null;
+// MM-7d (Л12): моє останнє в особистій — ✓ «Надіслано» / ✓✓ «Прочитано» в мітці часу; група — «Переглянули: N».
+function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
+  m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null; receipt?: string | null;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -248,6 +256,8 @@ function Bubble({ m, showAuthor, first, last, colorKey }: {
   const side = mine ? 'Right' : 'Left';
   // Відступ під бульбашкою з боку автора — для імені й реакцій вхідних (колонка аватара + проміжок).
   const indent = mine ? null : { marginLeft: AVATAR + theme.space.sm };
+  const tick = receipt === 'Прочитано' ? 'checkmark-done' : receipt === 'Надіслано' ? 'checkmark' : null;
+  const seen = receipt && !tick ? receipt : null;
   return (
     <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? theme.space.sm : 2, gap: theme.space.xs }}>
       {showAuthor ? <AppText variant="caption" color="accentText" style={indent} {...HIDDEN}>{m.author.name ?? 'Невідомий'}</AppText> : null}
@@ -259,7 +269,7 @@ function Bubble({ m, showAuthor, first, last, colorKey }: {
       ) : <View style={{ width: AVATAR }} {...HIDDEN} />}
       <View
         accessible
-        accessibilityLabel={messageLabel(m)}
+        accessibilityLabel={tick ? `${messageLabel(m)}. ${receipt}` : messageLabel(m)}
         style={[styles.shrink, {
           backgroundColor: mine ? c.accent : c.bubbleIn,
           borderRadius: theme.radius.lg,
@@ -291,9 +301,15 @@ function Bubble({ m, showAuthor, first, last, colorKey }: {
             </View>
           );
         })}
-        {last || edited ? <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText> : null}
+        {(last || edited) && tick ? (
+          <View style={[styles.row, styles.stamp, { gap: theme.space.xs }]} {...HIDDEN}>
+            <AppText variant="caption" color={muted}>{stamp}</AppText>
+            <Ionicons name={tick} size={theme.type.caption.fontSize} color={c.onAccent} />
+          </View>
+        ) : last || edited ? <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText> : null}
       </View>
       </View>
+      {seen ? <AppText variant="caption" color="textMuted" style={indent}>{seen}</AppText> : null}
       {m.reactions.length > 0 ? (
         <View style={[styles.wrap, indent, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]} {...HIDDEN}>
           {m.reactions.map((r) => (
