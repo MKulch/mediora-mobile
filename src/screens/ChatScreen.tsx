@@ -2,21 +2,22 @@
 // Новіше внизу (FlatList inverted), старіші догружаються прокруткою вгору.
 // MM-7c (Л9): поле вводу, надсилання, черга неотриманих («Надсилається…», «Не надіслано»), швидкі відповіді.
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Stack } from 'expo-router';
+import { Stack, useFocusEffect } from 'expo-router';
 // MM-7f (Л3): кнопка «вниз» з лічильником нових; (Л5) список «Прочитали» в групі. Бульбашка — MessageBubble.tsx.
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 
 import { useMedioraImage } from '../media/useMedioraImage';
-import { newCount, showJump, type Reader } from '../messenger/liveCore';
+import { liftToSeriesEnd, newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { pickFiles, pickMedia, takePhoto } from '../media/pick';
 import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
 import { fileSize, maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
+import { setOpenChat } from '../push/tray';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
@@ -40,14 +41,39 @@ export function ChatScreen({ id }: { id: number | null }) {
   const title = chat?.title || 'Розмова';
   const isGroup = chat ? chat.type !== 'direct' : false;
   const t = useThread(id, isGroup);
+  // MM-7g2 (Л3): розмова у фокусі — пуш про неї не показується; втрата фокуса чи демонтаж — скинути (якщо досі ця).
+  useFocusEffect(useCallback(() => {
+    if (id === null) return undefined;
+    setOpenChat(id);
+    return () => setOpenChat(null, id);
+  }, [id]));
+  const thread = useMemo(() => threadItems(t.messages, t.lastReadAtOpen, isGroup, new Date()), [t.messages, t.lastReadAtOpen, isGroup]);
   const items = useMemo<Row[]>(
     () => [
       // Черга — після повідомлень (новіше внизу); список перевернутий, тож вона — на початку даних.
       ...t.outgoing.map((o) => ({ kind: 'out' as const, key: 'out:' + o.key, o })).reverse(),
-      ...threadItems(t.messages, t.lastReadAtOpen, isGroup, new Date()).reverse(),
+      ...[...thread].reverse(),
     ],
-    [t.messages, t.lastReadAtOpen, isGroup, t.outgoing],
+    [thread, t.outgoing],
   );
+  // MM-7g2 (Л2): мініаватари — під останньою бульбашкою серії (прапорці first / last з threadItems).
+  // anchor — найменший id, з якого підняли аватари: список «Прочитали» при тапі містить усіх, чиї аватари видно.
+  const { heads, anchor } = useMemo(() => {
+    const ends = new Map<number, number>();
+    let run: number[] = [];
+    for (const it of thread) {
+      if (it.kind !== 'msg') continue;
+      if (it.first) run = [];
+      run.push(it.m.id);
+      if (it.last) { for (const mid of run) ends.set(mid, it.m.id); run = []; }
+    }
+    const at = new Map<number, number>();
+    for (const k of t.heads.keys()) {
+      const to = ends.get(k) ?? k;
+      at.set(to, Math.min(at.get(to) ?? k, k));
+    }
+    return { heads: liftToSeriesEnd(t.heads, ends), anchor: at };
+  }, [thread, t.heads]);
   const [draft, setDraft] = useState('');
   // Поки щось у черзі — швидких відповідей немає (щоб не надіслати дві поспіль).
   const last = t.outgoing.length === 0 ? t.messages[t.messages.length - 1] : undefined;
@@ -101,7 +127,7 @@ export function ChatScreen({ id }: { id: number | null }) {
   };
   // MM-7f (Л5): читачі в групі — мініаватари під повідомленням, тап — список «Прочитали».
   const [sheet, setSheet] = useState<number | null>(null);
-  const extra = useMemo(() => ({ receipt: t.receipt, heads: t.heads, readers: t.readers }), [t.receipt, t.heads, t.readers]);
+  const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers }), [t.receipt, heads, t.readers]);
 
   let body;
   if (t.status === 'loading') {
@@ -138,13 +164,16 @@ export function ChatScreen({ id }: { id: number | null }) {
             ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
             : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
               receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null}
-              heads={item.kind === 'msg' ? t.heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
-              onHeads={setSheet} />)}
+              heads={item.kind === 'msg' ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
+              onHeads={(mid) => setSheet(anchor.get(mid) ?? mid)} />)}
           extraData={extra}
           onScroll={onScroll}
           scrollEventThrottle={64}
           onEndReached={t.loadOlder}
           onEndReachedThreshold={0.3}
+          initialNumToRender={15}
+          maxToRenderPerBatch={10}
+          windowSize={7}
           ListFooterComponent={t.loadingOlder ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}
         />
         {jump ? (

@@ -88,6 +88,13 @@ export function chatPush(data: unknown): { conversationId: number; messageId: nu
   return conversationId === null || messageId === null ? null : { conversationId, messageId };
 }
 
+// MM-7g2 (Л3): пуш про повідомлення в розмові, відкритій на екрані, не показується; решта — як була.
+export function hideForOpenChat(data: unknown, openId: number | null): boolean {
+  if (openId === null) return false;
+  const c = chatPush(data);
+  return c !== null && c.conversationId === openId;
+}
+
 export type Presented = { id: string; data: unknown };
 
 // Сповіщення розмови з message_id ≤ upTo.

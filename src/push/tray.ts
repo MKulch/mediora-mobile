@@ -2,7 +2,7 @@
 // на передній план). Без PUSH_AVAILABLE — нічого; будь-яка помилка — тихо; повтор безпечний.
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { staleIds, toDismiss, type Presented } from './pushCore';
 
@@ -18,6 +18,19 @@ async function dismissWith(pick: (presented: Presented[]) => string[]): Promise<
   } catch {
     // тихо
   }
+}
+
+// MM-7g2 (Л3): розмова, відкрита на екрані (фокус ChatScreen); застосунок не на передньому плані — жодної.
+let openChat: number | null = null;
+
+// onlyIf — скинути, лише якщо там досі ця розмова (фокус уже могла взяти інша).
+export function setOpenChat(id: number | null, onlyIf?: number): void {
+  if (onlyIf !== undefined && openChat !== onlyIf) return;
+  openChat = id;
+}
+
+export function getOpenChat(): number | null {
+  return AppState.currentState === 'active' ? openChat : null;
 }
 
 export function dismissChat(conversationId: number, upTo: number): Promise<void> {

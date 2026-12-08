@@ -382,5 +382,15 @@ check('app.json: photosPermission Л9', imgPlugin?.[1].photosPermission === 'Med
 check('app.json: cameraPermission Л9', imgPlugin?.[1].cameraPermission === 'Mediora використовує камеру, щоб зняти фото для розмови.');
 check('package.json: expo-image-picker ~58.0.10', deps['expo-image-picker'] === '~58.0.10');
 check('package.json: expo-document-picker ~58.0.5', deps['expo-document-picker'] === '~58.0.5');
+// MM-7g2 А (Л4): серія, пуш у відкритій розмові, швидке відкриття.
+has('ChatScreen.tsx', ['liftToSeriesEnd(', 'useFocusEffect', 'setOpenChat(', 'initialNumToRender']);
+has('ChatsScreen.tsx', ['onPressIn', 'prefetchThread(']);
+check('ChatsScreen.tsx: onPressIn в обох рядках', (src['ChatsScreen.tsx'].match(/onPressIn=\{\(\) => prefetchThread\(/g) ?? []).length === 2);
+const useThreadSrc = read('src/messenger/useThread.ts');
+for (const x of ['getThread(', 'putThread(']) check(`useThread.ts: містить ${x}`, useThreadSrc.includes(x));
+check('messengerApi.ts: limit=', read('src/messenger/messengerApi.ts').includes('limit='));
+check('MessengerProvider.tsx: clearThreads()', read('src/messenger/MessengerProvider.tsx').includes('clearThreads()'));
+check('threadCache.ts: без AsyncStorage, expo-file-system, SecureStore', !/AsyncStorage|expo-file-system|SecureStore/.test(read('src/messenger/threadCache.ts')));
+check('PushProvider.tsx: hideForOpenChat(', read('src/push/PushProvider.tsx').includes('hideForOpenChat('));
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

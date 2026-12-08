@@ -9,8 +9,10 @@ import {
   badgeText, filterConversations, lastTime, previewText, rowLabel, timeLabel, waitingList,
   type ChatFilter, type Conversation, type WaitingTag,
 } from '../messenger/messengerCore';
+import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { useMessenger } from '../messenger/MessengerProvider';
+import { prefetchThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
 import type { ColorName } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
@@ -33,6 +35,7 @@ const TAGS: Record<WaitingTag, { label: string; bg: ColorName; fg: ColorName }> 
 
 export function ChatsScreen() {
   const theme = useTheme();
+  const { session } = useSession();
   const c = theme.colors;
   const { conversations, loading, error, refresh, showWaiting, mentioned } = useMessenger();
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -77,6 +80,7 @@ export function ChatsScreen() {
                     key={w.id}
                     accessibilityRole="button"
                     accessibilityLabel={`${t.label}: ${w.title}. ${previewText(w)}`}
+                    onPressIn={() => prefetchThread(session, w.id)}
                     onPress={() => router.push('/chat/' + w.id)}
                     style={({ pressed }) => [styles.card, pressed ? styles.pressed : null, { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md, padding: theme.space.md, gap: theme.space.xs }]}
                   >
@@ -148,6 +152,7 @@ export function ChatsScreen() {
 
 function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
   const theme = useTheme();
+  const { session } = useSession();
   const c = theme.colors;
   const unread = chat.unread_count > 0;
   const badge = badgeText(chat.unread_count);
@@ -155,6 +160,7 @@ function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={rowLabel(chat, now)}
+      onPressIn={() => prefetchThread(session, chat.id)}
       onPress={() => router.push('/chat/' + chat.id)}
       style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
     >

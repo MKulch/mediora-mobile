@@ -1,5 +1,5 @@
 // MM-6 Т1 (Л3, Л9): чисте ядро пушів. Запуск: node --experimental-strip-types tests/push.test.ts
-import { bannerFor, chatPush, isExpoPushToken, isSilentPush, pushRoute, readPush, staleIds, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
+import { bannerFor, chatPush, hideForOpenChat, isExpoPushToken, isSilentPush, pushRoute, readPush, staleIds, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
 
 let pass = 0;
 let fail = 0;
@@ -98,6 +98,18 @@ check('task: null → null', taskReadPush(null) === null);
 check('task: undefined → null', taskReadPush(undefined) === null);
 check('task: рядок → null', taskReadPush('read') === null);
 check('task: без id → null', taskReadPush({ data: { dataString: '{"type":"read"}' } }) === null);
+
+// MM-7g2 (Л3): hideForOpenChat — пуш про повідомлення відкритої розмови не показується.
+const pm = { type: 'message', conversation_id: 5, message_id: 9 };
+check('hide: та сама розмова → true', hideForOpenChat(pm, 5) === true);
+check('hide: згадка в тій самій → true', hideForOpenChat({ ...pm, type: 'message_mention' }, 5) === true);
+check('hide: інша розмова → false', hideForOpenChat(pm, 6) === false);
+check('hide: openId null → false', hideForOpenChat(pm, null) === false);
+check('hide: read з тим самим conversation_id → false', hideForOpenChat({ ...pm, type: 'read' }, 5) === false);
+check('hide: task з тим самим conversation_id → false', hideForOpenChat({ ...pm, type: 'task' }, 5) === false);
+check('hide: notification з тим самим conversation_id → false', hideForOpenChat({ ...pm, type: 'notification' }, 5) === false);
+check('hide: кривий data → false', [null, undefined, 'x', 5, [], { type: 'message' }, { type: 'message', conversation_id: '5', message_id: 9 }]
+  .every((d) => hideForOpenChat(d, 5) === false));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

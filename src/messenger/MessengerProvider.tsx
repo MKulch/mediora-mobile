@@ -9,6 +9,7 @@ import { clearStale } from '../push/tray';
 import { onLive } from './liveBus';
 import { getConversations } from './messengerApi';
 import { parseConversations, unreadChats, type Conversation } from './messengerCore';
+import { clearThreads } from './threadCache';
 import { useLiveStream } from './useLiveStream';
 import { loadShowWaiting, saveShowWaiting } from './waitingPref';
 
@@ -95,6 +96,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       void load(true);
     } else {
       runRef.current += 1;
+      clearThreads();
       setConversations(null);
       setError(null);
       setLoading(false);

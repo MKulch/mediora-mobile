@@ -2,7 +2,7 @@
 import { backoffMs, chunk, parseConn, parseEnvelope, sseParser, utf8Decoder } from '../src/messenger/sseCore.ts';
 import type { SseFrame } from '../src/messenger/sseCore.ts';
 import {
-  applyLive, applySince, FAB_OFFSET, headsLabel, initialSince, liveMessage, newCount, parseSincePage, readBump, readerInfo, readersOf,
+  applyLive, applySince, FAB_OFFSET, headsLabel, liftToSeriesEnd, initialSince, liveMessage, newCount, parseSincePage, readBump, readerInfo, readersOf,
   readMap, receipt, seenHeads, showJump, typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, TYPING_TTL_MS,
 } from '../src/messenger/liveCore.ts';
 import type { Typing } from '../src/messenger/liveCore.ts';
@@ -193,6 +193,26 @@ check('throttle: порожня чернетка', typingThrottle(null, 0, '   '
 check('throttle: перший', typingThrottle(null, 0, 'а') === true);
 check('throttle: 2999', typingThrottle(1000, 3999, 'а') === false);
 check('throttle: 3000', typingThrottle(1000, 4000, 'а') === true);
+
+// MM-7g2 (Л2): liftToSeriesEnd — мініаватари під останньою бульбашкою серії.
+const ends4 = new Map([[1, 4], [2, 4], [3, 4], [4, 4]]);
+const show = (m: Map<number, number[]>) => JSON.stringify([...m.entries()].sort((a, b) => a[0] - b[0]));
+check('lift: читач на 2 → під 4', show(liftToSeriesEnd(new Map([[2, [7]]]), ends4)) === '[[4,[7]]]');
+// seenHeads: 9 (last 3) і 8 (last 3) — під 3, 7 (last 2) — під 2 → під 4: 8, 9 (порядок seenHeads), далі 7.
+const twoReads = new Map([[7, 2], [9, 3], [8, 3]]);
+const twoMsgs = [1, 2, 3, 4].map((id) => ({ id } as Message));
+const twoHeads = seenHeads(twoMsgs, twoReads);
+check('lift: два читачі на 2 і 3 → під 4 у порядку seenHeads', show(liftToSeriesEnd(twoHeads, ends4)) === '[[4,[8,9,7]]]');
+check('lift: без повторів', show(liftToSeriesEnd(new Map([[2, [7, 5]], [3, [7]]]), ends4)) === '[[4,[7,5]]]');
+check('lift: читач на останньому — лишається', show(liftToSeriesEnd(new Map([[4, [7]]]), ends4)) === '[[4,[7]]]');
+check('lift: ends без ключа — на місці', show(liftToSeriesEnd(new Map([[9, [7]], [2, [5]]]), ends4)) === '[[4,[5]],[9,[7]]]');
+const hIn = new Map([[2, [7]], [3, [8]], [4, [9]]]);
+const eIn = new Map(ends4);
+const hSnap = show(hIn);
+const eSnap = JSON.stringify([...eIn]);
+liftToSeriesEnd(hIn, eIn);
+check('lift: вхідні мапи не змінені', show(hIn) === hSnap && JSON.stringify([...eIn]) === eSnap);
+check('lift: дві серії — кожна під своїм кінцем', show(liftToSeriesEnd(new Map([[1, [5]], [3, [6]]]), new Map([[1, 2], [2, 2], [3, 4], [4, 4]]))) === '[[2,[5]],[4,[6]]]');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

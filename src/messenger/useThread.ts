@@ -19,7 +19,34 @@ import {
 import { getMessages, getReadState, getSince, markRead, sendMessage, sendMessageFiles, sendTyping } from './messengerApi';
 import { useMessenger } from './MessengerProvider';
 import { failReason, retryWait, uuidV4, type Outgoing, type Picked } from './sendCore';
+import { getThread, putThread, threadEpoch } from './threadCache';
 import { maxId, mergeMessages, parseMessage, parsePage, type Message } from './threadCore';
+
+// MM-7g2 (Л5): перша сторінка — 30 (догрузка старіших — як була, 50); розігрів на дотику рядка розмови.
+const FIRST_PAGE = 30;
+type Authed = { authed<T>(fn: (token: string) => Promise<T>): Promise<T> };
+const pending = new Map<number, Promise<unknown>>();
+const warmedAt = new Map<number, number>();
+
+function firstPage(session: Authed, id: number): Promise<unknown> {
+  return pending.get(id) ?? session.authed((t) => getMessages(t, id, null, FIRST_PAGE));
+}
+
+// Кешу немає й запиту в польоті немає — перша сторінка у кеш; помилка — тихо; не частіше разу на 10 с на розмову.
+export function prefetchThread(session: Authed, id: number): void {
+  if (getThread(id) || pending.has(id)) return;
+  const n = Date.now();
+  if (n - (warmedAt.get(id) ?? 0) < 10000) return;
+  warmedAt.set(id, n);
+  const ep = threadEpoch();
+  const p = session.authed((t) => getMessages(t, id, null, FIRST_PAGE));
+  pending.set(id, p);
+  p.then((data) => {
+    if (ep !== threadEpoch() || getThread(id)) return;
+    const pg = parsePage(data);
+    putThread(id, { messages: pg.messages, lastReadId: pg.lastReadId, hasMore: pg.hasMore });
+  }, () => {}).finally(() => { pending.delete(id); });
+}
 
 const NO_TYPING: Typing = new Map();
 const NO_HEADS: ReadonlyMap<number, number[]> = new Map();
@@ -77,9 +104,14 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const [typing, setTyping] = useState<Typing>(NO_TYPING);
   const [now, setNow] = useState(() => Date.now());
   const typingSentAt = useRef<number | null>(null);
+  // MM-7g2 (Л5): fresh — показано свіжу першу сторінку (не кеш); fetching — запит першої сторінки в польоті.
+  const fresh = useRef(false);
+  const fetching = useRef(false);
+  const epochAt = useRef(threadEpoch());
 
-  // Позначити прочитаним до найбільшого id — лише вперед і лише для цієї розмови.
+  // Позначити прочитаним до найбільшого id — лише вперед, лише для цієї розмови і лише після свіжої сторінки.
   const mark = useCallback((cid: number, messages: readonly Message[], lastRead: number | null) => {
+    if (!fresh.current) return;
     const top = maxId(messages);
     if (marked.current.id !== cid) marked.current = { id: cid, upTo: 0 };
     if (top === null || top <= (lastRead ?? 0) || top <= marked.current.upTo) return;
@@ -92,18 +124,33 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const reload = useCallback(() => {
     const g = ++gen.current;
     older.current = false;
+    fresh.current = false;
     if (id === null) {
       setState({ ...LOADING, status: 'error', error: 'invalid_id' });
       return;
     }
-    setState(LOADING);
+    // Є кеш — одразу показ без крутилки; свіжа сторінка — у фоні.
+    const cached = getThread(id);
+    const shown = new Set(cached ? cached.messages.map((m) => m.id) : []);
+    setState(cached
+      ? { status: 'ready', error: null, messages: cached.messages, lastReadAtOpen: cached.lastReadId, hasMore: cached.hasMore, loadingOlder: false }
+      : LOADING);
     sinceMark.current = null;
-    session.authed((t) => getMessages(t, id)).then((data) => {
+    epochAt.current = threadEpoch();
+    fetching.current = true;
+    firstPage(session, id).then((data) => {
       if (g !== gen.current) return;
+      fetching.current = false;
       const p = parsePage(data);
-      setState({ status: 'ready', error: null, messages: p.messages, lastReadAtOpen: p.lastReadId, hasMore: p.hasMore, loadingOlder: false });
+      // Живі події й свої дописи, що прийшли під час показу кешу і новіші за сторінку, — лишаються.
+      const top = maxId(p.messages) ?? 0;
+      const cur = stateRef.current;
+      const live = cur.status === 'ready' ? cur.messages.filter((m) => m.id > top && !shown.has(m.id)) : [];
+      const messages = live.length > 0 ? mergeMessages(p.messages, live) : p.messages;
+      fresh.current = true;
+      setState({ status: 'ready', error: null, messages, lastReadAtOpen: p.lastReadId, hasMore: p.hasMore, loadingOlder: false });
       sinceMark.current = initialSince(p.messages);
-      mark(id, p.messages, p.lastReadId);
+      mark(id, messages, p.lastReadId);
       // «Прочитано» колег — best-effort: збій — без позначок.
       session.authed((t) => getReadState(t, id)).then((rs) => {
         if (g !== gen.current) return;
@@ -112,6 +159,9 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       }, () => {});
     }, (e: unknown) => {
       if (g !== gen.current) return;
+      fetching.current = false;
+      // Показано кеш — без екрана помилки; повтор — при наступному дочитуванні (catchUp).
+      if (cached) return;
       setState({ ...LOADING, status: 'error', error: e instanceof ApiError ? e.code : 'unknown' });
     });
   }, [id, session, mark, meId]);
@@ -121,9 +171,28 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     return () => { gen.current += 1; };
   }, [reload]);
 
+  // MM-7g2 (Л5): після свіжої сторінки, надсилання й живих подій — у кеш (не частіше разу на 1 с; при закритті — одразу).
+  const savedAt = useRef(0);
+  const save = useCallback(() => {
+    const s = stateRef.current;
+    if (id === null || !fresh.current || s.status !== 'ready' || epochAt.current !== threadEpoch()) return;
+    savedAt.current = Date.now();
+    const upTo = marked.current.id === id ? marked.current.upTo : 0;
+    const lastReadId = Math.max(s.lastReadAtOpen ?? 0, upTo);
+    putThread(id, { messages: s.messages, lastReadId: lastReadId > 0 ? lastReadId : null, hasMore: s.hasMore });
+  }, [id]);
+  useEffect(() => {
+    if (state.status !== 'ready' || !fresh.current) return;
+    const wait = 1000 - (Date.now() - savedAt.current);
+    if (wait <= 0) { save(); return; }
+    const h = setTimeout(save, wait);
+    return () => clearTimeout(h);
+  }, [state, save]);
+  useEffect(() => () => save(), [save]);
+
   const loadOlder = useCallback(() => {
     const cur = stateRef.current;
-    if (id === null || cur.status !== 'ready' || !cur.hasMore || older.current || cur.messages.length === 0) return;
+    if (id === null || !fresh.current || cur.status !== 'ready' || !cur.hasMore || older.current || cur.messages.length === 0) return;
     older.current = true;
     const g = gen.current;
     const before = cur.messages[0].id;
@@ -160,6 +229,8 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const catchUpRef = useRef<() => void>(() => {});
   const catchUp = useCallback(() => {
     if (id === null || stateRef.current.status !== 'ready') return;
+    // Показано кеш без свіжої сторінки: запит у польоті — чекати його; збій — повторити першу сторінку.
+    if (!fresh.current) { if (!fetching.current) reload(); return; }
     const c = catching.current;
     if (c.busy) { c.again = true; return; }
     const since = sinceMark.current;

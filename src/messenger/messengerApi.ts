@@ -6,8 +6,10 @@ export function getConversations(token: string): Promise<unknown> {
   return request('/api/mediora/conversations', { token });
 }
 
-export function getMessages(token: string, id: number, before?: number | null): Promise<unknown> {
-  return request('/api/mediora/conversations/' + id + '/messages' + (before ? '?before=' + before : ''), { token });
+// MM-7g2 (Л5): limit — 1–100 (§5.11.2); без нього сервер віддає 50.
+export function getMessages(token: string, id: number, before?: number | null, limit?: number): Promise<unknown> {
+  const q = [before ? 'before=' + before : '', limit ? 'limit=' + limit : ''].filter(Boolean).join('&');
+  return request('/api/mediora/conversations/' + id + '/messages' + (q ? '?' + q : ''), { token });
 }
 
 // MM-7c (Л9): надсилання з ключем ідемпотентності (§5.11.2, §5.11.3; правило 402).
