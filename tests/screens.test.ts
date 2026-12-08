@@ -361,5 +361,26 @@ for (const s of ['sendMessageFiles(', 'o.files', 'progress:']) {
   check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
 }
 has('ChatScreen.tsx', ['progressLabel(', 'videocam-outline', 'image-outline', 'fileSize(', 'o.files.map(']);
+// MM-7g Б (Л12): вибір фото, знімка й файлу.
+const pickSrc = read('src/media/pick.ts');
+for (const s of ['launchImageLibraryAsync', 'allowsMultipleSelection: true', 'selectionLimit', 'Compatible', 'requestCameraPermissionsAsync',
+  'launchCameraAsync', 'getDocumentAsync', 'copyToCacheDirectory: true', 'pickedName(', 'pickedMime(']) {
+  check(`src/media/pick.ts: містить ${s}`, pickSrc.includes(s));
+}
+check('src/media/pick.ts: без console., MediaLibrary і Paths.document', !/console\.|MediaLibrary|Paths\.document/.test(pickSrc));
+check('AttachSheet.tsx, PickedStrip.tsx на місці', ['AttachSheet.tsx', 'PickedStrip.tsx'].every((f) => SCREENS.includes(f)));
+has('AttachSheet.tsx', ['Додати', 'Фото чи відео', 'Зняти фото', "'Файл'", 'label="Скасувати"', 'Modal', 'onRequestClose',
+  'accessibilityRole="header"', 'animationType="slide"', 'images-outline', 'camera-outline']);
+has('PickedStrip.tsx', ['`Прибрати ', 'Можна додати до 10 файлів.', 'Немає доступу до камери. Дозволь його в налаштуваннях телефона.',
+  'Відкрити налаштування', 'openSettings', 'close-circle', 'accessibilityRole="button"', 'hitSlop']);
+has('ChatScreen.tsx', ['accessibilityLabel="Прикріпити"', '<AttachSheet', '<PickedStrip', 'addPicked(', 'name="attach"', 't.send(draft, picked)',
+  'pickMedia(MAX_PICKED - picked.length)']);
+const imgPlugin = (JSON.parse(read('app.json')) as { expo: { plugins: unknown[] } }).expo.plugins
+  .find((p) => Array.isArray(p) && p[0] === 'expo-image-picker') as [string, Record<string, unknown>] | undefined;
+check('app.json: expo-image-picker, microphonePermission = false', imgPlugin?.[1].microphonePermission === false);
+check('app.json: photosPermission Л9', imgPlugin?.[1].photosPermission === 'Mediora відкриває фото й відео, щоб надіслати їх у розмову.');
+check('app.json: cameraPermission Л9', imgPlugin?.[1].cameraPermission === 'Mediora використовує камеру, щоб зняти фото для розмови.');
+check('package.json: expo-image-picker ~58.0.10', deps['expo-image-picker'] === '~58.0.10');
+check('package.json: expo-document-picker ~58.0.5', deps['expo-document-picker'] === '~58.0.5');
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

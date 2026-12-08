@@ -60,6 +60,14 @@
           "defaultChannel": "default",
           "enableBackgroundRemoteNotifications": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mediora відкриває фото й відео, щоб надіслати їх у розмову.",
+          "cameraPermission": "Mediora використовує камеру, щоб зняти фото для розмови.",
+          "microphonePermission": false
+        }
       ]
     ],
     "extra": {

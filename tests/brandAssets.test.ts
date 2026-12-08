@@ -30,9 +30,16 @@ const plugins: unknown[] = app.plugins;
 const pluginName = (p: unknown) => (Array.isArray(p) ? p[0] : p);
 // MM-5c (Л2): четвертим — expo-router (рядком, без опцій); схема адрес — mediora.
 // MM-6 (Л2): п'ятим — expo-notifications з опціями; android.googleServicesFile.
-check('plugins — рівно п\'ять: порядок MM-5c Л2 + expo-notifications', same(plugins,
-  [plugins[0], plugins[1], plugins[2], 'expo-router', plugins[4]]) && same(plugins.map(pluginName),
-  ['expo-secure-store', '@react-native-google-signin/google-signin', 'expo-splash-screen', 'expo-router', 'expo-notifications']));
+// MM-7g (Л12): шостим — expo-image-picker з опціями Л9.
+check('plugins — рівно шість: порядок MM-5c Л2 + expo-notifications + expo-image-picker', same(plugins,
+  [plugins[0], plugins[1], plugins[2], 'expo-router', plugins[4], plugins[5]]) && same(plugins.map(pluginName),
+  ['expo-secure-store', '@react-native-google-signin/google-signin', 'expo-splash-screen', 'expo-router', 'expo-notifications',
+    'expo-image-picker']));
+check('expo-image-picker — рівно опції MM-7g Л9', same((plugins[5] as unknown[])?.[1], {
+  photosPermission: 'Mediora відкриває фото й відео, щоб надіслати їх у розмову.',
+  cameraPermission: 'Mediora використовує камеру, щоб зняти фото для розмови.',
+  microphonePermission: false,
+}));
 // MM-7f2 (Л9): + enableBackgroundRemoteNotifications (iOS remote-notification для фонового «прочитано»).
 check('expo-notifications — рівно опції MM-6 Л2 + MM-7f2 Л9', same((plugins[4] as unknown[])?.[1], {
   icon: './assets/notification-icon.png', color: '#5e6ad2', defaultChannel: 'default', enableBackgroundRemoteNotifications: true,

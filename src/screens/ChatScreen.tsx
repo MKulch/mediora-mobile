@@ -13,7 +13,8 @@ import {
 import { useMedioraImage } from '../media/useMedioraImage';
 import { newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
-import { outgoingLabel, progressLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
+import { pickFiles, pickMedia, takePhoto } from '../media/pick';
+import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
 import { fileSize, maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
@@ -23,6 +24,8 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 import { HIDDEN, Item } from './MessageBubble';
+import { AttachSheet, type AttachKind } from './AttachSheet';
+import { PickedStrip, type PickNote } from './PickedStrip';
 import { ReadersSheet } from './ReadersSheet';
 
 const UNKNOWN = (uid: number): Reader => ({ user_id: uid, name: 'Невідомий', avatar_url: null });
@@ -67,9 +70,34 @@ export function ChatScreen({ id }: { id: number | null }) {
     t.send(text);
     if (jumpRef.current) toBottom();
   };
+  // MM-7g (Л8): вибране для надсилання — лише в пам'яті екрана; межу й розмір перевіряє сервер.
+  const [picked, setPicked] = useState<Picked[]>([]);
+  const [pickNote, setPickNote] = useState<PickNote>(null);
+  const [attach, setAttach] = useState(false);
+  const canSend = draft.trim() !== '' || picked.length > 0;
   const submit = () => {
-    send(draft);
+    if (!canSend) return;
+    t.send(draft, picked);
+    if (jumpRef.current) toBottom();
     setDraft('');
+    setPicked([]);
+    setPickNote(null);
+  };
+  const onPick = (kind: AttachKind) => {
+    setAttach(false);
+    if (picked.length >= MAX_PICKED) { setPickNote('limit'); return; }
+    // Системний вибір — після того, як аркуш закрився.
+    setTimeout(() => {
+      const run = kind === 'media' ? pickMedia(MAX_PICKED - picked.length) : kind === 'camera' ? takePhoto() : pickFiles();
+      void run.then((r) => {
+        if (r === null) return;
+        if ('denied' in r) { setPickNote('denied'); return; }
+        // Поки відкритий системний вибір, людина вибране не змінює — picked з цього рендера актуальний.
+        const next = addPicked(picked, r.files);
+        setPicked(next.list);
+        setPickNote(next.dropped > 0 ? 'limit' : null);
+      });
+    }, 300);
   };
   // MM-7f (Л5): читачі в групі — мініаватари під повідомленням, тап — список «Прочитали».
   const [sheet, setSheet] = useState<number | null>(null);
@@ -173,7 +201,17 @@ export function ChatScreen({ id }: { id: number | null }) {
               </ScrollView>
             </View>
           ) : null}
-          <View style={[styles.composer, { gap: theme.space.sm }]}>
+          <PickedStrip picked={picked} note={pickNote}
+            onRemove={(uri) => { setPicked((cur) => cur.filter((p) => p.uri !== uri)); setPickNote(null); }} />
+          <View style={[styles.composer, { gap: theme.space.xs }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Прикріпити"
+              onPress={() => setAttach(true)}
+              style={({ pressed }) => [styles.send, pressed ? styles.pressed : null]}
+            >
+              <Ionicons name="attach" size={24} color={c.textMuted} />
+            </Pressable>
             <TextInput
               multiline
               value={draft}
@@ -190,14 +228,15 @@ export function ChatScreen({ id }: { id: number | null }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Надіслати"
-              accessibilityState={{ disabled: draft.trim() === '' }}
-              disabled={draft.trim() === ''}
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend}
               onPress={submit}
-              style={({ pressed }) => [styles.send, { backgroundColor: c.accent }, draft.trim() === '' ? styles.disabled : null, pressed ? styles.pressed : null]}
+              style={({ pressed }) => [styles.send, { backgroundColor: c.accent }, !canSend ? styles.disabled : null, pressed ? styles.pressed : null]}
             >
               <Ionicons name="send" size={20} color={c.onAccent} />
             </Pressable>
           </View>
+          {attach ? <AttachSheet onPick={onPick} onClose={() => setAttach(false)} /> : null}
         </View>
       ) : null}
     </Screen>
