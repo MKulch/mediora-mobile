@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SessionProvider, useSession } from '../src/auth/SessionProvider';
+import { MessengerProvider } from '../src/messenger/MessengerProvider';
 import { PushProvider, PushRouteHandler } from '../src/push/PushProvider';
 import { LoadingScreen, RetryScreen } from '../src/screens/StatusScreens';
 import { UpdateScreen } from '../src/screens/UpdateScreen';
@@ -34,7 +35,9 @@ export default function RootLayout() {
   return (
     <SessionProvider>
       <PushProvider>
-        <Root />
+        <MessengerProvider>
+          <Root />
+        </MessengerProvider>
       </PushProvider>
     </SessionProvider>
   );

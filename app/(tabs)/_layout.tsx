@@ -3,6 +3,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router/js-tabs';
 import type { ComponentProps } from 'react';
 
+import { badgeText } from '../../src/messenger/messengerCore';
+import { useMessenger } from '../../src/messenger/MessengerProvider';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -16,6 +18,14 @@ const TABS: { name: string; title: string; icon: IconName; iconFocused: IconName
 export default function TabsLayout() {
   const theme = useTheme();
   const c = theme.colors;
+  const { unread } = useMessenger();
+  const font = theme.fontsLoaded ? { fontFamily: theme.type.caption.fontFamily } : null;
+  // MM-7a (Л6): значок непрочитаних розмов — лише на «Чатах».
+  const chats = {
+    tabBarBadge: badgeText(unread),
+    tabBarBadgeStyle: { backgroundColor: c.badge, color: c.onBadge, ...font },
+    tabBarAccessibilityLabel: unread > 0 ? `Чати, непрочитаних розмов: ${unread}` : 'Чати',
+  };
   return (
     <Tabs
       backBehavior="firstRoute"
@@ -40,6 +50,7 @@ export default function TabsLayout() {
             tabBarIcon: ({ focused }) => (
               <Ionicons name={focused ? t.iconFocused : t.icon} size={24} color={focused ? c.accentText : c.textMuted} />
             ),
+            ...(t.name === 'index' ? chats : null),
           }}
         />
       ))}

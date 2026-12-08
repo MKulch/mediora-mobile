@@ -158,5 +158,24 @@ has('PushBanner.tsx', [
 ]);
 has('TabPlaceholder.tsx', ['<PushBanner />']);
 
+// (ж) MM-7a (А): список чатів — дані лише в пам'яті (Л2), провайдер (Л5), значок вкладки (Л6).
+const MSG = fs.readdirSync(new URL('../src/messenger/', import.meta.url)).filter((f) => /\.tsx?$/.test(f));
+check('src/messenger: messengerCore.ts, messengerApi.ts, MessengerProvider.tsx на місці',
+  ['messengerCore.ts', 'messengerApi.ts', 'MessengerProvider.tsx'].every((f) => MSG.includes(f)));
+const msgSrc: Record<string, string> = {};
+for (const f of MSG) msgSrc[f] = read('src/messenger/' + f);
+for (const f of MSG) {
+  for (const [name, re] of [['console.', /console\./], ['AsyncStorage', /AsyncStorage/], ['SecureStore', /SecureStore/],
+    ['шістнадцятковий колір', /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/]] as [string, RegExp][]) {
+    check(`src/messenger/${f}: без ${name}`, !re.test(msgSrc[f]));
+  }
+}
+check('src/messenger/messengerCore.ts: без react-native / expo', !/from '(react-native|expo)/.test(msgSrc['messengerCore.ts'] ?? ''));
+for (const s of ['session.authed(', 'AppState', 'parseConversations(']) {
+  check(`src/messenger/MessengerProvider.tsx: містить ${s}`, (msgSrc['MessengerProvider.tsx'] ?? '').includes(s));
+}
+hasRoute('_layout.tsx', ['<MessengerProvider>']);
+hasRoute('(tabs)/_layout.tsx', ['tabBarBadge', 'badgeText(', 'Чати, непрочитаних розмов: ', 'c.badge', 'c.onBadge']);
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
