@@ -1,6 +1,7 @@
 // MM-7a (Л7): вкладка «Чати» — список розмов з Медіори, фільтри, смуга «Чекають на тебе», «потягни, щоб оновити».
-// Розмова відкривається з MM-7b: рядки й картки поки не натискаються.
+// MM-7b (Л7ґ): рядок і картка смуги відкривають розмову `/chat/<id>`.
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -92,11 +93,12 @@ export function ChatsScreen() {
               {waiting.map(({ conversation: w, tag }) => {
                 const t = TAGS[tag];
                 return (
-                  <View
+                  <Pressable
                     key={w.id}
-                    accessible
+                    accessibilityRole="button"
                     accessibilityLabel={`${t.label}: ${w.title}. ${previewText(w)}`}
-                    style={[styles.card, { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md, padding: theme.space.md, gap: theme.space.xs }]}
+                    onPress={() => router.push('/chat/' + w.id)}
+                    style={({ pressed }) => [styles.card, pressed ? styles.pressed : null, { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md, padding: theme.space.md, gap: theme.space.xs }]}
                   >
                     <View style={[styles.row, { gap: theme.space.sm }]}>
                       <Avatar name={w.title} pictureUrl={avatarUri(w.avatar_url)} size={28} />
@@ -106,7 +108,7 @@ export function ChatsScreen() {
                     </View>
                     <AppText variant="label" numberOfLines={1}>{w.title}</AppText>
                     <AppText variant="body" color="textMuted" numberOfLines={2}>{previewText(w)}</AppText>
-                  </View>
+                  </Pressable>
                 );
               })}
             </ScrollView>
@@ -149,7 +151,12 @@ function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
   const unread = chat.unread_count > 0;
   const badge = badgeText(chat.unread_count);
   return (
-    <View accessible accessibilityLabel={rowLabel(chat, now)} style={[styles.row, { gap: theme.space.md, paddingVertical: theme.space.sm }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={rowLabel(chat, now)}
+      onPress={() => router.push('/chat/' + chat.id)}
+      style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
+    >
       <Avatar name={chat.title} pictureUrl={avatarUri(chat.avatar_url)} size={48} />
       <View style={[styles.fill, { gap: theme.space.xs }]}>
         <View style={[styles.row, { gap: theme.space.xs }]}>
@@ -168,7 +175,7 @@ function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
           ) : null}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -204,4 +211,5 @@ const styles = StyleSheet.create({
   count: { minWidth: 22, minHeight: 22 },
   sep: { height: StyleSheet.hairlineWidth },
   empty: { alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
 });

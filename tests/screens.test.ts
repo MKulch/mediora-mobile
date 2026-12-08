@@ -17,7 +17,7 @@ const read = (p: string) => fs.readFileSync(new URL('../' + p, import.meta.url),
 
 const SCREENS = fs.readdirSync(new URL('../src/screens/', import.meta.url)).filter((f) => f.endsWith('.tsx'));
 check('екрани на місці', ['LoginScreen.tsx', 'UpdateScreen.tsx', 'StatusScreens.tsx', 'TabPlaceholder.tsx', 'ProfileScreen.tsx',
-  'ChatsScreen.tsx', 'TabHeader.tsx'].every((f) => SCREENS.includes(f)));
+  'ChatsScreen.tsx', 'TabHeader.tsx', 'ChatScreen.tsx'].every((f) => SCREENS.includes(f)));
 check('HomeScreen.tsx прибрано', !SCREENS.includes('HomeScreen.tsx'));
 const src: Record<string, string> = {};
 for (const f of SCREENS) src[f] = read('src/screens/' + f);
@@ -192,6 +192,23 @@ check('src/messenger/MessengerProvider.tsx: містить markReadLocal', (msgS
 for (const s of ['/messages', '/read', "method: 'POST'", 'up_to_message_id']) {
   check(`src/messenger/messengerApi.ts: містить ${s}`, (msgSrc['messengerApi.ts'] ?? '').includes(s));
 }
+// MM-7b (Б): екран розмови (Л7, Л8); заборони Л9 — циклами BANNED по SCREENS і ROUTES вище.
+check('маршрут chat/[id].tsx на місці', ROUTES.includes('chat/[id].tsx'));
+hasRoute('chat/[id].tsx', ['<ChatScreen', 'useLocalSearchParams']);
+hasRoute('_layout.tsx', ['name="chat/[id]"', "title: 'Розмова'"]);
+has('ChatScreen.tsx', [
+  "'Розмова'", '>Нові повідомлення<', '>Повідомлення видалено<', "'змінено · '", "'Файл без назви'", "'Невідомий'",
+  '>Повідомлень ще немає.<', `"Немає зв'язку з Медіорою."`, "'Розмова недоступна.'", "'Не вдалося завантажити розмову.'",
+  'label="Спробувати ще"', 'accessibilityLabel="Завантаження…"', 'inverted', 'onEndReached', 'threadItems(', 'messageLabel(',
+  'useThread(', '<Stack.Screen options={{ title }} />', 'accessibilityRole="header"', '"document-outline"', 'numberOfLines={2}',
+  '<Screen insets="bottom">',
+]);
+for (const s of ['markRead(', 'markReadLocal(', 'session.authed(', 'mergeMessages(', 'parsePage(']) {
+  check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
+}
+has('ChatsScreen.tsx', ["router.push('/chat/'", 'accessibilityRole="button"', 'styles.pressed']);
+check('ChatsScreen.tsx: рядок і картка — Pressable з accessibilityRole="button" (2)',
+  (src['ChatsScreen.tsx'].match(/accessibilityRole="button"/g) ?? []).length === 2);
 hasRoute('(tabs)/_layout.tsx', ['tabBarBadge', 'badgeText(', 'Чати, непрочитаних розмов: ', 'c.badge', 'c.onBadge']);
 
 console.log(`${pass} PASS / ${fail} FAIL`);

@@ -126,6 +126,17 @@ function RootNavigator() {
             headerBackButtonDisplayMode: 'minimal',
           }}
         />
+        <Stack.Screen
+          name="chat/[id]"
+          options={{
+            title: 'Розмова',
+            headerShown: true,
+            headerStyle: { backgroundColor: c.surface },
+            headerTintColor: c.accentText,
+            headerTitleStyle: { color: c.text, ...(theme.fontsLoaded ? { fontFamily: theme.type.subtitle.fontFamily } : null) },
+            headerBackButtonDisplayMode: 'minimal',
+          }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="login" />
