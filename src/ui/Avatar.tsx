@@ -1,8 +1,10 @@
-// MM-5d (Л5): аватар — фото з Google колом, інакше ініціали на акценті. Декоративний: назву несе кнопка чи текст поруч.
+// MM-5d (Л5): аватар — фото колом, інакше ініціали. Декоративний: назву несе кнопка чи текст поруч.
+// MM-7c (Л3): `colorKey` — тло ініціалів за id (як у вебі), без нього — акцент; `headers` — для фото з Медіори.
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { avatarColor } from '../theme/tokens';
 import { AppText } from './AppText';
 import { initials } from './initials';
 
@@ -10,9 +12,11 @@ type Props = {
   name: string;
   pictureUrl: string | null | undefined;
   size: number;
+  colorKey?: number | null;
+  headers?: Record<string, string>;
 };
 
-export function Avatar({ name, pictureUrl, size }: Props) {
+export function Avatar({ name, pictureUrl, size, colorKey, headers }: Props) {
   const theme = useTheme();
   const [broken, setBroken] = useState(false);
   const round = size / 2;
@@ -20,7 +24,7 @@ export function Avatar({ name, pictureUrl, size }: Props) {
   if (pictureUrl && !broken) {
     return (
       <Image
-        source={{ uri: pictureUrl }}
+        source={headers ? { uri: pictureUrl, headers } : { uri: pictureUrl }}
         accessible={false}
         accessibilityIgnoresInvertColors
         onError={() => setBroken(true)}
@@ -40,7 +44,7 @@ export function Avatar({ name, pictureUrl, size }: Props) {
         minHeight: size,
         borderRadius: round,
         paddingHorizontal: theme.space.xs,
-        backgroundColor: theme.colors.accent,
+        backgroundColor: colorKey === undefined ? theme.colors.accent : avatarColor(colorKey),
         alignItems: 'center',
         justifyContent: 'center',
       }}

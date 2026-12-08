@@ -6,9 +6,10 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import {
-  avatarUri, badgeText, filterConversations, lastTime, previewText, rowLabel, timeLabel, waitingList,
+  badgeText, filterConversations, lastTime, previewText, rowLabel, timeLabel, waitingList,
   type ChatFilter, type Conversation, type WaitingTag,
 } from '../messenger/messengerCore';
+import { useMedioraImage } from '../media/useMedioraImage';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import type { ColorName } from '../theme/tokens';
@@ -34,7 +35,7 @@ const NO_MENTIONS: ReadonlySet<number> = new Set();
 export function ChatsScreen() {
   const theme = useTheme();
   const c = theme.colors;
-  const { conversations, loading, error, refresh } = useMessenger();
+  const { conversations, loading, error, refresh, showWaiting } = useMessenger();
   const [filter, setFilter] = useState<ChatFilter>('all');
   const list = useMemo(() => filterConversations(conversations ?? [], filter), [conversations, filter]);
   const waiting = useMemo(() => waitingList(conversations ?? [], NO_MENTIONS), [conversations]);
@@ -66,27 +67,7 @@ export function ChatsScreen() {
               : 'Не вдалося оновити. Показуємо те, що вже завантажено.'}
           </AppText>
         ) : null}
-        <View accessibilityRole="radiogroup" accessibilityLabel="Фільтр чатів" style={[styles.wrap, { gap: theme.space.sm }]}>
-          {FILTERS.map((f) => {
-            const checked = f.value === filter;
-            return (
-              <Pressable
-                key={f.value}
-                accessibilityRole="radio"
-                accessibilityState={{ checked }}
-                onPress={() => setFilter(f.value)}
-                hitSlop={theme.space.xs}
-                style={[styles.chip, {
-                  borderRadius: theme.radius.lg, paddingHorizontal: theme.space.md,
-                  backgroundColor: checked ? c.accent : c.surface, borderColor: checked ? c.accent : c.border,
-                }]}
-              >
-                <AppText variant="label" color={checked ? 'onAccent' : 'text'}>{f.label}</AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-        {filter === 'all' && waiting.length > 0 ? (
+        {showWaiting && filter === 'all' && waiting.length > 0 ? (
           <View style={{ gap: theme.space.sm }}>
             <AppText variant="caption" color="textMuted" accessibilityRole="header">Чекають на тебе</AppText>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space.sm }}>
@@ -101,7 +82,7 @@ export function ChatsScreen() {
                     style={({ pressed }) => [styles.card, pressed ? styles.pressed : null, { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md, padding: theme.space.md, gap: theme.space.xs }]}
                   >
                     <View style={[styles.row, { gap: theme.space.sm }]}>
-                      <Avatar name={w.title} pictureUrl={avatarUri(w.avatar_url)} size={28} />
+                      <ChatAvatar chat={w} size={28} />
                       <View style={[styles.pill, { backgroundColor: c[t.bg], paddingHorizontal: theme.space.sm }]}>
                         <AppText variant="caption" color={t.fg}>{t.label}</AppText>
                       </View>
@@ -139,7 +120,28 @@ export function ChatsScreen() {
 
   return (
     <Screen insets="top">
-      <TabHeader title="Чати" />
+      <TabHeader title="Чати">
+        <View accessibilityRole="radiogroup" accessibilityLabel="Фільтр чатів" style={[styles.wrap, { gap: theme.space.sm }]}>
+          {FILTERS.map((f) => {
+            const checked = f.value === filter;
+            return (
+              <Pressable
+                key={f.value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked }}
+                onPress={() => setFilter(f.value)}
+                hitSlop={theme.space.xs}
+                style={[styles.chip, {
+                  borderRadius: theme.radius.lg, paddingHorizontal: theme.space.md,
+                  backgroundColor: checked ? c.accent : c.surface, borderColor: checked ? c.accent : c.border,
+                }]}
+              >
+                <AppText variant="label" color={checked ? 'onAccent' : 'text'}>{f.label}</AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      </TabHeader>
       {body}
     </Screen>
   );
@@ -157,7 +159,7 @@ function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
       onPress={() => router.push('/chat/' + chat.id)}
       style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
     >
-      <Avatar name={chat.title} pictureUrl={avatarUri(chat.avatar_url)} size={48} />
+      <ChatAvatar chat={chat} size={48} />
       <View style={[styles.fill, { gap: theme.space.xs }]}>
         <View style={[styles.row, { gap: theme.space.xs }]}>
           <AppText variant={unread ? 'bodyStrong' : 'body'} numberOfLines={1} style={styles.shrink}>{chat.title}</AppText>
@@ -177,6 +179,12 @@ function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
       </View>
     </Pressable>
   );
+}
+
+// MM-7c (Л3, Л4): фото з Медіори (з Bearer) чи Google; без фото — колір за id розмови, як у вебі.
+function ChatAvatar({ chat, size }: { chat: Conversation; size: number }) {
+  const src = useMedioraImage(chat.avatar_url);
+  return <Avatar name={chat.title} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={chat.id} size={size} />;
 }
 
 function Empty({ filter }: { filter: ChatFilter }) {

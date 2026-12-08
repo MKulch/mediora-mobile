@@ -1,5 +1,5 @@
 // MM-5a Т1 (Л5): токени теми й контраст WCAG AA. Запуск: node --experimental-strip-types tests/theme.test.ts
-import { colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
+import { avatarColor, avatarColors, colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
 
 let pass = 0;
 let fail = 0;
@@ -59,6 +59,15 @@ for (const [name, [size, line, family]] of Object.entries(SCALE)) {
   check(`шкала ${name}`, t?.fontSize === size && t.lineHeight === line && t.fontFamily === family
     && t.fontWeight === String(family).slice(6, 9));
 }
+
+// MM-7c (Л3): кольори аватарів — 8, білі ініціали ≥ 4,5 : 1; індекс — як у вебі.
+check('avatarColors — рівно 8', avatarColors.length === 8);
+for (const bg of avatarColors) {
+  const r = contrast('#ffffff', bg);
+  check(`білі ініціали на ${bg} ≥ 4,5 (є ${r.toFixed(2)})`, r >= 4.5);
+}
+const AV: [number | null | undefined, number][] = [[0, 0], [9, 1], [-3, 3], [2.7, 2], [NaN, 0], [null, 0], [undefined, 0], [Infinity, 0]];
+for (const [k, i] of AV) check(`avatarColor(${k}) → [${i}]`, avatarColor(k) === avatarColors[i]);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) process.exitCode = 1;

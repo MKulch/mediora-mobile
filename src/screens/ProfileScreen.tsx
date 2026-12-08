@@ -1,9 +1,12 @@
 // MM-5c (Л7), MM-5d (Л4, Л5): профіль — аватар, ім'я, пошта, тема, «Вийти» з підтвердженням, версія.
 // Заголовок і «Назад» дає стек.
+// MM-7c (Л3, Л4, Л6): фото з Медіори, колір за id людини; розділ «Чати» — перемикач «Чекають на тебе».
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import type { User } from '../auth/session';
+import { useMedioraImage } from '../media/useMedioraImage';
+import { useMessenger } from '../messenger/MessengerProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch, type SchemePreference } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
@@ -27,6 +30,8 @@ const THEME_OPTIONS: { value: SchemePreference; label: string }[] = [
 export function ProfileScreen({ user, version, devLine, onLogout }: Props) {
   const theme = useTheme();
   const c = theme.colors;
+  const src = useMedioraImage(user.picture_url);
+  const { showWaiting, setShowWaiting } = useMessenger();
   const confirmLogout = () =>
     Alert.alert('Вийти з Медіори на цьому телефоні?', undefined, [
       { text: 'Скасувати', style: 'cancel' },
@@ -37,7 +42,7 @@ export function ProfileScreen({ user, version, devLine, onLogout }: Props) {
     <Screen scroll insets="bottom">
       <View style={[styles.who, { gap: theme.space.xs, marginBottom: theme.space.xl }]}>
         <View style={{ marginBottom: theme.space.sm }}>
-          <Avatar name={user.name} pictureUrl={user.picture_url} size={72} />
+          <Avatar name={user.name} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={Number(user.id)} size={72} />
         </View>
         <AppText variant="subtitle" accessibilityRole="header">{user.name}</AppText>
         <AppText variant="body" color="textMuted">{user.email}</AppText>
@@ -73,6 +78,29 @@ export function ProfileScreen({ user, version, devLine, onLogout }: Props) {
               </Pressable>
             );
           })}
+        </View>
+      </View>
+      <View style={{ gap: theme.space.sm, marginBottom: theme.space.xl }}>
+        <AppText variant="caption" color="textMuted">Чати</AppText>
+        <View
+          style={[
+            styles.group, styles.row,
+            { backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.md },
+            { paddingHorizontal: theme.space.lg, paddingVertical: theme.space.sm, gap: theme.space.md },
+          ]}
+        >
+          <View style={[styles.label, { gap: theme.space.xs }]}>
+            <AppText variant="body">Показувати «Чекають на тебе»</AppText>
+            <AppText variant="caption" color="textMuted">Згадки, питання й особисті повідомлення — над списком чатів.</AppText>
+          </View>
+          <Switch
+            value={showWaiting}
+            onValueChange={setShowWaiting}
+            accessibilityLabel="Показувати «Чекають на тебе»"
+            trackColor={{ false: c.fieldBorder, true: c.accent }}
+            thumbColor={c.surface}
+            ios_backgroundColor={c.fieldBorder}
+          />
         </View>
       </View>
       <Button variant="destructive" label="Вийти" onPress={confirmLogout} />

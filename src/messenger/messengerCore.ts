@@ -166,3 +166,8 @@ export function rowLabel(c: Conversation, now: Date): string {
 export function lastTime(c: Conversation): string | null {
   return c.last_message?.created_at ?? c.updated_at;
 }
+
+// MM-7c (Л6): збережений вибір «Чекають на тебе» — вимкнено лише явне 'off', решта → увімкнено.
+export function parseShowWaiting(raw: unknown): boolean {
+  return raw !== 'off';
+}

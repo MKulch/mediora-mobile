@@ -81,6 +81,15 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 20 } as const;
 export const minTouch = 48;
 
+// MM-7c (Л3): аватари без фото — тони вебу Медіори (той самий індекс), темніші для білих ініціалів ≥ 4,5 : 1;
+// однакові у світлій і темній темі.
+export const avatarColors = ['#4f46e5', '#0369a1', '#047857', '#b45309', '#dc2626', '#be185d', '#7c3aed', '#0f766e'] as const;
+
+export function avatarColor(key: number | null | undefined): string {
+  if (typeof key !== 'number' || !Number.isFinite(key)) return avatarColors[0];
+  return avatarColors[Math.abs(Math.trunc(key)) % avatarColors.length];
+}
+
 // MM-5d (Л3): збережений вибір теми — лише відомі значення, решта (зіпсоване, старе) → 'system'.
 export function parsePreference(raw: unknown): SchemePreference {
   return raw === 'system' || raw === 'light' || raw === 'dark' ? raw : 'system';

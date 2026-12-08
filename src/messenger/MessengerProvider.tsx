@@ -7,6 +7,7 @@ import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { getConversations } from './messengerApi';
 import { parseConversations, unreadChats, type Conversation } from './messengerCore';
+import { loadShowWaiting, saveShowWaiting } from './waitingPref';
 
 type MessengerContextValue = {
   conversations: Conversation[] | null;
@@ -15,6 +16,8 @@ type MessengerContextValue = {
   unread: number;
   refresh(): Promise<void>;
   markReadLocal(id: number, upTo: number): void;
+  showWaiting: boolean;
+  setShowWaiting(v: boolean): void;
 };
 
 const MessengerContext = createContext<MessengerContextValue | null>(null);
@@ -27,6 +30,21 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const signedInRef = useRef(signedIn);
   const runRef = useRef(0);
+  // MM-7c (Л6): налаштування телефона — читається раз, вихід зі входу його не стирає.
+  const [showWaiting, setShowWaitingState] = useState(true);
+  const touchedRef = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    void loadShowWaiting().then((v) => { if (live && !touchedRef.current) setShowWaitingState(v); });
+    return () => { live = false; };
+  }, []);
+
+  const setShowWaiting = useCallback((v: boolean) => {
+    touchedRef.current = true;
+    setShowWaitingState(v);
+    void saveShowWaiting(v);
+  }, []);
 
   // (в) Застосовується лише відповідь останнього запуску і лише поки signedIn.
   const load = useCallback(async (show: boolean) => {
@@ -78,8 +96,11 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const value = useMemo<MessengerContextValue>(
-    () => ({ conversations, loading, error, unread: unreadChats(conversations ?? []), refresh, markReadLocal }),
-    [conversations, loading, error, refresh, markReadLocal],
+    () => ({
+      conversations, loading, error, unread: unreadChats(conversations ?? []), refresh, markReadLocal,
+      showWaiting, setShowWaiting,
+    }),
+    [conversations, loading, error, refresh, markReadLocal, showWaiting, setShowWaiting],
   );
   return <MessengerContext.Provider value={value}>{children}</MessengerContext.Provider>;
 }

@@ -163,9 +163,9 @@ has('ChatsScreen.tsx', [
   "'особисто'", `"Немає зв'язку з Медіорою."`, "'Не вдалося завантажити чати.'", 'label="Спробувати ще"',
   `"Немає зв'язку. Показуємо те, що вже завантажено."`, "'Не вдалося оновити. Показуємо те, що вже завантажено.'",
   '>Розмов ще немає<', '>Тут будуть твої особисті чати й групи з Медіори.<', "'Усе прочитано'", "'Груп поки немає'",
-  'accessibilityLabel="Завантаження…"', '<TabHeader title="Чати" />', '<Screen insets="top">', 'FlatList', 'RefreshControl',
+  'accessibilityLabel="Завантаження…"', '<TabHeader title="Чати">', '<Screen insets="top">', 'FlatList', 'RefreshControl',
   'accessibilityRole="radiogroup"', 'accessibilityRole="radio"', 'accessibilityState={{ checked }}', 'useMessenger()',
-  'waitingList(', 'rowLabel(', 'avatarUri(', 'accessibilityLiveRegion="polite"', 'progressBackgroundColor={c.surface}',
+  'waitingList(', 'rowLabel(', 'useMedioraImage(', 'colorKey={', 'showWaiting', 'accessibilityLiveRegion="polite"', 'progressBackgroundColor={c.surface}',
 ]);
 
 // (ж) MM-7a (А): список чатів — дані лише в пам'яті (Л2), провайдер (Л5), значок вкладки (Л6).
@@ -177,6 +177,8 @@ for (const f of MSG) msgSrc[f] = read('src/messenger/' + f);
 for (const f of MSG) {
   for (const [name, re] of [['console.', /console\./], ['AsyncStorage', /AsyncStorage/], ['SecureStore', /SecureStore/],
     ['шістнадцятковий колір', /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/]] as [string, RegExp][]) {
+    // MM-7c (Л6): AsyncStorage — лише waitingPref.ts (вибір «Чекають на тебе», не дані розмов).
+    if (name === 'AsyncStorage' && f === 'waitingPref.ts') continue;
     check(`src/messenger/${f}: без ${name}`, !re.test(msgSrc[f]));
   }
 }
@@ -209,6 +211,20 @@ for (const s of ['markRead(', 'markReadLocal(', 'session.authed(', 'mergeMessage
 has('ChatsScreen.tsx', ["router.push('/chat/'", 'accessibilityRole="button"', 'styles.pressed']);
 check('ChatsScreen.tsx: рядок і картка — Pressable з accessibilityRole="button" (2)',
   (src['ChatsScreen.tsx'].match(/accessibilityRole="button"/g) ?? []).length === 2);
+// MM-7c (А): компактний заголовок вкладок (Л7), фото й кольори аватарів (Л3, Л4), перемикач (Л6).
+has('TabHeader.tsx', ['children', 'accessibilityRole="header"', 'accessibilityLabel={title}', 'useMedioraImage(', 'colorKey={']);
+check('TabHeader.tsx: без великої видимої назви (variant="title")', !src['TabHeader.tsx'].includes('variant="title"'));
+check('ChatsScreen.tsx: без <TabHeader title="Чати" /> і avatarUri(',
+  !src['ChatsScreen.tsx'].includes('<TabHeader title="Чати" />') && !src['ChatsScreen.tsx'].includes('avatarUri('));
+check('ChatsScreen.tsx: фільтри — у TabHeader, не в ListHeaderComponent',
+  src['ChatsScreen.tsx'].indexOf('<TabHeader title="Чати">') < src['ChatsScreen.tsx'].indexOf('accessibilityLabel="Фільтр чатів"'));
+has(profile, ['>Чати<', '>Показувати «Чекають на тебе»<', '>Згадки, питання й особисті повідомлення — над списком чатів.<',
+  'accessibilityLabel="Показувати «Чекають на тебе»"', '<Switch', 'setShowWaiting', 'useMedioraImage(', 'colorKey={Number(user.id)}']);
+const MEDIA = fs.readdirSync(new URL('../src/media/', import.meta.url)).filter((f) => /\.tsx?$/.test(f));
+check('src/media: imageSource.ts, useMedioraImage.ts на місці', ['imageSource.ts', 'useMedioraImage.ts'].every((f) => MEDIA.includes(f)));
+for (const f of MEDIA) check(`src/media/${f}: без console.`, !/console\./.test(read('src/media/' + f)));
+check('src/media/imageSource.ts: без react-native / expo', !/from '(react-native|expo)/.test(read('src/media/imageSource.ts')));
+check("src/messenger/waitingPref.ts: ключ 'mediora.showWaiting'", (msgSrc['waitingPref.ts'] ?? '').includes("'mediora.showWaiting'"));
 hasRoute('(tabs)/_layout.tsx', ['tabBarBadge', 'badgeText(', 'Чати, непрочитаних розмов: ', 'c.badge', 'c.onBadge']);
 
 console.log(`${pass} PASS / ${fail} FAIL`);

@@ -1,6 +1,6 @@
 // MM-7a Т1 (Л3, Л10): чисте ядро списку чатів. Запуск: node --experimental-strip-types tests/messenger.test.ts
 import {
-  avatarUri, badgeText, filterConversations, parseConversations, previewText, rowLabel, timeLabel, unreadChats, waitingList,
+  avatarUri, badgeText, filterConversations, parseConversations, parseShowWaiting, previewText, rowLabel, timeLabel, unreadChats, waitingList,
   type Conversation, type LastMessage,
 } from '../src/messenger/messengerCore.ts';
 
@@ -123,6 +123,12 @@ check('rowLabel повний', rowLabel(C({ title: 'Відділ', type: 'group'
   last_message: LM({ body: 'Добре', author_name: 'Олена Коваль', created_at: at(2026, 11, 8, 9, 5) }) }), now)
   === 'Відділ, закріплено, звук вимкнено, непрочитаних: 2. Олена: Добре. 09:05');
 check('rowLabel мінімальний', rowLabel(C({ title: 'Олена', last_message: null }), now) === 'Олена. Повідомлень ще немає');
+
+// MM-7c (Л6): вибір «Чекають на тебе» — вимкнено лише 'off'.
+check("parseShowWaiting('off') → false", parseShowWaiting('off') === false);
+for (const raw of ['on', null, 'x', undefined] as unknown[]) {
+  check(`parseShowWaiting(${JSON.stringify(raw) ?? 'undefined'}) → true`, parseShowWaiting(raw) === true);
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
