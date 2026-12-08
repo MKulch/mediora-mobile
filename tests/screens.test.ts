@@ -202,7 +202,7 @@ has('ChatScreen.tsx', [
   "'Розмова'", '>Нові повідомлення<', '>Повідомлення видалено<', "'змінено · '", "'Файл без назви'", "'Невідомий'",
   '>Повідомлень ще немає.<', `"Немає зв'язку з Медіорою."`, "'Розмова недоступна.'", "'Не вдалося завантажити розмову.'",
   'label="Спробувати ще"', 'accessibilityLabel="Завантаження…"', 'inverted', 'onEndReached', 'threadItems(', 'messageLabel(',
-  'useThread(', '<Stack.Screen options={{ title }} />', 'accessibilityRole="header"', '"document-outline"', 'numberOfLines={2}',
+  'useThread(', '<Stack.Screen options={{ title, headerTitle: () => <ChatTitle', 'accessibilityRole="header"', '"document-outline"', 'numberOfLines={2}',
   '<Screen insets="bottom" keyboard background="chatBg">',
 ]);
 // MM-7c (Б): надсилання (Л9, Л10).
@@ -252,6 +252,9 @@ for (const s of ['keyboardDidShow', 'keyboardDidHide', 'keyboardWillShow', 'keyb
 }
 has('ChatScreen.tsx', ['background="chatBg"', 'c.bubbleIn', 'bubbleInMuted']);
 check('ChatScreen.tsx: без bubbleOther', !src['ChatScreen.tsx'].includes('bubbleOther'));
+// MM-7c2 (Л8): серії й аватари в нитці, аватар і назва в заголовку.
+has('ChatScreen.tsx', ['headerTitle', 'useMedioraImage(', '<Avatar', 'item.last', 'accessibilityRole="header" accessibilityLabel={title}',
+  'numberOfLines={1}', 'm.author.avatar_url']);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

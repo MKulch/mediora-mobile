@@ -6,7 +6,7 @@ export type Attachment = { id: number; mime_type: string | null; original_filena
 export type Message = {
   id: number;
   conversation_id: number;
-  author: { user_id: number | null; name: string | null; is_me: boolean };
+  author: { user_id: number | null; name: string | null; is_me: boolean; avatar_url: string | null };
   body: string | null;
   deleted: boolean;
   edited: boolean;
@@ -23,7 +23,7 @@ export type ThreadPage = { messages: Message[]; hasMore: boolean; nextBefore: nu
 export type ThreadItem =
   | { kind: 'day'; key: string; label: string }
   | { kind: 'new'; key: 'new' }
-  | { kind: 'msg'; key: string; m: Message; showAuthor: boolean };
+  | { kind: 'msg'; key: string; m: Message; showAuthor: boolean; first: boolean; last: boolean };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -57,7 +57,7 @@ export function parseMessage(v: unknown): Message | null {
   const m: Message = {
     id,
     conversation_id: num(v.conversation_id) ?? 0,
-    author: { user_id: a ? num(a.user_id) : null, name: a ? str(a.name) : null, is_me: a?.is_me === true },
+    author: { user_id: a ? num(a.user_id) : null, name: a ? str(a.name) : null, is_me: a?.is_me === true, avatar_url: a ? str(a.avatar_url) : null },
     body: deleted ? null : str(v.body),
     deleted,
     edited: v.edited === true,
@@ -123,11 +123,17 @@ export function fileSize(bytes: number | null): string {
 const sameAuthor = (a: Message, b: Message) =>
   a.author.user_id !== null || b.author.user_id !== null ? a.author.user_id === b.author.user_id : a.author.name === b.author.name;
 
+// MM-7c2 (Л5): серія — сусідні повідомлення одного автора без дня, «Нових повідомлень» і службових між ними,
+// з проміжком ≤ 5 хв (невалідна дата — розрив). first — початок серії, last — кінець.
+export const SERIES_GAP_MS = 300000;
+
 export function threadItems(messages: readonly Message[], lastReadAtOpen: number | null, isGroup: boolean, now: Date): ThreadItem[] {
   const out: ThreadItem[] = [];
   const border = lastReadAtOpen ?? 0;
   let newPlaced = false;
   let prev: Message | null = null;
+  let prevDate: Date | null = null;
+  let prevItem: Extract<ThreadItem, { kind: 'msg' }> | null = null;
   let prevDay: string | null = null;
   for (const m of [...messages].sort(byId)) {
     const d = parse(m.created_at);
@@ -144,10 +150,18 @@ export function threadItems(messages: readonly Message[], lastReadAtOpen: number
       newPlaced = true;
       breakRun = true;
     }
-    const showAuthor = isGroup && !m.author.is_me && !system &&
-      (breakRun || prev === null || prev.system_event !== undefined || prev.author.is_me || !sameAuthor(prev, m));
-    out.push({ kind: 'msg', key: 'm' + m.id, m, showAuthor });
+    const joined = !breakRun && prev !== null && !system && prev.system_event === undefined &&
+      prev.author.is_me === m.author.is_me && sameAuthor(prev, m) &&
+      d !== null && prevDate !== null && Math.abs(d.getTime() - prevDate.getTime()) <= SERIES_GAP_MS;
+    if (prevItem) prevItem.last = !joined;
+    const first = !joined;
+    const item: Extract<ThreadItem, { kind: 'msg' }> = {
+      kind: 'msg', key: 'm' + m.id, m, showAuthor: isGroup && !m.author.is_me && !system && first, first, last: true,
+    };
+    out.push(item);
     prev = m;
+    prevDate = d;
+    prevItem = item;
   }
   return out;
 }

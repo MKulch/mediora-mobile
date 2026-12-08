@@ -16,10 +16,10 @@ const at = (y: number, mo: number, d: number, h = 10, mi = 0) => new Date(y, mo 
 const NOW = new Date(2026, 11, 8, 15, 0);
 
 const M = (p: Partial<Message> = {}): Message => ({
-  id: 1, conversation_id: 7, author: { user_id: 2, name: 'Олена', is_me: false }, body: 'Привіт', deleted: false,
+  id: 1, conversation_id: 7, author: { user_id: 2, name: 'Олена', is_me: false, avatar_url: null }, body: 'Привіт', deleted: false,
   edited: false, created_at: at(2026, 12, 8), reactions: [], mentions: {}, attachments: [], ...p,
 });
-const ME = { user_id: 1, name: 'Я', is_me: true };
+const ME = { user_id: 1, name: 'Я', is_me: true, avatar_url: null };
 
 // parseMessage
 const full = parseMessage({
@@ -31,7 +31,7 @@ const full = parseMessage({
 });
 check('parseMessage: повне — поля', full !== null && full.id === 10 && full.conversation_id === 7 && full.body === 'Привіт, @[id:5]'
   && full.edited === true && full.deleted === false && full.created_at === '2026-12-08T09:30:00Z' && full.system_event === 'joined');
-check('parseMessage: повне — автор', eq(full?.author, { user_id: 2, name: 'Олена', is_me: false }));
+check('parseMessage: повне — автор', eq(full?.author, { user_id: 2, name: 'Олена', is_me: false, avatar_url: null }));
 check('parseMessage: повне — реакції з mine', eq(full?.reactions, [{ glyph: '👍', count: 2, mine: false }, { glyph: '❤', count: 1, mine: true }]));
 check('parseMessage: згадки — лише рядкові', eq(full?.mentions, { 5: 'Іван' }));
 check('parseMessage: файли — лише з числовим id', eq(full?.attachments, [{ id: 3, mime_type: 'application/pdf', original_filename: 'Звіт.pdf', byte_size: 2048 }]));
@@ -43,7 +43,7 @@ check("parseMessage: id '1' → null", parseMessage({ id: '1', created_at: '2026
 check('parseMessage: без created_at → null', parseMessage({ id: 1 }) === null);
 check('parseMessage: не об’єкт → null', parseMessage('x') === null && parseMessage(null) === null);
 const noAuthor = parseMessage({ id: 12, created_at: '2026-12-08T09:30:00Z', author: 'x', edited: 'true' });
-check('parseMessage: author не об’єкт → порожній', eq(noAuthor?.author, { user_id: null, name: null, is_me: false }));
+check('parseMessage: author не об’єкт → порожній', eq(noAuthor?.author, { user_id: null, name: null, is_me: false, avatar_url: null }));
 check("parseMessage: edited 'true' → false", noAuthor?.edited === false);
 check('parseMessage: is_me лише true', parseMessage({ id: 1, created_at: 'x', author: { is_me: 1 } })?.author.is_me === false);
 check('parseMessage: reply без числового id → немає',
@@ -104,8 +104,8 @@ check('fileSize: 1 300 000 → 1,2 МБ', fileSize(1300000) === '1,2 МБ');
 
 // threadItems
 const kinds = (items: ReturnType<typeof threadItems>) => items.map((i) => (i.kind === 'msg' ? 'm' + i.m.id + (i.showAuthor ? 'A' : '') : i.kind)).join(' ');
-const OL = { user_id: 2, name: 'Олена', is_me: false };
-const IV = { user_id: 3, name: 'Іван', is_me: false };
+const OL = { user_id: 2, name: 'Олена', is_me: false, avatar_url: null };
+const IV = { user_id: 3, name: 'Іван', is_me: false, avatar_url: null };
 const two = [M({ id: 1, created_at: at(2026, 12, 7) }), M({ id: 2, created_at: at(2026, 12, 8) })];
 check('threadItems: роздільники днів', kinds(threadItems(two, 2, false, NOW)) === 'day m1 day m2');
 check('threadItems: мітки днів', eq(threadItems(two, 2, false, NOW).filter((i) => i.kind === 'day').map((i) => (i as { label: string }).label), ['Учора', 'Сьогодні']));
@@ -141,7 +141,30 @@ check('messageLabel: чуже з відповіддю і змінено', messag
   === `Олена: Привіт. Відповідь на Іван: Що там?. ${t}, змінено`);
 check('messageLabel: видалене (без «змінено»)', messageLabel(M({ deleted: true, body: null, edited: true })) === `Олена: Повідомлення видалено. ${t}`);
 check('messageLabel: службове — тіло і час', messageLabel(M({ system_event: 'joined', body: 'Іван приєднався' })) === `Іван приєднався. ${t}`);
-check('messageLabel: автор невідомий', messageLabel(M({ author: { user_id: null, name: null, is_me: false } })).startsWith('Невідомий: '));
+check('messageLabel: автор невідомий', messageLabel(M({ author: { user_id: null, name: null, is_me: false, avatar_url: null } })).startsWith('Невідомий: '));
+
+// MM-7c2 (Л8): аватар автора і серії.
+const av = (v: unknown) => parseMessage({ id: 1, created_at: 'x', author: { user_id: 2, avatar_url: v } })?.author.avatar_url;
+check('parseMessage: avatar_url рядок', av('/api/files/5') === '/api/files/5');
+check('parseMessage: avatar_url null', av(null) === null);
+check('parseMessage: avatar_url не рядок → null', av(5) === null && av({}) === null && av(undefined) === null);
+const fl = (items: ReturnType<typeof threadItems>) => items.map((i) => (i.kind === 'msg'
+  ? 'm' + i.m.id + (i.first ? 'T' : 'F') + (i.last ? 'T' : 'F') + (i.showAuthor ? 'A' : '') : i.kind)).join(' ');
+const tm = (mi: number, s = 0) => new Date(2026, 11, 8, 10, mi, s).toISOString();
+const three = [M({ id: 1, author: OL, created_at: tm(0) }), M({ id: 2, author: OL, created_at: tm(1) }), M({ id: 3, author: OL, created_at: tm(2) })];
+check('серія з трьох — TF / FF / FT', fl(threadItems(three, 9, false, NOW)) === 'day m1TF m2FF m3FT');
+check('серія: одиночне — first і last', fl(threadItems([M({ id: 1, created_at: tm(0) })], 9, false, NOW)) === 'day m1TT');
+check('серія: розрив автором', fl(threadItems([M({ id: 1, author: OL }), M({ id: 2, author: IV })], 9, true, NOW)) === 'day m1TTA m2TTA');
+check('серія: розрив моїм', fl(threadItems([M({ id: 1, author: OL }), M({ id: 2, author: ME }), M({ id: 3, author: ME })], 9, false, NOW)) === 'day m1TT m2TF m3FT');
+check('серія: розрив днем', fl(threadItems([M({ id: 1, created_at: at(2026, 12, 7, 23, 58) }), M({ id: 2, created_at: at(2026, 12, 8, 0, 1) })], 9, false, NOW)) === 'day m1TT day m2TT');
+check('серія: розрив new', fl(threadItems([M({ id: 1 }), M({ id: 2 })], 1, false, NOW)) === 'day m1TT new m2TT');
+check('серія: розрив службовим', fl(threadItems([M({ id: 1 }), M({ id: 2, system_event: 'x' }), M({ id: 3 })], 9, false, NOW)) === 'day m1TT m2TT m3TT');
+check('серія: 5 хв 1 с — розрив, автор у групі знову',
+  fl(threadItems([M({ id: 1, author: OL, created_at: tm(0) }), M({ id: 2, author: OL, created_at: tm(5, 1) })], 9, true, NOW)) === 'day m1TTA m2TTA');
+check('серія: рівно 5 хв — не розрив',
+  fl(threadItems([M({ id: 1, author: OL, created_at: tm(0) }), M({ id: 2, author: OL, created_at: tm(5) })], 9, true, NOW)) === 'day m1TFA m2FT');
+check('серія: невалідна дата — розрив', threadItems([M({ id: 1 }), M({ id: 2, created_at: 'x' })], 9, false, NOW)
+  .filter((i) => i.kind === 'msg').every((i) => i.kind === 'msg' && i.first && i.last));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

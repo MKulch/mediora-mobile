@@ -6,6 +6,7 @@ import { Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { useMedioraImage } from '../media/useMedioraImage';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { outgoingLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
 import { clockLabel, fileSize, messageLabel, renderBody, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
@@ -13,10 +14,13 @@ import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 
 const HIDDEN = { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
+// MM-7c2 (Л6): колонка аватара автора в нитці.
+const AVATAR = 28;
 
 type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 
@@ -76,7 +80,7 @@ export function ChatScreen({ id }: { id: number | null }) {
         keyExtractor={(item) => item.key}
         renderItem={({ item }) => (item.kind === 'out'
           ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
-          : <Item item={item} />)}
+          : <Item item={item} directKey={isGroup ? null : chat?.id ?? null} />)}
         onEndReached={t.loadOlder}
         onEndReachedThreshold={0.3}
         ListFooterComponent={t.loadingOlder ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}
@@ -86,7 +90,7 @@ export function ChatScreen({ id }: { id: number | null }) {
 
   return (
     <Screen insets="bottom" keyboard background="chatBg">
-      <Stack.Screen options={{ title }} />
+      <Stack.Screen options={{ title, headerTitle: () => <ChatTitle title={title} avatarUrl={chat?.avatar_url ?? null} colorKey={chat?.id} /> }} />
       {body}
       {t.status === 'ready' ? (
         <View style={{ gap: theme.space.sm, paddingTop: theme.space.sm }}>
@@ -177,7 +181,21 @@ function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string
   );
 }
 
-function Item({ item }: { item: ThreadItem }) {
+// MM-7c2 (Л7): заголовок розмови — аватар і назва; для читача екрана — лише назва як заголовок.
+function ChatTitle({ title, avatarUrl, colorKey }: { title: string; avatarUrl: string | null; colorKey: number | undefined }) {
+  const theme = useTheme();
+  const src = useMedioraImage(avatarUrl);
+  return (
+    <View accessible accessibilityRole="header" accessibilityLabel={title} style={[styles.row, styles.shrink, { gap: theme.space.sm }]}>
+      <View {...HIDDEN}>
+        <Avatar size={32} name={title} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={colorKey} />
+      </View>
+      <AppText variant="subtitle" numberOfLines={1} style={styles.shrink} {...HIDDEN}>{title}</AppText>
+    </View>
+  );
+}
+
+function Item({ item, directKey }: { item: ThreadItem; directKey: number | null }) {
   const theme = useTheme();
   const c = theme.colors;
   if (item.kind === 'day') {
@@ -208,27 +226,46 @@ function Item({ item }: { item: ThreadItem }) {
       </View>
     );
   }
-  return <Bubble m={m} showAuthor={item.showAuthor} />;
+  return (
+    <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
+      colorKey={directKey ?? m.author.user_id} />
+  );
 }
 
-function Bubble({ m, showAuthor }: { m: Message; showAuthor: boolean }) {
+// MM-7c2 (Л6): серія — щільно; час — в останньої (змінене — завжди); аватар — біля останньої вхідної.
+function Bubble({ m, showAuthor, first, last, colorKey }: {
+  m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null;
+}) {
   const theme = useTheme();
   const c = theme.colors;
   const mine = m.author.is_me;
   const fg = mine ? 'onAccent' : 'text';
   const muted = mine ? 'onAccent' : 'bubbleInMuted';
   const text = renderBody(m);
-  const stamp = `${m.edited && !m.deleted ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
+  const edited = m.edited && !m.deleted;
+  const stamp = `${edited ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
+  const src = useMedioraImage(mine ? null : m.author.avatar_url);
+  const side = mine ? 'Right' : 'Left';
+  // Відступ під бульбашкою з боку автора — для імені й реакцій вхідних (колонка аватара + проміжок).
+  const indent = mine ? null : { marginLeft: AVATAR + theme.space.sm };
   return (
-    <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', paddingVertical: theme.space.xs, gap: theme.space.xs }}>
-      {showAuthor ? <AppText variant="caption" color="accentText" {...HIDDEN}>{m.author.name ?? 'Невідомий'}</AppText> : null}
+    <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? theme.space.sm : 2, gap: theme.space.xs }}>
+      {showAuthor ? <AppText variant="caption" color="accentText" style={indent} {...HIDDEN}>{m.author.name ?? 'Невідомий'}</AppText> : null}
+      <View style={[styles.row, styles.bubbleRow, { alignItems: 'flex-end', gap: theme.space.sm }]}>
+      {mine ? null : last ? (
+        <View {...HIDDEN}>
+          <Avatar size={AVATAR} name={m.author.name ?? '?'} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={colorKey} />
+        </View>
+      ) : <View style={{ width: AVATAR }} {...HIDDEN} />}
       <View
         accessible
         accessibilityLabel={messageLabel(m)}
-        style={[styles.bubble, {
+        style={[styles.shrink, {
           backgroundColor: mine ? c.accent : c.bubbleIn,
           borderRadius: theme.radius.lg,
-          [mine ? 'borderBottomRightRadius' : 'borderBottomLeftRadius']: theme.radius.sm,
+          // «Хвостик» в останньої; між бульбашками серії кути з боку автора теж малі.
+          [`borderTop${side}Radius`]: first ? theme.radius.lg : theme.radius.sm,
+          [`borderBottom${side}Radius`]: theme.radius.sm,
           paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, gap: theme.space.xs,
         }]}
       >
@@ -254,10 +291,11 @@ function Bubble({ m, showAuthor }: { m: Message; showAuthor: boolean }) {
             </View>
           );
         })}
-        <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText>
+        {last || edited ? <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText> : null}
+      </View>
       </View>
       {m.reactions.length > 0 ? (
-        <View style={[styles.wrap, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]} {...HIDDEN}>
+        <View style={[styles.wrap, indent, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]} {...HIDDEN}>
           {m.reactions.map((r) => (
             <View
               key={r.glyph}
@@ -285,6 +323,7 @@ const styles = StyleSheet.create({
   pill: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   reaction: { borderWidth: StyleSheet.hairlineWidth },
   bubble: { maxWidth: '80%' },
+  bubbleRow: { maxWidth: '80%' },
   stamp: { alignSelf: 'flex-end' },
   textEnd: { textAlign: 'right' },
   failed: { alignItems: 'flex-end', maxWidth: '80%' },

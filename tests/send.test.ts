@@ -36,12 +36,12 @@ check('retryWait: 2500 мс тому → 0', retryWait(10_000, 12_500) === 0);
 
 // quickReplies.
 const M = (p: Partial<Message> = {}): Message => ({
-  id: 1, conversation_id: 7, author: { user_id: 2, name: 'Олена', is_me: false }, body: 'Привіт', deleted: false, edited: false,
+  id: 1, conversation_id: 7, author: { user_id: 2, name: 'Олена', is_me: false, avatar_url: null }, body: 'Привіт', deleted: false, edited: false,
   created_at: '2026-12-08T10:00:00Z', reactions: [], mentions: {}, attachments: [], ...p,
 });
 check('quickReplies: чернетка «а» → []', eq(quickReplies(false, M(), 'а'), []));
 check('quickReplies: чернетка з пробілів → як порожня', eq(quickReplies(false, M(), '   '), QUICK_DIRECT));
-check('quickReplies: моє останнє → []', eq(quickReplies(false, M({ author: { user_id: 1, name: 'Я', is_me: true } }), ''), []));
+check('quickReplies: моє останнє → []', eq(quickReplies(false, M({ author: { user_id: 1, name: 'Я', is_me: true, avatar_url: null } }), ''), []));
 check('quickReplies: службове → []', eq(quickReplies(true, M({ system_event: 'member_added' }), ''), []));
 check('quickReplies: видалене → []', eq(quickReplies(true, M({ deleted: true }), ''), []));
 check('quickReplies: група → QUICK_GROUP', eq(quickReplies(true, M(), ''), ['Беру', 'Подивлюсь пізніше', 'Дякую']));
