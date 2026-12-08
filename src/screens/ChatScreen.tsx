@@ -13,8 +13,8 @@ import {
 import { useMedioraImage } from '../media/useMedioraImage';
 import { newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
-import { outgoingLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
-import { maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
+import { outgoingLabel, progressLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
+import { fileSize, maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -205,6 +205,7 @@ export function ChatScreen({ id }: { id: number | null }) {
 }
 
 // MM-7c (Л9): моя неотримана бульбашка — «Надсилається…» чи «Не надіслано» з «Повторити» / «Видалити».
+// MM-7g (Л5): файли рядками над текстом, «Надсилається… N %» і смужка прогресу.
 function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string): void; onDiscard(key: string): void }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -219,8 +220,23 @@ function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string
           paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, gap: theme.space.xs,
         }, failed ? styles.faded : null]}
       >
-        <AppText variant="body" color="onAccent" {...HIDDEN}>{o.body}</AppText>
-        {failed ? null : <AppText variant="caption" color="onAccent" style={styles.stamp} {...HIDDEN}>Надсилається…</AppText>}
+        {o.files.map((f) => (
+          <View key={f.uri} style={[styles.row, { gap: theme.space.xs }]} {...HIDDEN}>
+            <Ionicons name={fileIcon(f.mime)} size={16} color={c.onAccent} />
+            <AppText variant="caption" color="onAccent" numberOfLines={1} style={styles.shrink}>
+              {f.name}{f.size !== null ? ` · ${fileSize(f.size)}` : ''}
+            </AppText>
+          </View>
+        ))}
+        {o.body ? <AppText variant="body" color="onAccent" {...HIDDEN}>{o.body}</AppText> : null}
+        {failed ? null : <AppText variant="caption" color="onAccent" style={styles.stamp} {...HIDDEN}>{progressLabel(o.progress)}</AppText>}
+        {!failed && o.progress !== null ? (
+          // Смужка прогресу: тло — onAccent з прозорістю, заповнення — onAccent.
+          <View style={[styles.track, { borderRadius: theme.radius.sm }]} {...HIDDEN}>
+            <View style={[StyleSheet.absoluteFill, styles.trackBg, { backgroundColor: c.onAccent }]} />
+            <View style={[styles.trackFill, { backgroundColor: c.onAccent, width: `${Math.round(Math.min(1, Math.max(0, o.progress)) * 100)}%` }]} />
+          </View>
+        ) : null}
       </View>
       {failed ? (
         <View style={[styles.failed, { gap: theme.space.xs }]}>
@@ -239,6 +255,12 @@ function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string
       ) : null}
     </View>
   );
+}
+
+function fileIcon(mime: string): 'image-outline' | 'videocam-outline' | 'document-outline' {
+  if (mime.startsWith('image/')) return 'image-outline';
+  if (mime.startsWith('video/')) return 'videocam-outline';
+  return 'document-outline';
 }
 
 // MM-7c2 (Л7): заголовок розмови — аватар і назва; для читача екрана — лише назва як заголовок.
@@ -276,6 +298,9 @@ const styles = StyleSheet.create({
   composer: { flexDirection: 'row', alignItems: 'flex-end' },
   input: { flex: 1, minHeight: minTouch, maxHeight: 120, borderWidth: StyleSheet.hairlineWidth },
   send: { width: minTouch, height: minTouch, borderRadius: minTouch / 2, alignItems: 'center', justifyContent: 'center' },
+  track: { height: 3, overflow: 'hidden', alignSelf: 'stretch', minWidth: 120 },
+  trackBg: { opacity: 0.3 },
+  trackFill: { height: 3 },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.6 },
 });

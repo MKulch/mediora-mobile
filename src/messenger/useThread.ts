@@ -16,9 +16,9 @@ import {
   seenHeads, type Reader,
   typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, type LiveKind, type Typing,
 } from './liveCore';
-import { getMessages, getReadState, getSince, markRead, sendMessage, sendTyping } from './messengerApi';
+import { getMessages, getReadState, getSince, markRead, sendMessage, sendMessageFiles, sendTyping } from './messengerApi';
 import { useMessenger } from './MessengerProvider';
-import { failReason, retryWait, uuidV4, type Outgoing } from './sendCore';
+import { failReason, retryWait, uuidV4, type Outgoing, type Picked } from './sendCore';
 import { maxId, mergeMessages, parseMessage, parsePage, type Message } from './threadCore';
 
 const NO_TYPING: Typing = new Map();
@@ -40,7 +40,7 @@ type ThreadApi = {
   outgoing: Outgoing[];
   reload(): void;
   loadOlder(): void;
-  send(text: string): void;
+  send(text: string, files?: Picked[]): void;
   retry(key: string): void;
   discard(key: string): void;
   typingText: string | null;
@@ -276,12 +276,28 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     session.authed((t) => sendTyping(t, id)).catch(() => {});
   }, [id, session]);
 
-  const attempt = useCallback((key: string, body: string) => {
+  // MM-7g (Л4): прогрес відправки з файлами — у стан не частіше ніж раз на 200 мс і лише при зміні на ≥ 1 %.
+  const progShown = useRef(new Map<string, { at: number; p: number }>());
+  const onProgress = useCallback((key: string, g: number, p: number) => {
+    if (g !== gen.current) return;
+    const n = Date.now();
+    const last = progShown.current.get(key);
+    if (last && (n - last.at < 200 || Math.abs(p - last.p) < 0.01)) return;
+    progShown.current.set(key, { at: n, p });
+    setOutgoing((list) => list.map((o) => (o.key === key && o.status === 'sending' ? { ...o, progress: p } : o)));
+  }, []);
+
+  const attempt = useCallback((key: string, body: string, files: readonly Picked[]) => {
     if (id === null) return;
     const g = gen.current;
     inflight.current.add(key);
-    session.authed((t) => sendMessage(t, id, body, key)).then((data) => {
+    progShown.current.set(key, { at: 0, p: 0 });
+    // Той самий key і ті самі файли при повторі — сервер віддасть перше повідомлення (§5.11.3, правило 402).
+    session.authed((t) => (files.length > 0
+      ? sendMessageFiles(t, id, body, key, files, (p) => onProgress(key, g, p))
+      : sendMessage(t, id, body, key))).then((data) => {
       inflight.current.delete(key);
+      progShown.current.delete(key);
       if (g !== gen.current) return;
       const m = parseMessage(data);
       setOutgoing((list) => list.filter((o) => o.key !== key));
@@ -296,20 +312,24 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       void reloadQuiet();
     }, (e: unknown) => {
       inflight.current.delete(key);
+      progShown.current.delete(key);
       if (g !== gen.current) return;
       const code = e instanceof ApiError ? e.code : 'unknown';
       const msg = e instanceof ApiError && e.message !== e.code ? e.message : null;
       // 401 / 426 обробляє authed.
       setOutgoing((list) => list.map((o) => (o.key === key ? { ...o, status: 'failed', reason: failReason(code, msg) } : o)));
     });
-  }, [id, session, markReadLocal, reloadQuiet]);
+  }, [id, session, markReadLocal, reloadQuiet, onProgress]);
 
-  const send = useCallback((text: string) => {
+  const send = useCallback((text: string, files: Picked[] = []) => {
     const body = text.trim();
-    if (!body || id === null || stateRef.current.status !== 'ready') return;
+    if ((!body && files.length === 0) || id === null || stateRef.current.status !== 'ready') return;
     const key = uuidV4();
-    setOutgoing((list) => [...list, { key, body, status: 'sending', reason: null, lastAttemptAt: Date.now() }]);
-    attempt(key, body);
+    const list = [...files];
+    setOutgoing((l) => [...l, {
+      key, body, status: 'sending', reason: null, lastAttemptAt: Date.now(), files: list, progress: list.length ? 0 : null,
+    }]);
+    attempt(key, body, list);
   }, [id, attempt]);
 
   const retry = useCallback((key: string) => {
@@ -317,11 +337,12 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     if (!o || o.status !== 'failed' || inflight.current.has(key)) return;
     const g = gen.current;
     inflight.current.add(key);
-    setOutgoing((list) => list.map((x) => (x.key === key ? { ...x, status: 'sending', reason: null } : x)));
+    setOutgoing((list) => list.map((x) => (x.key === key
+      ? { ...x, status: 'sending', reason: null, progress: x.files.length ? 0 : null } : x)));
     setTimeout(() => {
       if (g !== gen.current) { inflight.current.delete(key); return; }
       setOutgoing((list) => list.map((x) => (x.key === key ? { ...x, lastAttemptAt: Date.now() } : x)));
-      attempt(key, o.body);
+      attempt(key, o.body, o.files);
     }, retryWait(o.lastAttemptAt, Date.now()));
   }, [attempt]);
 

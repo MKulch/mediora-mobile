@@ -211,7 +211,7 @@ has('ChatScreen.tsx', [
 // MM-7c (Б): надсилання (Л9, Л10).
 has('ChatScreen.tsx', [
   'placeholder="Повідомлення"', 'accessibilityLabel="Повідомлення"', 'accessibilityLabel="Надіслати"', 'accessibilityLabel="Швидкі відповіді"',
-  '>Надсилається…<', "'Не надіслано'", '>Повторити<', '>Видалити<', 'TextInput', 'multiline', 'keyboard', 'quickReplies(',
+  '{progressLabel(o.progress)}', "'Не надіслано'", '>Повторити<', '>Видалити<', 'TextInput', 'multiline', 'keyboard', 'quickReplies(',
   'outgoingLabel(', 'retry', 'discard', "'out:'", 'accessibilityState={{ disabled:', 'name="send"',
 ]);
 for (const s of ['uuidV4(', 'sendMessage(', 'retryWait(', 'reloadQuiet', 'failReason(', 'parseMessage(']) {
@@ -347,5 +347,19 @@ const notifPlugin = (JSON.parse(read('app.json')) as { expo: { plugins: unknown[
   .find((p) => Array.isArray(p) && p[0] === 'expo-notifications') as [string, Record<string, unknown>] | undefined;
 check('app.json: enableBackgroundRemoteNotifications = true', notifPlugin?.[1].enableBackgroundRemoteNotifications === true);
 
+// MM-7g А (Л6): надсилання файлів — multipart, прогрес, бульбашка відправки.
+const httpSrc = read('src/api/http.ts');
+for (const s of ['requestForm', 'XMLHttpRequest', 'upload.onprogress', 'withCredentials = false', 'FormData', 'buildHeaders(', 'apiBaseUrl()']) {
+  check(`src/api/http.ts: містить ${s}`, httpSrc.includes(s));
+}
+check("src/api/http.ts: без 'Content-Type': 'multipart", !/'Content-Type':\s*'multipart/.test(httpSrc));
+check('src/api/http.ts: без console.', !/console\./.test(httpSrc));
+for (const s of ['sendMessageFiles', "'files'", 'client_key', 'requestForm(']) {
+  check(`src/messenger/messengerApi.ts: містить ${s}`, (msgSrc['messengerApi.ts'] ?? '').includes(s));
+}
+for (const s of ['sendMessageFiles(', 'o.files', 'progress:']) {
+  check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
+}
+has('ChatScreen.tsx', ['progressLabel(', 'videocam-outline', 'image-outline', 'fileSize(', 'o.files.map(']);
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

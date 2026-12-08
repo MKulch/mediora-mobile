@@ -1,5 +1,6 @@
 // MM-7a (Л4), MM-7b (Л4): маршрути месенджера Медіори (§5.11.2) — список розмов, нитка, «прочитано».
-import { request } from '../api/http';
+import { request, requestForm } from '../api/http';
+import type { Picked } from './sendCore';
 
 export function getConversations(token: string): Promise<unknown> {
   return request('/api/mediora/conversations', { token });
@@ -12,6 +13,17 @@ export function getMessages(token: string, id: number, before?: number | null): 
 // MM-7c (Л9): надсилання з ключем ідемпотентності (§5.11.2, §5.11.3; правило 402).
 export function sendMessage(token: string, id: number, body: string, clientKey: string): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/messages', { method: 'POST', token, body: { body, client_key: clientKey } });
+}
+
+// MM-7g (Л4): повідомлення з файлами — один запит multipart з тим самим client_key (повтор без дубля, §5.11.3).
+export function sendMessageFiles(
+  token: string, id: number, body: string, clientKey: string, files: readonly Picked[], onProgress?: (p: number) => void,
+): Promise<unknown> {
+  return requestForm('/api/mediora/conversations/' + id + '/messages', [
+    { name: 'body', value: body },
+    { name: 'client_key', value: clientKey },
+    ...files.map((f) => ({ name: 'files', file: f })),
+  ], { token, onProgress });
 }
 
 export function markRead(token: string, id: number, upTo: number): Promise<unknown> {

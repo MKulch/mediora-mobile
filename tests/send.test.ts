@@ -1,6 +1,7 @@
 // MM-7c Т1 (Л8): чисте ядро надсилання. Запуск: node --experimental-strip-types tests/send.test.ts
 import {
-  QUICK_DIRECT, QUICK_GROUP, failReason, outgoingLabel, quickReplies, retryWait, uuidV4, type Outgoing,
+  MAX_PICKED, QUICK_DIRECT, QUICK_GROUP, addPicked, failReason, outgoingLabel, pickedMime, pickedName, progressLabel, quickReplies, retryWait, uuidV4,
+  type Outgoing, type Picked,
 } from '../src/messenger/sendCore.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
 
@@ -55,11 +56,46 @@ check("failReason: network → «Немає зв'язку.»", failReason('netwo
 check('failReason: forbidden без тексту → null', failReason('forbidden', null) === null);
 
 // outgoingLabel.
-const O = (p: Partial<Outgoing> = {}): Outgoing => ({ key: 'k', body: 'Беру', status: 'sending', reason: null, lastAttemptAt: 0, ...p });
+const O = (p: Partial<Outgoing> = {}): Outgoing => ({
+  key: 'k', body: 'Беру', status: 'sending', reason: null, lastAttemptAt: 0, files: [], progress: null, ...p,
+});
 check('outgoingLabel: sending', outgoingLabel(O()) === 'Ти: Беру. Надсилається…');
 check('outgoingLabel: failed без причини', outgoingLabel(O({ status: 'failed' })) === 'Ти: Беру. Не надіслано');
 check('outgoingLabel: failed з причиною', outgoingLabel(O({ status: 'failed', reason: "Немає зв'язку." })) === "Ти: Беру. Не надіслано. Немає зв'язку.");
 check('outgoingLabel: sending ігнорує reason', outgoingLabel(O({ reason: 'x' })) === 'Ти: Беру. Надсилається…');
+
+// MM-7g (Л2, Л6): вибрані файли, прогрес, підпис з файлами, 413.
+check('pickedName: є ім\'я → воно', pickedName('звіт.pdf', 'application/pdf', 1) === 'звіт.pdf');
+check('pickedName: порожнє + image/heic → photo-3.jpg', pickedName('', 'image/heic', 3) === 'photo-3.jpg');
+check('pickedName: null + VIDEO/QuickTime → video-2.mp4', pickedName(null, 'VIDEO/QuickTime', 2) === 'video-2.mp4');
+check('pickedName: пробіли + інше → file-4', pickedName('  ', 'application/zip', 4) === 'file-4');
+check('pickedName: без mime → file-1', pickedName(undefined, undefined, 1) === 'file-1');
+check('pickedMime: нижній регістр', pickedMime('Image/JPEG') === 'image/jpeg');
+check('pickedMime: порожній → octet-stream', pickedMime('') === 'application/octet-stream');
+check('pickedMime: null → octet-stream', pickedMime(null) === 'application/octet-stream');
+const P = (i: number): Picked => ({ uri: 'file:///c/' + i, name: 'f' + i, mime: 'image/jpeg', size: i });
+const a1 = addPicked([P(1), P(2)], [P(2), P(3)]);
+check('addPicked: дубль uri пропущено', eq(a1.list.map((p) => p.uri), ['file:///c/1', 'file:///c/2', 'file:///c/3']) && a1.dropped === 0);
+const nine = Array.from({ length: 9 }, (_, i) => P(i));
+const a2 = addPicked(nine, [P(100), P(101), P(102)]);
+check('addPicked: межа 10, dropped = 2', a2.list.length === 10 && a2.dropped === 2 && MAX_PICKED === 10);
+const a3 = addPicked(a2.list, [P(0)]);
+check('addPicked: дубль при повному списку — не dropped', a3.dropped === 0 && a3.list.length === 10);
+check('addPicked: вхідний список не змінено', nine.length === 9);
+check('progressLabel: null', progressLabel(null) === 'Надсилається…');
+check('progressLabel: 0', progressLabel(0) === 'Надсилається… 0 %');
+check('progressLabel: 0,456 → 46 %', progressLabel(0.456) === 'Надсилається… 46 %');
+check('progressLabel: 0,994 → 99 %', progressLabel(0.994) === 'Надсилається… 99 %');
+check('progressLabel: 1', progressLabel(1) === 'Надсилається… 100 %');
+check('progressLabel: понад 1 → 100 %', progressLabel(1.7) === 'Надсилається… 100 %');
+const F = [P(1), P(2)];
+check('outgoingLabel: з текстом і файлами, sending з %', outgoingLabel(O({ files: F, progress: 0.5 })) === 'Ти: Беру. Файлів: 2. Надсилається… 50 %');
+check('outgoingLabel: без тексту, sending', outgoingLabel(O({ body: '', files: F, progress: 0 })) === 'Ти: файлів: 2. Надсилається… 0 %');
+check('outgoingLabel: файли, progress null', outgoingLabel(O({ files: F })) === 'Ти: Беру. Файлів: 2. Надсилається…');
+check('outgoingLabel: файли, failed з причиною', outgoingLabel(O({ body: '', files: F, status: 'failed', reason: "Немає зв'язку." })) === "Ти: файлів: 2. Не надіслано. Немає зв'язку.");
+check('failReason: payload_too_large без message', failReason('payload_too_large', null) === 'Файли завеликі для одного повідомлення. Надішли частинами.');
+check('failReason: payload_too_large з message → серверний', failReason('payload_too_large', 'Запит завеликий') === 'Запит завеликий');
+check('failReason: too_many з message → серверний', failReason('too_many', 'Максимум 10 файлів') === 'Максимум 10 файлів');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

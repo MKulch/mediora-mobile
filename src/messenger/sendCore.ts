@@ -32,21 +32,62 @@ export function quickReplies(isGroup: boolean, last: Message | undefined, draft:
   return isGroup ? QUICK_GROUP : QUICK_DIRECT;
 }
 
+// MM-7g (Л2): вибраний файл для надсилання — локальний uri (кеш застосунку), назва, тип, розмір.
+export type Picked = { uri: string; name: string; mime: string; size: number | null };
+
+export function pickedName(name: string | null | undefined, mime: string | null | undefined, n: number): string {
+  if (name && name.trim() !== '') return name;
+  const m = (mime ?? '').toLowerCase();
+  if (m.startsWith('image/')) return `photo-${n}.jpg`;
+  if (m.startsWith('video/')) return `video-${n}.mp4`;
+  return `file-${n}`;
+}
+
+export function pickedMime(mime: string | null | undefined): string {
+  return mime && mime.trim() !== '' ? mime.toLowerCase() : 'application/octet-stream';
+}
+
+// Межу перевіряє сервер (правило 403); тут — лише щоб не вибрати більше, ніж він прийме в одному повідомленні.
+export const MAX_PICKED = 10;
+
+export function addPicked(list: readonly Picked[], more: readonly Picked[]): { list: Picked[]; dropped: number } {
+  const out = [...list];
+  let dropped = 0;
+  for (const p of more) {
+    if (out.some((x) => x.uri === p.uri)) continue;
+    if (out.length >= MAX_PICKED) { dropped++; continue; }
+    out.push(p);
+  }
+  return { list: out, dropped };
+}
+
 export type Outgoing = {
   key: string;
   body: string;
   status: 'sending' | 'failed';
   reason: string | null;
   lastAttemptAt: number;
+  // MM-7g: файли (порожній — лише текст) і прогрес відправки 0…1 (null — без файлів чи невідомо).
+  files: Picked[];
+  progress: number | null;
 };
+
+export function progressLabel(p: number | null): string {
+  if (p === null) return 'Надсилається…';
+  const pct = Math.min(100, Math.max(0, Math.round(p * 100)));
+  return `Надсилається… ${pct} %`;
+}
 
 export function failReason(code: string, serverMessage: string | null): string | null {
   if (serverMessage) return serverMessage;
   if (code === 'network') return "Немає зв'язку.";
+  if (code === 'payload_too_large') return 'Файли завеликі для одного повідомлення. Надішли частинами.';
   return null;
 }
 
 export function outgoingLabel(o: Outgoing): string {
-  if (o.status === 'sending') return `Ти: ${o.body}. Надсилається…`;
-  return `Ти: ${o.body}. Не надіслано${o.reason ? `. ${o.reason}` : ''}`;
+  const files = o.files?.length ?? 0;
+  const head = files === 0 ? `Ти: ${o.body}.` : o.body ? `Ти: ${o.body}. Файлів: ${files}.` : `Ти: файлів: ${files}.`;
+  if (o.status === 'sending') return `${head} ${files === 0 ? 'Надсилається…' : progressLabel(o.progress)}`;
+  return `${head} Не надіслано${o.reason ? `. ${o.reason}` : ''}`;
 }
