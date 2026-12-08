@@ -2,8 +2,8 @@
 import { backoffMs, chunk, parseConn, parseEnvelope, sseParser, utf8Decoder } from '../src/messenger/sseCore.ts';
 import type { SseFrame } from '../src/messenger/sseCore.ts';
 import {
-  applyLive, applySince, initialSince, liveMessage, parseSincePage, readBump, readMap, receipt,
-  typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, TYPING_TTL_MS,
+  applyLive, applySince, FAB_OFFSET, headsLabel, initialSince, liveMessage, newCount, parseSincePage, readBump, readerInfo, readersOf,
+  readMap, receipt, seenHeads, showJump, typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, TYPING_TTL_MS,
 } from '../src/messenger/liveCore.ts';
 import type { Typing } from '../src/messenger/liveCore.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
@@ -154,8 +154,39 @@ check('readBump: назад не йде', readBump(rb, { user_id: 5, up_to_messa
 check('readBump: свій — без змін', readBump(rb, { user_id: 9, up_to_message_id: 50 }, '9') === rb);
 check('receipt: мого немає → null', receipt([msg(1)], rb, false) === null);
 const grp = new Map([[5, 3], [6, 3], [7, 2]]);
-check('receipt: група N', receipt(mine, grp, true)?.label === 'Переглянули: 2' && receipt(mine, grp, true)?.messageId === 3);
+// MM-7f (Л4): у групі позначки більше немає — мініаватари читачів (seenHeads).
+check('receipt: група → null', receipt(mine, grp, true) === null);
 check('receipt: група 0 → null', receipt(mine, new Map([[5, 1]]), true) === null);
+
+// MM-7f (Л2): кнопка «вниз»
+check('showJump: межа', FAB_OFFSET === 400 && showJump(400) === false && showJump(401) === true && showJump(0) === false);
+const nc = [msg(10), msg(11, 9), msg(12, 5, { system_event: 'renamed' }), msg(13), msg(14, 6)];
+check('newCount: null → 0', newCount(nc, null) === 0);
+check('newCount: без моїх і службових', newCount(nc, 10) === 2);
+check('newCount: межа >', newCount(nc, 13) === 1 && newCount(nc, 14) === 0);
+
+// MM-7f (Л4): читачі в групі
+const ri = readerInfo({ participants: [
+  { user_id: 9, name: 'Я', avatar_url: 'a' }, { user_id: 5, name: ' Петро ', avatar_url: '/api/mediora/avatar/5' },
+  { user_id: 6, name: 42, avatar_url: 7 }, { user_id: 'x', name: 'Ні' },
+] }, '9');
+check('readerInfo: без мене і без нечислових', ri.size === 2 && !ri.has(9));
+check("readerInfo: ім'я й аватар", ri.get(5)?.name === 'Петро' && ri.get(5)?.avatar_url === '/api/mediora/avatar/5');
+check("readerInfo: ім'я не рядок → «Невідомий», аватар → null", ri.get(6)?.name === 'Невідомий' && ri.get(6)?.avatar_url === null);
+const sh = [msg(20), msg(21, 9), msg(22, 5, { system_event: 'renamed' }), msg(25), msg(26, 6)];
+const shReads = new Map([[5, 22], [6, 24], [7, 26], [8, 19], [3, 26]]);
+const heads = seenHeads(sh, shReads);
+check('seenHeads: на службовому → попереднє не службове', heads.get(21)?.includes(5) === true && !heads.has(22));
+check('seenHeads: last_read між id → на меншому', heads.get(21)?.includes(6) === true);
+check('seenHeads: нижче завантажених — пропущено', ![...heads.values()].some((l) => l.includes(8)));
+check('seenHeads: порядок — last_read спадає, далі user_id', heads.get(21)?.join() === '6,5' && heads.get(26)?.join() === '3,7');
+check('seenHeads: кожен читач один раз', [...heads.values()].flat().length === 4);
+check('seenHeads: порожньо', seenHeads([], shReads).size === 0);
+check('readersOf: межа ≥', readersOf(26, shReads).sort().join() === '3,7' && readersOf(24, shReads).sort().join() === '3,6,7');
+check('headsLabel: 1', headsLabel(['Іра'], 1) === 'Прочитали: Іра');
+check('headsLabel: 2', headsLabel(['Іра', 'Петро'], 2) === 'Прочитали: Іра, Петро');
+check('headsLabel: 3', headsLabel(['Іра', 'Петро', 'Оля'], 3) === 'Прочитали: Іра, Петро, Оля');
+check('headsLabel: 5 → «і ще 2»', headsLabel(['Іра', 'Петро', 'Оля', 'Ян', 'Ліза'], 5) === 'Прочитали: Іра, Петро, Оля і ще 2');
 
 // typingThrottle
 check('throttle: порожня чернетка', typingThrottle(null, 0, '   ') === false);

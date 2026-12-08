@@ -52,6 +52,8 @@ for (const f of SCREENS) for (const [name, re] of [...BANNED, ['expo-constants',
 }
 for (const f of ROUTES) for (const [name, re] of BANNED) check(`app/${f}: без ${name}`, !re.test(route[f]));
 
+// MM-7f (Л1): бульбашка винесена в MessageBubble.tsx — перевірки розмови дивляться на обидва файли.
+src['ChatScreen.tsx'] += String.fromCharCode(10) + (src['MessageBubble.tsx'] ?? '');
 function has(f: string, list: string[]) {
   for (const s of list) check(`${f}: містить ${s}`, src[f].includes(s));
 }
@@ -287,6 +289,13 @@ check('PhotoViewer.tsx на місці', SCREENS.includes('PhotoViewer.tsx'));
 has('PhotoViewer.tsx', ['Modal', 'pagingEnabled', 'maximumZoomScale', 'onRequestClose', 'accessibilityLabel="Закрити"', 'useMedioraImage(',
   'statusBarTranslucent', 'Фото: ', 'viewerBg', 'onViewer']);
 has('ChatScreen.tsx', ['isInlineImage(', 'attachmentPath(', 'PhotoViewer', 'resizeMethod="resize"', 'onError=']);
+// MM-7f А (Л7): кнопка «вниз» і читачі в групі.
+check('MessageBubble.tsx, ReadersSheet.tsx на місці', ['MessageBubble.tsx', 'ReadersSheet.tsx'].every((f) => SCREENS.includes(f)));
+has('ChatScreen.tsx', ['scrollToOffset', 'onScroll', 'showJump(', 'newCount(', 'До останніх повідомлень', ', нових: ', "'99+'",
+  'heads', 'headsLabel(', '"chevron-down"', 'ReadersSheet', 'hitSlop']);
+check('ChatScreen.tsx: без «Переглянули»', !src['ChatScreen.tsx'].includes('Переглянули'));
+has('ReadersSheet.tsx', ['>Прочитали<', 'Modal', 'onRequestClose', 'accessibilityRole="header"', 'useMedioraImage(', 'readersOf(',
+  'c.scrim', "localeCompare(b.name, 'uk')", 'label="Закрити"', 'numberOfLines={1}']);
 for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
 
 console.log(`${pass} PASS / ${fail} FAIL`);

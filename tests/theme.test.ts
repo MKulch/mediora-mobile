@@ -21,7 +21,9 @@ function contrast(a: string, b: string): number {
 
 const keys = (p: Palette) => JSON.stringify(Object.keys(p).sort());
 check('light і dark — однаковий набір ключів', keys(colors.light) === keys(colors.dark));
-check('набір ключів — 25 токенів', Object.keys(colors.light).length === 25);
+check('набір ключів — 26 токенів', Object.keys(colors.light).length === 26);
+// MM-7f (Л6): затемнення під аркушем — з альфою (#rrggbbaa), в обох темах.
+for (const scheme of ['light', 'dark'] as const) check(`${scheme}.scrim — #rrggbbaa`, /^#[0-9a-f]{8}$/i.test(colors[scheme].scrim));
 
 type Pair = [keyof Palette, keyof Palette, number];
 const PAIRS: Pair[] = [];
@@ -39,7 +41,7 @@ PAIRS.push(['onViewer', 'viewerBg', 4.5]);
 
 for (const scheme of ['light', 'dark'] as const) {
   const p = colors[scheme];
-  for (const [k, v] of Object.entries(p)) check(`${scheme}.${k} — #rrggbb`, /^#[0-9a-f]{6}$/.test(v));
+  for (const [k, v] of Object.entries(p)) if (k !== 'scrim') check(`${scheme}.${k} — #rrggbb`, /^#[0-9a-f]{6}$/.test(v));
   for (const [fg, bg, min] of PAIRS) {
     const r = contrast(p[fg], p[bg]);
     check(`${scheme}: ${fg} на ${bg} = ${r.toFixed(2)} ≥ ${min}`, r >= min);

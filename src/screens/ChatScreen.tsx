@@ -3,36 +3,29 @@
 // MM-7c (Л9): поле вводу, надсилання, черга неотриманих («Надсилається…», «Не надіслано»), швидкі відповіді.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
-import { useMemo, useState } from 'react';
+// MM-7f (Л3): кнопка «вниз» з лічильником нових; (Л5) список «Прочитали» в групі. Бульбашка — MessageBubble.tsx.
+import { useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View,
+  type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 
 import { useMedioraImage } from '../media/useMedioraImage';
+import { newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
-import { attachmentPath, isInlineImage, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import { outgoingLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
-import {
-  clockLabel, fileSize, messageLabel, renderBody, threadItems, type Attachment, type Message, type ThreadItem,
-} from '../messenger/threadCore';
+import { maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
-import { codeFont, minTouch } from '../theme/tokens';
+import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
-import { PhotoViewer } from './PhotoViewer';
+import { HIDDEN, Item } from './MessageBubble';
+import { ReadersSheet } from './ReadersSheet';
 
-const HIDDEN = { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
-// MM-7c2 (Л6): колонка аватара автора в нитці.
-const AVATAR = 28;
-// MM-7e (Л3, Л4): посилання відкриваються лише http(s); код — системним моноширинним.
-const CODE_FONT = codeFont(Platform.OS);
-const openLink = (href: string) => {
-  const url = safeHref(href);
-  if (url) Linking.openURL(url).catch(() => {});
-};
+const UNKNOWN = (uid: number): Reader => ({ user_id: uid, name: 'Невідомий', avatar_url: null });
 
 type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 
@@ -56,10 +49,31 @@ export function ChatScreen({ id }: { id: number | null }) {
   // Поки щось у черзі — швидких відповідей немає (щоб не надіслати дві поспіль).
   const last = t.outgoing.length === 0 ? t.messages[t.messages.length - 1] : undefined;
   const quick = quickReplies(isGroup, last, draft);
+  // MM-7f (Л3): кнопка «вниз» — коли прокручено вгору; лічильник — нові вхідні від моменту, як людина пішла вгору.
+  const listRef = useRef<FlatList<Row>>(null);
+  const [jump, setJump] = useState(false);
+  const jumpRef = useRef(false);
+  const [sinceId, setSinceId] = useState<number | null>(null);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const away = showJump(e.nativeEvent.contentOffset.y);
+    if (away === jumpRef.current) return;
+    jumpRef.current = away;
+    setJump(away);
+    setSinceId(away ? maxId(t.messages) : null);
+  };
+  const toBottom = () => listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  const fresh = jump ? newCount(t.messages, sinceId) : 0;
+  const send = (text: string) => {
+    t.send(text);
+    if (jumpRef.current) toBottom();
+  };
   const submit = () => {
-    t.send(draft);
+    send(draft);
     setDraft('');
   };
+  // MM-7f (Л5): читачі в групі — мініаватари під повідомленням, тап — список «Прочитали».
+  const [sheet, setSheet] = useState<number | null>(null);
+  const extra = useMemo(() => ({ receipt: t.receipt, heads: t.heads, readers: t.readers }), [t.receipt, t.heads, t.readers]);
 
   let body;
   if (t.status === 'loading') {
@@ -86,19 +100,46 @@ export function ChatScreen({ id }: { id: number | null }) {
     );
   } else {
     body = (
-      <FlatList
-        inverted
-        data={items}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item }) => (item.kind === 'out'
-          ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
-          : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
-            receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null} />)}
-        extraData={t.receipt}
-        onEndReached={t.loadOlder}
-        onEndReachedThreshold={0.3}
-        ListFooterComponent={t.loadingOlder ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}
-      />
+      <View style={styles.flex}>
+        <FlatList
+          ref={listRef}
+          inverted
+          data={items}
+          keyExtractor={(item) => item.key}
+          renderItem={({ item }) => (item.kind === 'out'
+            ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
+            : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
+              receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null}
+              heads={item.kind === 'msg' ? t.heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
+              onHeads={setSheet} />)}
+          extraData={extra}
+          onScroll={onScroll}
+          scrollEventThrottle={64}
+          onEndReached={t.loadOlder}
+          onEndReachedThreshold={0.3}
+          ListFooterComponent={t.loadingOlder ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}
+        />
+        {jump ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`До останніх повідомлень${fresh > 0 ? `, нових: ${fresh}` : ''}`}
+            onPress={toBottom}
+            style={({ pressed }) => [styles.fab, {
+              right: theme.space.md, bottom: theme.space.sm, backgroundColor: c.surface, borderColor: c.border,
+            }, pressed ? styles.pressed : null]}
+          >
+            <Ionicons name="chevron-down" size={24} color={c.text} />
+            {fresh > 0 ? (
+              <View style={[styles.count, { backgroundColor: c.accent, paddingHorizontal: theme.space.xs }]} {...HIDDEN}>
+                <AppText variant="caption" color="onAccent">{fresh > 99 ? '99+' : String(fresh)}</AppText>
+              </View>
+            ) : null}
+          </Pressable>
+        ) : null}
+        {sheet !== null && t.reads ? (
+          <ReadersSheet messageId={sheet} reads={t.reads} readers={t.readers} onClose={() => setSheet(null)} />
+        ) : null}
+      </View>
     );
   }
 
@@ -120,7 +161,7 @@ export function ChatScreen({ id }: { id: number | null }) {
                   <Pressable
                     key={q}
                     accessibilityRole="button"
-                    onPress={() => t.send(q)}
+                    onPress={() => send(q)}
                     hitSlop={theme.space.xs}
                     style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null, {
                       backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.lg, paddingHorizontal: theme.space.md,
@@ -214,227 +255,19 @@ function ChatTitle({ title, avatarUrl, colorKey }: { title: string; avatarUrl: s
   );
 }
 
-function Item({ item, directKey, receipt }: { item: ThreadItem; directKey: number | null; receipt: string | null }) {
-  const theme = useTheme();
-  const c = theme.colors;
-  if (item.kind === 'day') {
-    return (
-      <View style={[styles.centerRow, { paddingVertical: theme.space.sm }]}>
-        <View style={[styles.pill, { backgroundColor: c.bubbleIn, paddingHorizontal: theme.space.md, paddingVertical: theme.space.xs }]}>
-          <AppText variant="caption" color="bubbleInMuted" accessibilityRole="header">{item.label}</AppText>
-        </View>
-      </View>
-    );
-  }
-  if (item.kind === 'new') {
-    return (
-      <View style={[styles.row, { gap: theme.space.sm, paddingVertical: theme.space.sm }]}>
-        <View style={[styles.line, { backgroundColor: c.accent }]} />
-        <AppText variant="caption" color="accentText">Нові повідомлення</AppText>
-        <View style={[styles.line, { backgroundColor: c.accent }]} />
-      </View>
-    );
-  }
-  const m = item.m;
-  if (m.system_event !== undefined) {
-    return (
-      <View accessible accessibilityLabel={messageLabel(m)} style={[styles.centerRow, { paddingVertical: theme.space.xs }]}>
-        <AppText variant="caption" color="textMuted" style={styles.textCenter} {...HIDDEN}>
-          {`${renderBody(m)} · ${clockLabel(m.created_at)}`}
-        </AppText>
-      </View>
-    );
-  }
-  return (
-    <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
-      colorKey={directKey ?? m.author.user_id} receipt={receipt} />
-  );
-}
-
-// MM-7c2 (Л6): серія — щільно; час — в останньої (змінене — завжди); аватар — біля останньої вхідної.
-// MM-7d (Л12): моє останнє в особистій — ✓ «Надіслано» / ✓✓ «Прочитано» в мітці часу; група — «Переглянули: N».
-function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
-  m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null; receipt?: string | null;
-}) {
-  const theme = useTheme();
-  const c = theme.colors;
-  const mine = m.author.is_me;
-  const fg = mine ? 'onAccent' : 'text';
-  const muted = mine ? 'onAccent' : 'bubbleInMuted';
-  const blocks = useMemo(() => richBody(m), [m]);
-  // Посилання — діями бульбашки для читача екрана (до 5).
-  const links = blocks.flatMap((b) => (b.kind === 'para' ? b.parts : []))
-    .flatMap((p) => (p.type === 'link' ? [p] : [])).slice(0, 5);
-  // MM-7e (Л8): фото — над текстом; не завантажилось — рядком файлу. Тап — перегляд на весь екран.
-  const win = useWindowDimensions();
-  const [failed, setFailed] = useState<number[]>([]);
-  const [viewer, setViewer] = useState<number | null>(null);
-  const photos = m.attachments.filter((f) => isInlineImage(f) && !failed.includes(f.id));
-  const files = m.attachments.filter((f) => !photos.includes(f));
-  const photoW = Math.min(240, Math.round(win.width * 0.8) - (mine ? 0 : AVATAR + theme.space.sm) - 2 * theme.space.md);
-  const actions = [
-    ...links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })),
-    ...photos.map((f, i) => ({ name: `photo${i}`, label: `Фото: ${f.original_filename || 'Файл без назви'}` })),
-  ];
-  const edited = m.edited && !m.deleted;
-  const stamp = `${edited ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
-  const src = useMedioraImage(mine ? null : m.author.avatar_url);
-  const side = mine ? 'Right' : 'Left';
-  // Відступ під бульбашкою з боку автора — для імені й реакцій вхідних (колонка аватара + проміжок).
-  const indent = mine ? null : { marginLeft: AVATAR + theme.space.sm };
-  const tick = receipt === 'Прочитано' ? 'checkmark-done' : receipt === 'Надіслано' ? 'checkmark' : null;
-  const seen = receipt && !tick ? receipt : null;
-  return (
-    <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? theme.space.sm : 2, gap: theme.space.xs }}>
-      {showAuthor ? <AppText variant="caption" color="accentText" style={indent} {...HIDDEN}>{m.author.name ?? 'Невідомий'}</AppText> : null}
-      <View style={[styles.row, styles.bubbleRow, { alignItems: 'flex-end', gap: theme.space.sm }]}>
-      {mine ? null : last ? (
-        <View {...HIDDEN}>
-          <Avatar size={AVATAR} name={m.author.name ?? '?'} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={colorKey} />
-        </View>
-      ) : <View style={{ width: AVATAR }} {...HIDDEN} />}
-      <View
-        accessible
-        accessibilityLabel={tick ? `${messageLabel(m)}. ${receipt}` : messageLabel(m)}
-        accessibilityActions={actions.length ? actions : undefined}
-        onAccessibilityAction={actions.length ? (e) => {
-          const name = e.nativeEvent.actionName;
-          if (name.startsWith('link')) { const l = links[Number(name.slice(4))]; if (l) openLink(l.href); }
-          if (name.startsWith('photo') && photos[Number(name.slice(5))]) setViewer(Number(name.slice(5)));
-        } : undefined}
-        style={[styles.shrink, {
-          backgroundColor: mine ? c.accent : c.bubbleIn,
-          borderRadius: theme.radius.lg,
-          // «Хвостик» в останньої; між бульбашками серії кути з боку автора теж малі.
-          [`borderTop${side}Radius`]: first ? theme.radius.lg : theme.radius.sm,
-          [`borderBottom${side}Radius`]: theme.radius.sm,
-          paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, gap: theme.space.xs,
-        }]}
-      >
-        {m.reply ? (
-          <View style={{ backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm, padding: theme.space.sm }} {...HIDDEN}>
-            <AppText variant="caption" color={mine ? 'onAccent' : 'accentText'}>{m.reply.author ?? 'Невідомий'}</AppText>
-            {m.reply.text ? <AppText variant="caption" color={fg} numberOfLines={2}>{m.reply.text}</AppText> : null}
-          </View>
-        ) : null}
-        {m.deleted ? (
-          <AppText variant="body" color={muted} {...HIDDEN}>Повідомлення видалено</AppText>
-        ) : null}
-        {photos.map((f, i) => (
-          <Photo key={f.id} f={f} mine={mine} width={photoW} onPress={() => setViewer(i)}
-            onFail={() => setFailed((x) => (x.includes(f.id) ? x : [...x, f.id]))} />
-        ))}
-        {m.deleted ? null : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
-        {files.map((f) => {
-          const size = fileSize(f.byte_size);
-          return (
-            <View key={f.id} style={[styles.row, { gap: theme.space.xs }]} {...HIDDEN}>
-              <Ionicons name="document-outline" size={16} color={c[fg]} />
-              <AppText variant="caption" color={fg} numberOfLines={1} style={styles.shrink}>
-                {`${f.original_filename || 'Файл без назви'}${size ? ` · ${size}` : ''}`}
-              </AppText>
-            </View>
-          );
-        })}
-        {(last || edited) && tick ? (
-          <View style={[styles.row, styles.stamp, { gap: theme.space.xs }]} {...HIDDEN}>
-            <AppText variant="caption" color={muted}>{stamp}</AppText>
-            <Ionicons name={tick} size={theme.type.caption.fontSize} color={c.onAccent} />
-          </View>
-        ) : last || edited ? <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText> : null}
-      </View>
-      </View>
-      {seen ? <AppText variant="caption" color="textMuted" style={indent}>{seen}</AppText> : null}
-      {m.reactions.length > 0 ? (
-        <View style={[styles.wrap, indent, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]} {...HIDDEN}>
-          {m.reactions.map((r) => (
-            <View
-              key={r.glyph}
-              style={[styles.pill, styles.reaction, {
-                backgroundColor: c.surface, borderColor: r.mine ? c.accent : c.border, paddingHorizontal: theme.space.sm,
-              }]}
-            >
-              <AppText variant="caption">{`${r.glyph} ${r.count}`}</AppText>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {viewer !== null && photos.length > 0 ? (
-        <PhotoViewer photos={photos} index={Math.min(viewer, photos.length - 1)} onClose={() => setViewer(null)} />
-      ) : null}
-    </View>
-  );
-}
-
-// MM-7e (Л8): фото в бульбашці — 4 : 3 до завантаження, далі за пропорцією; висота ≤ 320.
-function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boolean; width: number; onPress(): void; onFail(): void }) {
-  const theme = useTheme();
-  const c = theme.colors;
-  const src = useMedioraImage(attachmentPath(f.id, true));
-  const [ratio, setRatio] = useState(4 / 3);
-  const size = { width, height: Math.min(320, Math.round(width / ratio)) };
-  return (
-    <Pressable onPress={onPress} {...HIDDEN}
-      style={({ pressed }) => [size, styles.clip, { backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm },
-        pressed ? styles.pressed : null]}>
-      {src ? (
-        <Image source={src} resizeMethod="resize" resizeMode="cover" style={size} onError={onFail}
-          onLoad={(e) => { const s = e.nativeEvent.source; if (s && s.width > 0 && s.height > 0) setRatio(s.width / s.height); }} />
-      ) : null}
-    </Pressable>
-  );
-}
-
-// MM-7e (Л3): блок тексту — абзац (посилання, код у рядку), код блоком (прокрутка вбік), плашка «Переслано».
-function RichView({ b, mine }: { b: RichBlock; mine: boolean }) {
-  const theme = useTheme();
-  const c = theme.colors;
-  const fg = mine ? 'onAccent' : 'text';
-  const muted = mine ? 'onAccent' : 'bubbleInMuted';
-  const codeBg = mine ? c.accentPressed : c.surface;
-  if (b.kind === 'forward') {
-    return (
-      <View style={{ borderLeftWidth: 2, borderLeftColor: c[fg], paddingLeft: theme.space.sm }} {...HIDDEN}>
-        <AppText variant="caption" color={muted}>{`Переслано · ${b.author} · ${b.at}`}</AppText>
-        {b.source ? <AppText variant="caption" color={muted} numberOfLines={1}>{b.source}</AppText> : null}
-      </View>
-    );
-  }
-  if (b.kind === 'code') {
-    return (
-      <View style={{ backgroundColor: codeBg, borderRadius: theme.radius.sm, padding: theme.space.sm }} {...HIDDEN}>
-        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}>
-          <AppText variant="caption" color={fg} style={{ fontFamily: CODE_FONT }}>{b.text}</AppText>
-        </ScrollView>
-      </View>
-    );
-  }
-  return (
-    <AppText variant="body" color={fg} {...HIDDEN}>
-      {b.parts.map((p, i) => (p.type === 'link' ? (
-        <Text key={i} onPress={() => openLink(p.href)}
-          style={{ color: c[mine ? 'onAccent' : 'accentText'], textDecorationLine: 'underline' }}>{p.value}</Text>
-      ) : p.type === 'inline' ? (
-        <Text key={i} style={{ fontFamily: CODE_FONT, backgroundColor: codeBg }}>{p.value}</Text>
-      ) : p.value))}
-    </AppText>
-  );
-}
-
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  centerRow: { alignItems: 'center' },
   textCenter: { textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', maxWidth: '80%' },
   shrink: { flexShrink: 1 },
-  clip: { overflow: 'hidden' },
-  line: { flex: 1, height: StyleSheet.hairlineWidth },
-  pill: { borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  reaction: { borderWidth: StyleSheet.hairlineWidth },
   bubble: { maxWidth: '80%' },
-  bubbleRow: { maxWidth: '80%' },
   stamp: { alignSelf: 'flex-end' },
+  fab: {
+    position: 'absolute', width: minTouch, height: minTouch, borderRadius: minTouch / 2,
+    borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center',
+  },
+  count: { position: 'absolute', top: -4, right: -4, minWidth: 20, borderRadius: 999, alignItems: 'center' },
   textEnd: { textAlign: 'right' },
   failed: { alignItems: 'flex-end', maxWidth: '80%' },
   faded: { opacity: 0.7 },

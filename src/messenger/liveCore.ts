@@ -137,14 +137,9 @@ export function readBump(map: ReadonlyMap<number, number>, ev: { user_id: unknow
   return next;
 }
 
+// MM-7f (Л4): у групі — мініаватари читачів (seenHeads), тож позначка лише в особистій.
 export function receipt(messages: readonly Message[], map: ReadonlyMap<number, number>, isGroup: boolean): { messageId: number; label: string } | null {
-  if (isGroup) {
-    const last = messages[messages.length - 1];
-    if (!last) return null;
-    let n = 0;
-    for (const v of map.values()) if (v >= last.id) n++;
-    return n === 0 ? null : { messageId: last.id, label: `Переглянули: ${n}` };
-  }
+  if (isGroup) return null;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (!m.author.is_me || m.system_event !== undefined) continue;
@@ -153,4 +148,70 @@ export function receipt(messages: readonly Message[], map: ReadonlyMap<number, n
     return { messageId: m.id, label: read ? 'Прочитано' : 'Надіслано' };
   }
   return null;
+}
+
+// MM-7f (Л2): кнопка «вниз» — список перевернутий, offsetY = відстань від низу.
+export const FAB_OFFSET = 400;
+
+export function showJump(offsetY: number): boolean {
+  return offsetY > FAB_OFFSET;
+}
+
+// Нові вхідні з id > sinceId — без моїх і службових.
+export function newCount(messages: readonly Message[], sinceId: number | null): number {
+  if (sinceId === null) return 0;
+  let n = 0;
+  for (const m of messages) if (m.id > sinceId && !m.author.is_me && m.system_event === undefined) n++;
+  return n;
+}
+
+// MM-7f (Л4): читачі в групі — імена й аватари з read-state (§5.11.2; часу прочитання сервер не віддає).
+export type Reader = { user_id: number; name: string; avatar_url: string | null };
+
+export function readerInfo(data: unknown, meId: string | null): Map<number, Reader> {
+  const map = new Map<number, Reader>();
+  if (!isObj(data) || !Array.isArray(data.participants)) return map;
+  for (const p of data.participants) {
+    if (!isObj(p)) continue;
+    const uid = intPos(p.user_id);
+    if (uid === null || (meId !== null && String(uid) === meId)) continue;
+    const name = typeof p.name === 'string' && p.name.trim() !== '' ? p.name.trim() : 'Невідомий';
+    map.set(uid, { user_id: uid, name, avatar_url: typeof p.avatar_url === 'string' ? p.avatar_url : null });
+  }
+  return map;
+}
+
+// Кожен читач — під останнім НЕ службовим повідомленням з id ≤ last_read; нижче завантажених — пропуск.
+export function seenHeads(messages: readonly Message[], reads: ReadonlyMap<number, number>): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  if (messages.length === 0) return out;
+  const sorted = messages.slice().sort((a, b) => a.id - b.id);
+  const minId = sorted[0].id;
+  const real = sorted.filter((m) => m.system_event === undefined);
+  const placed: { uid: number; last: number; at: number }[] = [];
+  for (const [uid, last] of reads) {
+    if (last < minId) continue;
+    let at: number | null = null;
+    for (let i = real.length - 1; i >= 0; i--) if (real[i].id <= last) { at = real[i].id; break; }
+    if (at !== null) placed.push({ uid, last, at });
+  }
+  placed.sort((a, b) => b.last - a.last || a.uid - b.uid);
+  for (const p of placed) {
+    const list = out.get(p.at);
+    if (list) list.push(p.uid);
+    else out.set(p.at, [p.uid]);
+  }
+  return out;
+}
+
+// Для списку «Прочитали»: усі, хто дочитав до messageId включно.
+export function readersOf(messageId: number, reads: ReadonlyMap<number, number>): number[] {
+  const out: number[] = [];
+  for (const [uid, last] of reads) if (last >= messageId) out.push(uid);
+  return out;
+}
+
+export function headsLabel(names: readonly string[], total: number): string {
+  if (total > 3) return `Прочитали: ${names.slice(0, 3).join(', ')} і ще ${total - 3}`;
+  return `Прочитали: ${names.slice(0, total).join(', ')}`;
 }

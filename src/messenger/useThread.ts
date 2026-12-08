@@ -3,6 +3,7 @@
 // MM-7c (Л9): надсилання з `client_key`; черга неотриманих — лише в пам'яті екрана; «Повторити» — той самий ключ,
 // пауза ≥ 2 с; один ключ — один запит у польоті.
 // MM-7d (Л11): живі зміни з потоку (liveBus), дочитування через since після фону й обриву, «друкує…», «прочитано».
+// MM-7f (Л5): читачі в групі — heads (мініаватари під повідомленням), readers (імена й аватари), reads (для списку).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -11,7 +12,8 @@ import { useSession } from '../auth/SessionProvider';
 import { dismissChat } from '../push/tray';
 import { onLive } from './liveBus';
 import {
-  applyLive, applySince, initialSince, liveMessage, parseSincePage, readBump, readMap, receipt as receiptFor,
+  applyLive, applySince, initialSince, liveMessage, parseSincePage, readBump, readerInfo, readMap, receipt as receiptFor,
+  seenHeads, type Reader,
   typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, type LiveKind, type Typing,
 } from './liveCore';
 import { getMessages, getReadState, getSince, markRead, sendMessage, sendTyping } from './messengerApi';
@@ -20,6 +22,8 @@ import { failReason, retryWait, uuidV4, type Outgoing } from './sendCore';
 import { maxId, mergeMessages, parseMessage, parsePage, type Message } from './threadCore';
 
 const NO_TYPING: Typing = new Map();
+const NO_HEADS: ReadonlyMap<number, number[]> = new Map();
+const NO_READERS: ReadonlyMap<number, Reader> = new Map();
 
 type ThreadState = {
   status: 'loading' | 'ready' | 'error';
@@ -41,6 +45,9 @@ type ThreadApi = {
   discard(key: string): void;
   typingText: string | null;
   receipt: { messageId: number; label: string } | null;
+  heads: ReadonlyMap<number, number[]>;
+  readers: ReadonlyMap<number, Reader>;
+  reads: ReadonlyMap<number, number> | null;
   notifyTyping(draft: string): void;
 };
 
@@ -63,6 +70,10 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const sinceMark = useRef<string | null>(null);
   const catching = useRef<{ busy: boolean; again: boolean }>({ busy: false, again: false });
   const [reads, setReads] = useState<ReadonlyMap<number, number> | null>(null);
+  const [readers, setReaders] = useState<ReadonlyMap<number, Reader>>(NO_READERS);
+  const readersRef = useRef(readers);
+  readersRef.current = readers;
+  const readersAt = useRef(0);
   const [typing, setTyping] = useState<Typing>(NO_TYPING);
   const [now, setNow] = useState(() => Date.now());
   const typingSentAt = useRef<number | null>(null);
@@ -95,7 +106,9 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       mark(id, p.messages, p.lastReadId);
       // «Прочитано» колег — best-effort: збій — без позначок.
       session.authed((t) => getReadState(t, id)).then((rs) => {
-        if (g === gen.current) setReads(readMap(rs, meId));
+        if (g !== gen.current) return;
+        setReads(readMap(rs, meId));
+        setReaders(readerInfo(rs, meId));
       }, () => {});
     }, (e: unknown) => {
       if (g !== gen.current) return;
@@ -135,6 +148,8 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     inflight.current = new Set();
     // MM-7d: інша розмова — мапи порожні, дочитування й «друкує» — з нуля.
     setReads(null);
+    setReaders(NO_READERS);
+    readersAt.current = 0;
     setTyping(NO_TYPING);
     sinceMark.current = null;
     catching.current = { busy: false, again: false };
@@ -168,6 +183,18 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   }, [id, session, reload, mark]);
   catchUpRef.current = catchUp;
 
+  // MM-7f (Л5): подія read від людини, якої немає серед читачів, — тихо перечитати read-state (не частіше разу на 10 с).
+  const refreshReaders = useCallback(() => {
+    if (id === null || Date.now() - readersAt.current < 10000) return;
+    readersAt.current = Date.now();
+    const g = gen.current;
+    session.authed((t) => getReadState(t, id)).then((rs) => {
+      if (g === gen.current) setReaders(readerInfo(rs, meId));
+    }, () => {});
+  }, [id, session, meId]);
+  const refreshRef = useRef(refreshReaders);
+  refreshRef.current = refreshReaders;
+
   // Події потоку цієї розмови; іншої — ігнор.
   useEffect(() => {
     if (id === null) return;
@@ -200,6 +227,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
           return;
         case 'read':
           setReads((r) => (r === null ? r : readBump(r, { user_id: d.user_id, up_to_message_id: d.up_to_message_id }, meId)));
+          if (isGroup && typeof d.user_id === 'number' && String(d.user_id) !== meId && !readersRef.current.has(d.user_id)) refreshRef.current();
           return;
         case 'conversation_removed':
           reload();
@@ -210,7 +238,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
         default:
       }
     });
-  }, [id, meId, mark, reload]);
+  }, [id, meId, mark, reload, isGroup]);
 
   // Повернення на передній план — дочитати.
   useEffect(() => {
@@ -232,6 +260,10 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const typingText = useMemo(() => typingLabel(typingNames(typing, now)), [typing, now]);
   const receipt = useMemo(
     () => (reads === null ? null : receiptFor(state.messages, reads, isGroup)),
+    [reads, state.messages, isGroup],
+  );
+  const heads = useMemo(
+    () => (isGroup && reads !== null ? seenHeads(state.messages, reads) : NO_HEADS),
     [reads, state.messages, isGroup],
   );
 
@@ -298,5 +330,5 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     setOutgoing((list) => list.filter((x) => !(x.key === key && x.status === 'failed')));
   }, []);
 
-  return { ...state, outgoing, reload, loadOlder, send, retry, discard, typingText, receipt, notifyTyping };
+  return { ...state, outgoing, reload, loadOlder, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping };
 }
