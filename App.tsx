@@ -103,6 +103,7 @@ export default function App() {
       screen = (
         <LoginScreen
           sessionEnded={state.reason === 'session_ended'}
+          version={Constants.expoConfig?.version ?? '0.0.0'}
           onLogin={(email, password) => session.login(email, password)}
           onGoogle={() => signInWithGoogle(session)}
         />
