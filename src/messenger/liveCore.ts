@@ -1,0 +1,156 @@
+// MM-7d (Л5): чисте ядро «живого» месенджера — події потоку в нитці, дочитування через since (§5.11.5),
+// «друкує…», «прочитано». Без react-native / expo: тестується node --experimental-strip-types.
+import { mergeMessages, parseMessage } from './threadCore.ts';
+import type { Message } from './threadCore.ts';
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const intPos = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
+
+// Повідомлення з потоку сформоване з погляду автора (server.js shapeMessengerMessage) — «моє» перерахувати.
+export function liveMessage(raw: unknown, meId: string | null): Message | null {
+  const m = parseMessage(raw);
+  if (!m) return null;
+  const mine = meId !== null && m.author.user_id !== null && String(m.author.user_id) === meId;
+  return { ...m, author: { ...m.author, is_me: mine } };
+}
+
+export type LiveKind = 'message' | 'message_edited' | 'message_deleted';
+
+export function applyLive(messages: readonly Message[], m: Message, kind: LiveKind): Message[] {
+  if (kind === 'message') return mergeMessages(messages, [m]);
+  const i = messages.findIndex((x) => x.id === m.id);
+  if (i < 0) return messages as Message[];
+  const old = messages[i];
+  // Реакції в події — автора; беремо зі своєї копії.
+  const next: Message = kind === 'message_edited'
+    ? { ...m, reactions: old.reactions }
+    : { ...old, deleted: true, body: null, attachments: [], reply: undefined, reactions: old.reactions };
+  const out = messages.slice();
+  out[i] = next;
+  return out;
+}
+
+export type SinceChange = Message | { tombstone: number };
+
+const SINCE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+export function parseSincePage(data: unknown): { changes: SinceChange[]; hasMore: boolean; serverTime: string | null } {
+  if (!isObj(data)) return { changes: [], hasMore: false, serverTime: null };
+  const changes: SinceChange[] = [];
+  if (Array.isArray(data.messages)) {
+    for (const r of data.messages) {
+      if (isObj(r) && r.deleted_at != null && r.author === undefined) {
+        const id = intPos(r.id);
+        if (id !== null) changes.push({ tombstone: id });
+        continue;
+      }
+      const m = parseMessage(r);
+      if (m) changes.push(m);
+    }
+  }
+  const st = typeof data.server_time === 'string' && SINCE_RE.test(data.server_time) ? data.server_time : null;
+  return { changes, hasMore: data.has_more === true, serverTime: st };
+}
+
+export function applySince(messages: readonly Message[], changes: readonly SinceChange[]): Message[] {
+  let out = messages.slice();
+  const fresh: Message[] = [];
+  for (const c of changes) {
+    if ('tombstone' in c) {
+      const i = out.findIndex((x) => x.id === c.tombstone);
+      if (i >= 0) out[i] = { ...out[i], deleted: true, body: null, attachments: [], reactions: [], mentions: {}, reply: undefined };
+    } else fresh.push(c);
+  }
+  if (fresh.length) out = mergeMessages(out, fresh);
+  return out;
+}
+
+export function initialSince(messages: readonly Message[]): string | null {
+  let max: number | null = null;
+  for (const m of messages) {
+    const t = Date.parse(m.created_at);
+    if (Number.isFinite(t) && (max === null || t > max)) max = t;
+  }
+  return max === null ? null : new Date(max - 120000).toISOString();
+}
+
+// «друкує…»
+export const TYPING_TTL_MS = 4000;
+export type Typing = ReadonlyMap<number, { name: string; until: number }>;
+
+export function typingAdd(t: Typing, ev: { user_id: unknown; name: unknown }, meId: string | null, now: number): Typing {
+  const uid = intPos(ev.user_id);
+  if (uid === null || typeof ev.name !== 'string' || ev.name.trim() === '') return t;
+  if (meId !== null && String(uid) === meId) return t;
+  const next = new Map(t);
+  next.set(uid, { name: ev.name.trim(), until: now + TYPING_TTL_MS });
+  return next;
+}
+
+export function typingDrop(t: Typing, userId: number): Typing {
+  if (!t.has(userId)) return t;
+  const next = new Map(t);
+  next.delete(userId);
+  return next;
+}
+
+export function typingNames(t: Typing, now: number): string[] {
+  const out: string[] = [];
+  for (const v of t.values()) if (v.until > now) out.push(v.name);
+  return out;
+}
+
+export function typingLabel(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return `${names[0]} друкує…`;
+  if (names.length === 2) return `${names[0]} і ${names[1]} друкують…`;
+  return 'Кілька людей друкують…';
+}
+
+export function typingThrottle(lastSentAt: number | null, now: number, draft: string): boolean {
+  if (draft.trim() === '') return false;
+  return lastSentAt === null || now - lastSentAt >= 3000;
+}
+
+// «прочитано»: user_id → last_read_message_id (без мене).
+export function readMap(data: unknown, meId: string | null): Map<number, number> {
+  const map = new Map<number, number>();
+  if (!isObj(data) || !Array.isArray(data.participants)) return map;
+  for (const p of data.participants) {
+    if (!isObj(p)) continue;
+    const uid = intPos(p.user_id);
+    const last = intPos(p.last_read_message_id);
+    if (uid === null || last === null || (meId !== null && String(uid) === meId)) continue;
+    map.set(uid, last);
+  }
+  return map;
+}
+
+export function readBump(map: ReadonlyMap<number, number>, ev: { user_id: unknown; up_to_message_id: unknown }, meId: string | null): Map<number, number> {
+  const uid = intPos(ev.user_id);
+  const upTo = intPos(ev.up_to_message_id);
+  if (uid === null || upTo === null || (meId !== null && String(uid) === meId)) return map as Map<number, number>;
+  if ((map.get(uid) ?? 0) >= upTo) return map as Map<number, number>;
+  const next = new Map(map);
+  next.set(uid, upTo);
+  return next;
+}
+
+export function receipt(messages: readonly Message[], map: ReadonlyMap<number, number>, isGroup: boolean): { messageId: number; label: string } | null {
+  if (isGroup) {
+    const last = messages[messages.length - 1];
+    if (!last) return null;
+    let n = 0;
+    for (const v of map.values()) if (v >= last.id) n++;
+    return n === 0 ? null : { messageId: last.id, label: `Переглянули: ${n}` };
+  }
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m.author.is_me || m.system_event !== undefined) continue;
+    let read = false;
+    for (const v of map.values()) if (v >= m.id) { read = true; break; }
+    return { messageId: m.id, label: read ? 'Прочитано' : 'Надіслано' };
+  }
+  return null;
+}

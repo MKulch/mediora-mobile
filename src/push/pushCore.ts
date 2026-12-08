@@ -44,3 +44,47 @@ export function bannerFor(perm: PushPermission | null, dismissed: boolean): Push
   if (perm.status === 'undetermined') return 'ask';
   return perm.canAskAgain ? 'ask' : 'settings';
 }
+
+// MM-7d (Л6): шторка. Тихий «прочитано» (§5.11.7) і пуш повідомлення (§5.10) — лише з цілими id > 0.
+const posInt = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
+
+export function readPush(data: unknown): { conversationId: number; upTo: number } | null {
+  if (pushType(data) !== 'read') return null;
+  const d = data as { conversation_id?: unknown; up_to_message_id?: unknown };
+  const conversationId = posInt(d.conversation_id);
+  const upTo = posInt(d.up_to_message_id);
+  return conversationId === null || upTo === null ? null : { conversationId, upTo };
+}
+
+export function chatPush(data: unknown): { conversationId: number; messageId: number } | null {
+  const t = pushType(data);
+  if (t !== 'message' && t !== 'message_mention') return null;
+  const d = data as { conversation_id?: unknown; message_id?: unknown };
+  const conversationId = posInt(d.conversation_id);
+  const messageId = posInt(d.message_id);
+  return conversationId === null || messageId === null ? null : { conversationId, messageId };
+}
+
+export type Presented = { id: string; data: unknown };
+
+// Сповіщення розмови з message_id ≤ upTo.
+export function toDismiss(presented: readonly Presented[], conversationId: number, upTo: number): string[] {
+  const out: string[] = [];
+  for (const p of presented) {
+    const c = chatPush(p.data);
+    if (c && c.conversationId === conversationId && c.messageId <= upTo) out.push(p.id);
+  }
+  return out;
+}
+
+// Уже прочитані за списком розмов (conversation_id → last_read_message_id).
+export function staleIds(presented: readonly Presented[], lastRead: ReadonlyMap<number, number>): string[] {
+  const out: string[] = [];
+  for (const p of presented) {
+    const c = chatPush(p.data);
+    if (!c) continue;
+    const last = lastRead.get(c.conversationId);
+    if (last !== undefined && c.messageId <= last) out.push(p.id);
+  }
+  return out;
+}

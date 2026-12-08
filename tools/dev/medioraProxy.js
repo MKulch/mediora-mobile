@@ -47,8 +47,13 @@ function createMedioraProxy(options) {
       upRes.pipe(res);
     });
     upstream.on('error', () => {
+      if (res.destroyed) return;
       if (!res.headersSent) sendJson(res, 502, { error: 'dev_unreachable' });
       else res.destroy();
+    });
+    // MM-7d (Л4): телефон відключився раніше, ніж відповідь дева скінчилась (потік подій) — закрити запит до дева.
+    res.on('close', () => {
+      if (!res.writableFinished) upstream.destroy();
     });
     req.pipe(upstream);
   };

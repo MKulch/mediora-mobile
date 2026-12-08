@@ -1,5 +1,5 @@
 // MM-6 Т1 (Л3, Л9): чисте ядро пушів. Запуск: node --experimental-strip-types tests/push.test.ts
-import { bannerFor, isExpoPushToken, isSilentPush, pushRoute } from '../src/push/pushCore.ts';
+import { bannerFor, chatPush, isExpoPushToken, isSilentPush, pushRoute, readPush, staleIds, toDismiss } from '../src/push/pushCore.ts';
 
 let pass = 0;
 let fail = 0;
@@ -53,6 +53,30 @@ for (const can of [true, false]) {
 }
 check('denied + canAskAgain → ask', bannerFor({ status: 'denied', canAskAgain: true }, false) === 'ask');
 check('denied без canAskAgain → settings', bannerFor({ status: 'denied', canAskAgain: false }, false) === 'settings');
+
+// MM-7d (Л6, Л7): тихий «прочитано» і шторка
+check('readPush валідний', JSON.stringify(readPush({ type: 'read', conversation_id: 3, up_to_message_id: 40 })) === '{"conversationId":3,"upTo":40}');
+check('readPush: рядкові id → null', readPush({ type: 'read', conversation_id: '3', up_to_message_id: 40 }) === null);
+check('readPush: не read → null', readPush({ type: 'message', conversation_id: 3, up_to_message_id: 40 }) === null);
+check('readPush: 0 → null', readPush({ type: 'read', conversation_id: 3, up_to_message_id: 0 }) === null);
+check('chatPush message', JSON.stringify(chatPush({ type: 'message', conversation_id: 3, message_id: 40 })) === '{"conversationId":3,"messageId":40}');
+check('chatPush message_mention', chatPush({ type: 'message_mention', conversation_id: 3, message_id: 41 })?.messageId === 41);
+check('chatPush: рядкові id → null', chatPush({ type: 'message', conversation_id: '3', message_id: '40' }) === null);
+check('chatPush: task → null', chatPush({ type: 'task', conversation_id: 3, message_id: 40 }) === null);
+const shown = [
+  { id: 'a', data: { type: 'message', conversation_id: 3, message_id: 39 } },
+  { id: 'b', data: { type: 'message_mention', conversation_id: 3, message_id: 40 } },
+  { id: 'c', data: { type: 'message', conversation_id: 3, message_id: 41 } },
+  { id: 'd', data: { type: 'message', conversation_id: 4, message_id: 10 } },
+  { id: 'e', data: { type: 'read', conversation_id: 3, up_to_message_id: 40 } },
+  { id: 'f', data: null },
+];
+check('toDismiss: межа ≤, інша розмова й тихий — не чіпати', toDismiss(shown, 3, 40).join() === 'a,b');
+const left = shown.filter((p) => !['a', 'b'].includes(p.id));
+check('toDismiss: повтор на вже прибраному → []', toDismiss(left, 3, 40).length === 0);
+check('toDismiss: повтор — той самий результат', toDismiss(shown, 3, 40).join() === 'a,b');
+check('staleIds', staleIds(shown, new Map([[3, 39], [4, 10]])).join() === 'a,d');
+check('staleIds: розмови немає в мапі — не чіпати', staleIds(shown, new Map([[4, 9]])).length === 0);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

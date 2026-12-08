@@ -91,9 +91,36 @@ async function main() {
   try { createMedioraProxy({ target: 'https://example.invalid' }); } catch (e) { threw = true; }
   check('https target rejected', threw);
 
+  // 6. MM-7d (Л4): потік text/event-stream — телефон рве з'єднання → дев бачить close запиту.
+  let streamReq = null;
+  const streamClosed = new Promise((resolve) => {
+    const fake3 = http.createServer((req, res) => {
+      streamReq = req;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform' });
+      res.write(': connected\n\n');
+      res.on('close', () => { resolve(true); fake3.close(); });
+    });
+    listen(fake3).then((p3) => {
+      const proxy3 = createMedioraProxy({ target: 'http://127.0.0.1:' + p3 });
+      const front3 = http.createServer((req, res) => proxy3(req, res, () => { res.writeHead(299); res.end(); }));
+      listen(front3).then((f3) => {
+        const creq = http.request({ hostname: '127.0.0.1', port: f3, path: '/__mediora/api/mediora/events', method: 'GET' }, (cres) => {
+          cres.once('data', () => { creq.destroy(); front3.close(); });
+        });
+        creq.on('error', () => {});
+        creq.end();
+      });
+    });
+    setTimeout(() => resolve(false), 2000);
+  });
+  const closed = await streamClosed;
+  check('stream: dev sees close after client abort', closed === true && streamReq !== null);
+
   fake.close(); front.close(); front2.close();
   console.log(pass + ' PASS / ' + fail + ' FAIL');
   process.exitCode = fail ? 1 : 0;
+  // Незакритий потік (провал випадку 6) не має тримати процес.
+  setTimeout(() => process.exit(process.exitCode), 100).unref();
 }
 
 main().catch((e) => { console.log('FAIL crash :: ' + (e && e.stack)); process.exitCode = 1; });
