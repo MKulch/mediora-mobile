@@ -278,6 +278,10 @@ for (const s of ['addNotificationReceivedListener', 'readPush(', 'import { PUSH_
 check('src/push/tray.ts: PUSH_AVAILABLE зі StoreClient', (pushSrc['tray.ts'] ?? '').includes('StoreClient'));
 check('src/messenger: liveBus.ts, useLiveStream.ts на місці', ['liveBus.ts', 'useLiveStream.ts'].every((f) => MSG.includes(f)));
 check('src/push: tray.ts на місці', PUSH.includes('tray.ts'));
+// MM-7e (Л5): текст як у вебі — посилання, код, «Переслано», дії посилань для читача екрана.
+has('ChatScreen.tsx', ['richBody(', 'Linking.openURL', 'safeHref(', 'codeFont(', 'accessibilityActions', 'nestedScrollEnabled',
+  'Переслано · ', 'Відкрити посилання']);
+check('src/messenger: richText.ts на місці', MSG.includes('richText.ts'));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

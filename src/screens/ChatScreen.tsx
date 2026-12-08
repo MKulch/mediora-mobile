@@ -4,15 +4,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useMedioraImage } from '../media/useMedioraImage';
 import { useMessenger } from '../messenger/MessengerProvider';
+import { richBody, safeHref, type RichBlock } from '../messenger/richText';
 import { outgoingLabel, quickReplies, type Outgoing } from '../messenger/sendCore';
 import { clockLabel, fileSize, messageLabel, renderBody, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
-import { minTouch } from '../theme/tokens';
+import { codeFont, minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
@@ -21,6 +22,12 @@ import { Screen } from '../ui/Screen';
 const HIDDEN = { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
 // MM-7c2 (Л6): колонка аватара автора в нитці.
 const AVATAR = 28;
+// MM-7e (Л3, Л4): посилання відкриваються лише http(s); код — системним моноширинним.
+const CODE_FONT = codeFont(Platform.OS);
+const openLink = (href: string) => {
+  const url = safeHref(href);
+  if (url) Linking.openURL(url).catch(() => {});
+};
 
 type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 
@@ -249,7 +256,10 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
   const mine = m.author.is_me;
   const fg = mine ? 'onAccent' : 'text';
   const muted = mine ? 'onAccent' : 'bubbleInMuted';
-  const text = renderBody(m);
+  const blocks = useMemo(() => richBody(m), [m]);
+  // Посилання — діями бульбашки для читача екрана (до 5).
+  const links = blocks.flatMap((b) => (b.kind === 'para' ? b.parts : []))
+    .flatMap((p) => (p.type === 'link' ? [p] : [])).slice(0, 5);
   const edited = m.edited && !m.deleted;
   const stamp = `${edited ? 'змінено · ' : ''}${clockLabel(m.created_at)}`;
   const src = useMedioraImage(mine ? null : m.author.avatar_url);
@@ -270,6 +280,11 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
       <View
         accessible
         accessibilityLabel={tick ? `${messageLabel(m)}. ${receipt}` : messageLabel(m)}
+        accessibilityActions={links.length ? links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })) : undefined}
+        onAccessibilityAction={links.length ? (e) => {
+          const l = links[Number(e.nativeEvent.actionName.slice(4))];
+          if (e.nativeEvent.actionName.startsWith('link') && l) openLink(l.href);
+        } : undefined}
         style={[styles.shrink, {
           backgroundColor: mine ? c.accent : c.bubbleIn,
           borderRadius: theme.radius.lg,
@@ -287,9 +302,7 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
         ) : null}
         {m.deleted ? (
           <AppText variant="body" color={muted} {...HIDDEN}>Повідомлення видалено</AppText>
-        ) : text ? (
-          <AppText variant="body" color={fg} {...HIDDEN}>{text}</AppText>
-        ) : null}
+        ) : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
         {m.attachments.map((f) => {
           const size = fileSize(f.byte_size);
           return (
@@ -325,6 +338,42 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt }: {
         </View>
       ) : null}
     </View>
+  );
+}
+
+// MM-7e (Л3): блок тексту — абзац (посилання, код у рядку), код блоком (прокрутка вбік), плашка «Переслано».
+function RichView({ b, mine }: { b: RichBlock; mine: boolean }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const fg = mine ? 'onAccent' : 'text';
+  const muted = mine ? 'onAccent' : 'bubbleInMuted';
+  const codeBg = mine ? c.accentPressed : c.surface;
+  if (b.kind === 'forward') {
+    return (
+      <View style={{ borderLeftWidth: 2, borderLeftColor: c[fg], paddingLeft: theme.space.sm }} {...HIDDEN}>
+        <AppText variant="caption" color={muted}>{`Переслано · ${b.author} · ${b.at}`}</AppText>
+        {b.source ? <AppText variant="caption" color={muted} numberOfLines={1}>{b.source}</AppText> : null}
+      </View>
+    );
+  }
+  if (b.kind === 'code') {
+    return (
+      <View style={{ backgroundColor: codeBg, borderRadius: theme.radius.sm, padding: theme.space.sm }} {...HIDDEN}>
+        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}>
+          <AppText variant="caption" color={fg} style={{ fontFamily: CODE_FONT }}>{b.text}</AppText>
+        </ScrollView>
+      </View>
+    );
+  }
+  return (
+    <AppText variant="body" color={fg} {...HIDDEN}>
+      {b.parts.map((p, i) => (p.type === 'link' ? (
+        <Text key={i} onPress={() => openLink(p.href)}
+          style={{ color: c[mine ? 'onAccent' : 'accentText'], textDecorationLine: 'underline' }}>{p.value}</Text>
+      ) : p.type === 'inline' ? (
+        <Text key={i} style={{ fontFamily: CODE_FONT, backgroundColor: codeBg }}>{p.value}</Text>
+      ) : p.value))}
+    </AppText>
   );
 }
 

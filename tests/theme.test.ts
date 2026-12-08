@@ -1,5 +1,5 @@
 // MM-5a Т1 (Л5): токени теми й контраст WCAG AA. Запуск: node --experimental-strip-types tests/theme.test.ts
-import { avatarColor, avatarColors, colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
+import { avatarColor, avatarColors, codeFont, colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
 
 let pass = 0;
 let fail = 0;
@@ -71,6 +71,10 @@ for (const bg of avatarColors) {
 }
 const AV: [number | null | undefined, number][] = [[0, 0], [9, 1], [-3, 3], [2.7, 2], [NaN, 0], [null, 0], [undefined, 0], [Infinity, 0]];
 for (const [k, i] of AV) check(`avatarColor(${k}) → [${i}]`, avatarColor(k) === avatarColors[i]);
+
+// MM-7e (Л4): шрифт коду.
+check("codeFont('ios') → Menlo", codeFont('ios') === 'Menlo');
+check("codeFont('android') → monospace", codeFont('android') === 'monospace');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) process.exitCode = 1;

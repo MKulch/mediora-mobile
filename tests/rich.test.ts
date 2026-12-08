@@ -1,0 +1,82 @@
+// MM-7e Т1 (Л5): розмітка тіла як у вебі Медіори. Запуск: node --experimental-strip-types tests/rich.test.ts
+import { parseForwarded, plainText, richBody, safeHref, splitCode, splitLinks } from '../src/messenger/richText.ts';
+import type { Message } from '../src/messenger/threadCore.ts';
+
+let pass = 0;
+let fail = 0;
+function check(name: string, ok: boolean): void {
+  if (ok) pass++;
+  else { fail++; console.log('FAIL: ' + name); }
+}
+const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const T = (value: string) => ({ type: 'text', value });
+const B = (value: string) => ({ type: 'block', value });
+const I = (value: string) => ({ type: 'inline', value });
+const L = (href: string, value = href) => ({ type: 'link', href, value });
+
+// splitCode
+check('код: мова js відкинута, переноси до й після поглинуто', eq(splitCode('до\n```js\nconst a = 1;\n```\nпісля'), [T('до'), B('const a = 1;'), T('після')]));
+check('код: мова без регістру (JSON)', eq(splitCode('```JSON\n{}\n```'), [B('{}')]));
+check('код: невідоме перше слово лишається', eq(splitCode('```hello world\nx\n```'), [B('hello world\nx')]));
+check('код: без закривних — текст', eq(splitCode('```js\nx'), [T('```js\nx')]));
+check('код: порожній блок — текст', eq(splitCode('```\n  \n```'), [T('```\n  \n```')]));
+check('код: закривні в кінці тексту', eq(splitCode('```a```'), [B('a')]));
+check('код: закривні в кінці з пробілами', eq(splitCode('x\n```\nb```  '), [T('x'), B('b')]));
+check('код: два блоки', eq(splitCode('```\na\n```\nі\n```\nb\n```'), [B('a'), T('і'), B('b')]));
+check('код: порожній мовний рядок відкинуто', eq(splitCode('```\nq\n```'), [B('q')]));
+check('inline `a`', eq(splitCode('x `a` y'), [T('x '), I('a'), T(' y')]));
+check('inline: подвійні — не код', eq(splitCode('``a``'), [T('``a``')]));
+check('inline: перенос — не код', eq(splitCode('`a\nb`'), [T('`a\nb`')]));
+check('inline: пробіл — не код', eq(splitCode('` `'), [T('` `')]));
+check('inline: закривна відкриває наступний', eq(splitCode('`\n`b`'), [T('`\n'), I('b')]));
+check('null і порожнє', eq(splitCode(null), []) && eq(splitCode(''), []));
+
+// splitLinks
+check('посилання: крапка в кінці відрізана', eq(splitLinks('див. https://x.ua/a.'), [T('див. '), L('https://x.ua/a'), T('.')]));
+check('посилання: www → https', eq(splitLinks('www.x.ua'), [L('https://www.x.ua', 'www.x.ua')]));
+check('посилання: дужка в адресі лишається', eq(splitLinks('(див. https://uk.wikipedia.org/wiki/A_(b))'),
+  [T('(див. '), L('https://uk.wikipedia.org/wiki/A_(b)'), T(')')]));
+check('посилання: javascript: — текст', eq(splitLinks('javascript:alert(1)'), [T('javascript:alert(1)')]));
+check('посилання: кирилиця поруч', eq(splitLinks('Сайт https://мій.укр/шлях, дякую'), [T('Сайт '), L('https://мій.укр/шлях'), T(', дякую')]));
+check('посилання: HTTP великими', eq(splitLinks('HTTP://X.UA!'), [L('HTTP://X.UA'), T('!')]));
+
+// parseForwarded
+const H = '· Олена · 01.12.2026 10:00\nТекст';
+const fw = (src: string) => parseForwarded(`↪ Переслано з ${src} ${H}`);
+check('переслано: особистий чат', eq(fw('особистого чату з Іван Петренко'),
+  { author: 'Олена', at: '01.12.2026 10:00', source: 'Особистий чат · Іван Петренко', rest: 'Текст' }));
+check('переслано: обговорення', fw('обговорення «План»')?.source === 'Обговорення «План»');
+check('переслано: розмова', fw('розмови «Відділ»')?.source === 'Розмова «Відділ»');
+check('переслано: група', fw('«Група А»')?.source === 'Група «Група А»');
+check('переслано: без джерела', eq(parseForwarded(`↪ Переслано ${H}`), { author: 'Олена', at: '01.12.2026 10:00', source: null, rest: 'Текст' }));
+check('переслано: невідоме джерело → null', fw('каналу Новини') === null);
+check('переслано: тіло без \\n', eq(parseForwarded('↪ Переслано · Олена · 01.12.2026 10:00'), { author: 'Олена', at: '01.12.2026 10:00', source: null, rest: '' }));
+check('переслано: не той перший рядок → null', parseForwarded('↪ Переслано вчора\nТекст') === null);
+check('переслано: звичайне → null', parseForwarded('Привіт') === null && parseForwarded(null) === null);
+
+// richBody і plainText
+const M = (p: Partial<Message> = {}): Message => ({
+  id: 1, conversation_id: 7, author: { user_id: 2, name: 'Олена', is_me: false, avatar_url: null }, body: 'Привіт', deleted: false,
+  edited: false, created_at: '2026-12-08T10:00:00Z', reactions: [], mentions: {}, attachments: [], ...p,
+});
+const rich = M({ body: '↪ Переслано · Олена · 01.12.2026 10:00\nДив. www.test.ua, @[id:5] і @[id:9]\n```\nx @[id:5]\n```', mentions: { 5: 'www.test' } });
+check('richBody: переслане + посилання + згадки + код', eq(richBody(rich), [
+  { kind: 'forward', author: 'Олена', at: '01.12.2026 10:00', source: null },
+  { kind: 'para', parts: [T('Див. '), L('https://www.test.ua', 'www.test.ua'), T(', '), T('@www.test'), T(' і '), T('@…')] },
+  { kind: 'code', text: 'x @www.test' },
+]));
+check('richBody: ім\'я згадки www.test — не посилання', !JSON.stringify(richBody(M({ body: '@[id:5]', mentions: { 5: 'www.test' } }))).includes('link'));
+check('richBody: inline', eq(richBody(M({ body: 'a `b` c' })), [{ kind: 'para', parts: [T('a '), I('b'), T(' c')] }]));
+check('richBody: видалене → []', eq(richBody(M({ deleted: true, body: null })), []));
+check('plainText: переслане з кодом', plainText(rich) === 'Переслано від Олена, 01.12.2026 10:00. Див. www.test.ua, @www.test і @…\nx @www.test');
+check('plainText: без лапок', plainText(M({ body: 'a `b` c' })) === 'a b c');
+check('plainText: звичайне', plainText(M()) === 'Привіт');
+
+// safeHref
+check('safeHref: https', safeHref('https://x.ua') === 'https://x.ua');
+check('safeHref: HTTP://', safeHref('HTTP://X.UA') === 'HTTP://X.UA');
+check('safeHref: ftp → null', safeHref('ftp://x.ua') === null);
+check('safeHref: javascript: → null', safeHref('javascript:alert(1)') === null);
+
+console.log(`${pass} PASS / ${fail} FAIL`);
+if (fail) process.exitCode = 1;

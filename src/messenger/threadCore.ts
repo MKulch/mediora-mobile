@@ -1,5 +1,6 @@
 // MM-7b (Л3): чисте ядро нитки розмови — розбір GET /conversations/:id/messages (§5.11.2), згадки, дні,
 // «Нові повідомлення», тексти для читача екрана. Без react-native / expo: тестується node --experimental-strip-types.
+import { plainText } from './richText.ts';
 
 export type Attachment = { id: number; mime_type: string | null; original_filename: string | null; byte_size: number | null };
 
@@ -174,7 +175,8 @@ export function maxId(messages: readonly Message[]): number | null {
 
 export function messageLabel(m: Message): string {
   const clock = clockLabel(m.created_at);
-  const body = m.deleted ? 'Повідомлення видалено' : renderBody(m);
+  // MM-7e (Л6): текст без розмітки — з richText (той імпортує звідси лише тип, циклу немає).
+  const body = m.deleted ? 'Повідомлення видалено' : plainText(m);
   if (m.system_event !== undefined) return clock ? `${body}. ${clock}` : body;
   let s = `${m.author.is_me ? 'Ти' : m.author.name ?? 'Невідомий'}: ${body}`;
   if (m.reply) s += `. Відповідь на ${m.reply.author ?? 'Невідомий'}${m.reply.text ? `: ${m.reply.text}` : ''}`;

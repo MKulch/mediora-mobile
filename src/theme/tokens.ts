@@ -88,6 +88,11 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 20 } as const;
 export const minTouch = 48;
 
+// MM-7e (Л4): моноширинний шрифт коду — системний.
+export function codeFont(os: string): string {
+  return os === 'ios' ? 'Menlo' : 'monospace';
+}
+
 // MM-7c (Л3): аватари без фото — тони вебу Медіори (той самий індекс), темніші для білих ініціалів ≥ 4,5 : 1;
 // однакові у світлій і темній темі.
 export const avatarColors = ['#4f46e5', '#0369a1', '#047857', '#b45309', '#dc2626', '#be185d', '#7c3aed', '#0f766e'] as const;
