@@ -1,0 +1,181 @@
+// MM-7h2 (Л9): пошук людей Медіори з вибором кількох — спільний для «Додати учасників» і (MM-7h3) нової розмови й групи.
+// Запит — через 300 мс після введення, від 2 знаків; показується відповідь лише на останній запит; вибране — між пошуками.
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ApiError } from '../api/http';
+import { useSession } from '../auth/SessionProvider';
+import { useMedioraImage } from '../media/useMedioraImage';
+import { convError, parseUsers, type FoundUser } from '../messenger/conversationCore';
+import { searchUsers } from '../messenger/messengerApi';
+import { useTheme } from '../theme/ThemeProvider';
+import { minTouch } from '../theme/tokens';
+import { AppText } from '../ui/AppText';
+import { Avatar } from '../ui/Avatar';
+import { Button } from '../ui/Button';
+
+const PAUSE = 300;
+
+type Found = { status: 'short' } | { status: 'loading' } | { status: 'ready'; users: FoundUser[] } | { status: 'error'; text: string };
+
+export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose }: {
+  title: string;
+  exclude: ReadonlySet<number>;
+  confirmLabel(n: number): string;
+  onConfirm(ids: number[]): Promise<string | null>;
+  onClose(): void;
+}) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const insets = useSafeAreaInsets();
+  const { session, state } = useSession();
+  const meId = state.kind === 'signedIn' ? state.user.id : null;
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<Found>({ status: 'short' });
+  // Вибране — окремо від результатів: новий пошук його не губить.
+  const [picked, setPicked] = useState<Map<number, FoundUser>>(new Map());
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState<string | null>(null);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const my = ++seq.current;
+    const text = q.trim();
+    if (text.length < 2) {
+      setFound({ status: 'short' });
+      return undefined;
+    }
+    setFound({ status: 'loading' });
+    const h = setTimeout(() => {
+      session.authed((t) => searchUsers(t, text)).then((raw) => {
+        if (my === seq.current) setFound({ status: 'ready', users: parseUsers(raw, meId) });
+      }, (e: unknown) => {
+        if (my !== seq.current) return;
+        const code = e instanceof ApiError ? e.code : 'unknown';
+        setFound({ status: 'error', text: convError('search', code, e instanceof ApiError && e.message !== e.code ? e.message : null) });
+      });
+    }, PAUSE);
+    return () => clearTimeout(h);
+  }, [q, session, meId]);
+
+  const toggle = (u: FoundUser) => {
+    if (exclude.has(u.user_id)) return;
+    setPicked((m) => {
+      const next = new Map(m);
+      if (next.has(u.user_id)) next.delete(u.user_id);
+      else next.set(u.user_id, u);
+      return next;
+    });
+  };
+
+  const n = picked.size;
+  const confirm = () => {
+    if (busy || n === 0) return;
+    setBusy(true);
+    setFail(null);
+    onConfirm([...picked.keys()]).then((err) => {
+      setBusy(false);
+      if (err === null) onClose();
+      else setFail(err);
+    }, () => setBusy(false));
+  };
+
+  let list;
+  if (found.status === 'short') {
+    list = <AppText variant="body" color="textMuted">Введи щонайменше 2 літери.</AppText>;
+  } else if (found.status === 'loading') {
+    list = <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" />;
+  } else if (found.status === 'error') {
+    list = <AppText variant="body" color="danger" accessibilityLiveRegion="polite">{found.text}</AppText>;
+  } else if (found.users.length === 0) {
+    list = <AppText variant="body" color="textMuted">Нікого не знайдено.</AppText>;
+  } else {
+    list = (
+      <FlatList
+        data={found.users}
+        keyExtractor={(u) => String(u.user_id)}
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item }) => (
+          <PersonRow u={item} inGroup={exclude.has(item.user_id)} checked={picked.has(item.user_id)} onPress={() => toggle(item)} />
+        )}
+      />
+    );
+  }
+
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.fill, {
+        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: insets.bottom + theme.space.md,
+        paddingHorizontal: theme.space.md, gap: theme.space.md,
+      }]}>
+        <View style={[styles.row, { gap: theme.space.sm }]}>
+          <AppText variant="subtitle" accessibilityRole="header" numberOfLines={1} style={styles.fill}>{title}</AppText>
+          <Pressable accessibilityRole="button" accessibilityLabel="Скасувати" onPress={onClose} hitSlop={theme.space.xs}
+            style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}>
+            <AppText variant="label" color="accentText">Скасувати</AppText>
+          </Pressable>
+        </View>
+        <TextInput
+          value={q}
+          onChangeText={setQ}
+          autoFocus
+          autoCorrect={false}
+          placeholder="Пошук людей"
+          placeholderTextColor={c.textMuted}
+          accessibilityLabel="Пошук людей"
+          style={[styles.input, {
+            backgroundColor: c.surface, borderColor: c.fieldBorder, borderRadius: theme.radius.lg,
+            paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, color: c.text,
+            fontSize: theme.type.body.fontSize,
+          }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
+        />
+        {n > 0 ? (
+          <AppText variant="caption" color="textMuted" numberOfLines={2}>
+            {[...picked.values()].map((u) => u.name).join(', ')}
+          </AppText>
+        ) : null}
+        <View style={styles.fill}>{list}</View>
+        {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
+        <Button label={confirmLabel(n)} onPress={confirm} disabled={n === 0} busy={busy} />
+      </View>
+    </Modal>
+  );
+}
+
+function PersonRow({ u, inGroup, checked, onPress }: { u: FoundUser; inGroup: boolean; checked: boolean; onPress(): void }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const src = useMedioraImage(u.avatar_url);
+  const note = inGroup ? 'уже в групі' : u.is_external ? 'зовнішній' : null;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={note ? u.name + ', ' + note : u.name}
+      accessibilityState={inGroup ? { disabled: true } : { checked }}
+      disabled={inGroup}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md, paddingVertical: theme.space.xs },
+        inGroup ? styles.disabled : null, pressed ? styles.pressed : null]}
+    >
+      <Avatar size={40} name={u.name} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={u.user_id} />
+      <View style={styles.fill}>
+        <AppText variant="body" numberOfLines={1}>{u.name}</AppText>
+        {note ? <AppText variant="caption" color="textMuted">{note}</AppText> : null}
+      </View>
+      {inGroup ? null : (
+        <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={checked ? c.accent : c.textMuted} />
+      )}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  touch: { minHeight: minTouch, justifyContent: 'center' },
+  input: { minHeight: minTouch, borderWidth: StyleSheet.hairlineWidth },
+  disabled: { opacity: 0.5 },
+  pressed: { opacity: 0.6 },
+});

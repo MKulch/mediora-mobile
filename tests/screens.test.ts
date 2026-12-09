@@ -487,5 +487,30 @@ for (const f of ['messenger/conversationCore.ts', 'messenger/useParticipants.ts'
   check(`${f}: без console.`, !read('src/' + f).includes('console.'));
 }
 
+// MM-7h2 Б (Л8, Л9, Л12): «Про розмову», учасники, пошук людей.
+check('маршрут chat-info/[id].tsx на місці', ROUTES.includes('chat-info/[id].tsx'));
+hasRoute('chat-info/[id].tsx', ['<ChatInfoScreen', 'useLocalSearchParams', 'Number.isSafeInteger(n) && n > 0']);
+hasRoute('_layout.tsx', ['name="chat-info/[id]"', "title: 'Про розмову'"]);
+check('_layout.tsx: chat/[id] лишився', route['_layout.tsx'].includes('name="chat/[id]"'));
+has('ChatInfoScreen.tsx', ['useParticipants(', 'Switch', '>Сповіщення<', '>Закріпити в списку<', '>Учасники<', '>Додати учасників<', "'це ти'",
+  "'асистент'", "'зовнішній'", "'Написати особисто'", "'Прибрати з групи'", "'Вийти з групи?'", "'Повернутись можна, лише якщо тебе знову додадуть.'",
+  "'Прибрати ' + p.name + ' з групи?'", "text: 'Прибрати', style: 'destructive'", "text: 'Вийти', style: 'destructive'", "{ text: 'Скасувати', style: 'cancel' }",
+  'Alert.alert(', 'openDirect(', 'removeParticipant(', 'leaveConversation(', 'addParticipants(', 'dismissAll(', "router.replace('/')", '<PeoplePicker',
+  '>Розмова недоступна.<', 'label="Спробувати ще"', 'value={!muted}', 'value={pinned}', '"person-add-outline"',
+  '"exit-outline"', 'color="danger" accessibilityLiveRegion="polite"', '4000', 'size={72}', 'size={40}', 'variant="title"',
+  "'Додати (' + n + ')'", "'Додати'", 'title="Додати учасників"', 'canManage && !data.locked', 'data && !data.locked', 'p.is_me || p.is_sofi ? undefined',
+  'membersLabel(peopleCount(', 'reloadQuiet()', 'members.reload()', "'chatbubble-outline'", "'person-remove-outline'", 'minHeight: minTouch']);
+check('ChatInfoScreen.tsx: «Прибрати з групи» — лише за canManage', /isGroup && canManage \? \[\{ key: 'remove'/.test(src['ChatInfoScreen.tsx']));
+has('PeoplePicker.tsx', ['<Modal', 'animationType="slide"', 'onRequestClose', 'placeholder="Пошук людей"', 'accessibilityLabel="Пошук людей"', 'autoFocus',
+  '>Введи щонайменше 2 літери.<', '>Нікого не знайдено.<', "'уже в групі'", "'зовнішній'", 'accessibilityRole="checkbox"', '{ disabled: true }',
+  '{ checked }', 'searchUsers(', 'setTimeout(', 'clearTimeout(', 'seq.current', 'parseUsers(', "convError('search'", "'checkmark-circle'", "'ellipse-outline'",
+  'numberOfLines={2}', 'disabled={n === 0}', 'confirmLabel(n)', 'exclude.has(', 'accessibilityRole="header"', '>Скасувати<', 'minHeight: minTouch']);
+check('src: /title і /avatar у маршрутах месенджера — 0', SRC_ALL.every((f) => {
+  const s = read('src/' + f.replace(/\\/g, '/'));
+  return !/['"]\/title['"]|\/title'|['"]\/avatar['"]|\/avatar'/.test(s);
+}));
+for (const f of ['screens/ChatInfoScreen.tsx', 'screens/PeoplePicker.tsx']) check(`${f}: без console.`, !read('src/' + f).includes('console.'));
+check('app/chat-info/[id].tsx: без console.', !route['chat-info/[id].tsx'].includes('console.'));
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
