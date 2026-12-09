@@ -599,5 +599,23 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
     read('src/auth/session.ts').includes("return user?.kind === 'external';"));
 }
 
+// MM-7h4 Б (Л3–Л5): відкриття на межі «Нові повідомлення».
+{
+  const chat = read('src/screens/ChatScreen.tsx');
+  for (const s of ['const LAND_VIEW_POSITION = 1;', 'onScrollBeginDrag={() => { dragged.current = true; }}', 't.landing', "it.kind === 'new'",
+    'viewPosition: LAND_VIEW_POSITION', 'focusId !== null || dragged.current', 'landed.current === l.key', 'lastScroll.current']) {
+    check(`ChatScreen.tsx: містить ${s}`, chat.includes(s));
+  }
+  check('ChatScreen.tsx: повтор прокрутки — з параметрами останнього запиту', /scrollToIndex\(\{ index: info\.index, \.\.\.opts \}\)/.test(chat));
+  check('ChatScreen.tsx: жорсткого viewPosition 0.5 у повторі немає', !/index: info\.index, animated: true, viewPosition: 0\.5/.test(chat));
+  const ut = read('src/messenger/useThread.ts');
+  for (const s of ['landing', 'firstUnreadId(', 'needsOlder(', 'hold.current = true', 'if (!fresh.current || hold.current) return;',
+    "key: 'c' + g", "key: 'f' + g", 'olderRef.current(REVEAL_LIMIT)', 'marked.current = { id, upTo: border }',
+    'putThread(id, { messages: s.messages, lastReadId, hasMore: s.hasMore })', 'messageId - 1']) {
+    check(`useThread.ts: містить ${s}`, ut.includes(s));
+  }
+  check('useThread.ts: getMessages( — рівно 3', (ut.match(/getMessages\(/g) ?? []).length === 3);
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

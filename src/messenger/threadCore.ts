@@ -147,7 +147,7 @@ export function threadItems(messages: readonly Message[], lastReadAtOpen: number
       breakRun = true;
     }
     const system = m.system_event !== undefined;
-    if (!newPlaced && m.id > border && !m.author.is_me && !system) {
+    if (!newPlaced && isNewFor(m, border)) {
       out.push({ kind: 'new', key: 'new' });
       newPlaced = true;
       breakRun = true;
@@ -166,6 +166,27 @@ export function threadItems(messages: readonly Message[], lastReadAtOpen: number
     prevItem = item;
   }
   return out;
+}
+
+// MM-7h4 (Л2): «нове» для межі — новіше за курсор, не моє і не службове (один критерій для threadItems і посадки).
+export function isNewFor(m: Message, border: number): boolean {
+  return m.id > border && !m.author.is_me && m.system_event === undefined;
+}
+
+// Перше непрочитане (найменший id серед нових) — куди ставити відкриття; немає — null.
+export function firstUnreadId(messages: readonly Message[], lastReadAtOpen: number | null): number | null {
+  const border = lastReadAtOpen ?? 0;
+  let min: number | null = null;
+  for (const m of messages) if (isNewFor(m, border) && (min === null || m.id < min)) min = m.id;
+  return min;
+}
+
+// Непрочитані можуть бути старші за завантажене — треба догрузити до межі. null (ще не читали) — ні.
+export function needsOlder(messages: readonly Message[], lastReadAtOpen: number | null, hasMore: boolean): boolean {
+  if (lastReadAtOpen === null || !hasMore || messages.length === 0) return false;
+  let min = messages[0].id;
+  for (const m of messages) if (m.id < min) min = m.id;
+  return min > lastReadAtOpen;
 }
 
 export function maxId(messages: readonly Message[]): number | null {

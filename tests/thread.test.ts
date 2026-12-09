@@ -1,6 +1,6 @@
 // MM-7b Т1 (Л3, Л10): чисте ядро нитки розмови. Запуск: node --experimental-strip-types tests/thread.test.ts
 import {
-  clockLabel, dayLabel, fileSize, maxId, mergeMessages, messageLabel, parseMessage, parsePage, renderBody, threadItems,
+  clockLabel, dayLabel, fileSize, firstUnreadId, isNewFor, maxId, needsOlder, mergeMessages, messageLabel, parseMessage, parsePage, renderBody, threadItems,
   type Message,
 } from '../src/messenger/threadCore.ts';
 
@@ -173,6 +173,24 @@ check('серія: рівно 5 хв — не розрив',
   fl(threadItems([M({ id: 1, author: OL, created_at: tm(0) }), M({ id: 2, author: OL, created_at: tm(5) })], 9, true, NOW)) === 'day m1TFA m2FT');
 check('серія: невалідна дата — розрив', threadItems([M({ id: 1 }), M({ id: 2, created_at: 'x' })], 9, false, NOW)
   .filter((i) => i.kind === 'msg').every((i) => i.kind === 'msg' && i.first && i.last));
+
+// MM-7h4 Б (Л2): межа, перше непрочитане, догрузка до межі.
+check('isNewFor: чуже нове → true', isNewFor(M({ id: 6 }), 5));
+check('isNewFor: моє → false', !isNewFor(M({ id: 6, author: ME }), 5));
+check('isNewFor: службове → false', !isNewFor(M({ id: 6, system_event: 'joined' }), 5));
+check('isNewFor: id = межі → false', !isNewFor(M({ id: 5 }), 5));
+check('firstUnreadId: межа посередині — перше чуже після неї (моє перед ним — ні)',
+  firstUnreadId([M({ id: 4 }), M({ id: 5 }), M({ id: 6, author: ME }), M({ id: 7 }), M({ id: 8 })], 5) === 7);
+check('firstUnreadId: null межі — найстаріше чуже', firstUnreadId([M({ id: 3, author: ME }), M({ id: 4 }), M({ id: 9 })], null) === 4);
+check('firstUnreadId: нових немає → null', firstUnreadId([M({ id: 4 }), M({ id: 5, author: ME })], 4) === null);
+check('firstUnreadId: невпорядкований вхід — найменший id', firstUnreadId([M({ id: 9 }), M({ id: 7 }), M({ id: 8 })], 2) === 7);
+check('needsOlder: min id > межі і hasMore → true', needsOlder([M({ id: 50 }), M({ id: 60 })], 10, true));
+check('needsOlder: hasMore false → false', !needsOlder([M({ id: 50 }), M({ id: 60 })], 10, false));
+check('needsOlder: межа серед завантаженого → false', !needsOlder([M({ id: 50 }), M({ id: 60 })], 55, true));
+check('needsOlder: межа = найменшому → false', !needsOlder([M({ id: 50 }), M({ id: 60 })], 50, true));
+check('needsOlder: null межі → false', !needsOlder([M({ id: 50 })], null, true));
+check('needsOlder: порожньо → false', !needsOlder([], 10, true));
+check('needsOlder: невпорядкований вхід — за найменшим', !needsOlder([M({ id: 60 }), M({ id: 5 })], 10, true));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

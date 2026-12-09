@@ -25,7 +25,7 @@ import {
 import { useMessenger } from './MessengerProvider';
 import { failReason, retryWait, uuidV4, type Outgoing, type Picked } from './sendCore';
 import { getThread, putThread, threadEpoch } from './threadCache';
-import { maxId, mergeMessages, parseMessage, parsePage, type Message } from './threadCore';
+import { firstUnreadId, maxId, mergeMessages, needsOlder, parseMessage, parsePage, type Message } from './threadCore';
 
 // MM-7g2 (Л5): перша сторінка — 30 (догрузка старіших — як була, 50); розігрів на дотику рядка розмови.
 const FIRST_PAGE = 30;
@@ -87,7 +87,11 @@ type ThreadApi = {
   remove(messageId: number): Promise<string | null>;
   react(messageId: number, glyph: string): Promise<string | null>;
   markUnread(messageId: number): Promise<string | null>;
+  // MM-7h4 (Л3): посадка на межу «Нові повідомлення» — key нового значення = нова прокрутка.
+  landing: { key: string; id: number } | null;
 };
+
+type OlderResult = 'ok' | 'end' | 'busy' | 'fail';
 
 const REVEAL_PAGES = 10;
 const REVEAL_LIMIT = 100;
@@ -124,10 +128,16 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const fresh = useRef(false);
   const fetching = useRef(false);
   const epochAt = useRef(threadEpoch());
+  // MM-7h4 (Л3, Л4): посадка на перше непрочитане; hold — після «Позначити непрочитаним» екран більше нічого не позначає.
+  const [landing, setLanding] = useState<{ key: string; id: number } | null>(null);
+  const landAt = useRef<number | null>(null);
+  const hold = useRef(false);
+  // olderPage оголошено нижче — reload кличе її через ref.
+  const olderRef = useRef<(limit?: number) => Promise<OlderResult>>(() => Promise.resolve('fail'));
 
   // Позначити прочитаним до найбільшого id — лише вперед, лише для цієї розмови і лише після свіжої сторінки.
   const mark = useCallback((cid: number, messages: readonly Message[], lastRead: number | null) => {
-    if (!fresh.current) return;
+    if (!fresh.current || hold.current) return;
     const top = maxId(messages);
     if (marked.current.id !== cid) marked.current = { id: cid, upTo: 0 };
     if (top === null || top <= (lastRead ?? 0) || top <= marked.current.upTo) return;
@@ -151,6 +161,10 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     setState(cached
       ? { status: 'ready', error: null, messages: cached.messages, lastReadAtOpen: cached.lastReadId, hasMore: cached.hasMore, loadingOlder: false }
       : LOADING);
+    // Посадка з кешу — одразу; свіжа сторінка уточнить (застарілі відкидає gen у ключі).
+    const cachedLand = cached ? firstUnreadId(cached.messages, cached.lastReadId) : null;
+    landAt.current = cachedLand;
+    setLanding(cachedLand === null ? null : { key: 'c' + g, id: cachedLand });
     sinceMark.current = null;
     epochAt.current = threadEpoch();
     fetching.current = true;
@@ -164,9 +178,34 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       const live = cur.status === 'ready' ? cur.messages.filter((m) => m.id > top && !shown.has(m.id)) : [];
       const messages = live.length > 0 ? mergeMessages(p.messages, live) : p.messages;
       fresh.current = true;
-      setState({ status: 'ready', error: null, messages, lastReadAtOpen: p.lastReadId, hasMore: p.hasMore, loadingOlder: false });
+      const next: ThreadState = { status: 'ready', error: null, messages, lastReadAtOpen: p.lastReadId, hasMore: p.hasMore, loadingOlder: false };
+      // olderPage для посадки читає stateRef до перемальовки — оновити одразу.
+      stateRef.current = next;
+      setState(next);
       sinceMark.current = initialSince(p.messages);
       mark(id, messages, p.lastReadId);
+      // MM-7h4 (Л3): непрочитані старші за сторінку — догрузити до межі (та сама olderPage, до 10 по 100), потім посадка.
+      void (async () => {
+        let pages = 0;
+        let waits = 0;
+        while (g === gen.current && pages < REVEAL_PAGES) {
+          const s = stateRef.current;
+          if (!needsOlder(s.messages, s.lastReadAtOpen, s.hasMore)) break;
+          const r = await olderRef.current(REVEAL_LIMIT);
+          if (r === 'end' || r === 'fail') break;
+          if (r === 'busy') {
+            if (++waits > 50) break;
+            await new Promise((res) => setTimeout(res, 200));
+            continue;
+          }
+          pages += 1;
+        }
+        if (g !== gen.current) return;
+        const land = firstUnreadId(stateRef.current.messages, stateRef.current.lastReadAtOpen);
+        if (land === null || land === landAt.current) return;
+        landAt.current = land;
+        setLanding({ key: 'f' + g, id: land });
+      })();
       // «Прочитано» колег — best-effort: збій — без позначок.
       if (!external) {
         session.authed((t) => getReadState(t, id)).then((rs) => {
@@ -236,6 +275,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       return 'fail' as const;
     });
   }, [id, session, mark]);
+  olderRef.current = olderPage;
 
   const loadOlder = useCallback(() => { void olderPage(); }, [olderPage]);
 
@@ -278,6 +318,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     sinceMark.current = null;
     catching.current = { busy: false, again: false };
     typingSentAt.current = null;
+    hold.current = false;
   }, [id]);
 
   // MM-7d (Л11): дочитати зміни через since — один запит у польоті, виклик під час польоту — рівно один повтор.
@@ -538,7 +579,17 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const markUnreadAt = useCallback(async (messageId: number): Promise<string | null> => {
     if (id === null) return null;
     try {
-      await session.authed((t) => markUnread(t, id, messageId));
+      const res = await session.authed((t) => markUnread(t, id, messageId));
+      // MM-7h4 (Л4): новий курсор сервера — одразу в стан і кеш; екран більше не позначає (жива подія, save при демонтажі).
+      const raw = typeof res === 'object' && res !== null ? (res as { last_read_message_id?: unknown }).last_read_message_id : undefined;
+      const border = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : messageId - 1;
+      hold.current = true;
+      marked.current = { id, upTo: border };
+      const lastReadId = border > 0 ? border : null;
+      const s = { ...stateRef.current, lastReadAtOpen: lastReadId };
+      stateRef.current = s;
+      setState((x) => ({ ...x, lastReadAtOpen: lastReadId }));
+      if (s.status === 'ready') putThread(id, { messages: s.messages, lastReadId, hasMore: s.hasMore });
       void reloadQuiet();
       return null;
     } catch (e) {
@@ -548,6 +599,6 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
 
   return {
     ...state, outgoing, reload, loadOlder, reveal, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping,
-    edit, remove, react, markUnread: markUnreadAt,
+    edit, remove, react, markUnread: markUnreadAt, landing,
   };
 }

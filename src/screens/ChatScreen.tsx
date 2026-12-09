@@ -41,6 +41,11 @@ const UNKNOWN = (uid: number): Reader => ({ user_id: uid, name: 'Невідом�
 
 type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 
+// MM-7h4 (Л3): список перевернутий — нуль його координат унизу екрана; scrollToIndex рахує
+// max(0, offset − viewPosition × (видимо − висота рядка)), тож 1 ставить рядок угору екрана, 0 — униз.
+// Межа «Нові повідомлення» — вгорі, нижче — перше непрочитане; межа й так на першому екрані — список лишається внизу.
+const LAND_VIEW_POSITION = 1;
+
 export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?: number | null }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -198,6 +203,12 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const [highlight, setHighlight] = useState<number | null>(null);
   const [scrollTo, setScrollTo] = useState<number | null>(null);
   const retried = useRef(false);
+  // MM-7h4 (Л3): останній запит прокрутки — повтор після onScrollToIndexFailed з тими самими параметрами.
+  const lastScroll = useRef<{ animated: boolean; viewPosition: number }>({ animated: true, viewPosition: 0.5 });
+  const scrollRow = (index: number, opts: { animated: boolean; viewPosition: number }) => {
+    lastScroll.current = opts;
+    listRef.current?.scrollToIndex({ index, ...opts });
+  };
   const { reveal } = t;
   const jumpTo = useCallback((mid: number) => {
     void reveal(mid).then((r) => {
@@ -216,9 +227,22 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     const index = items.findIndex((it) => it.kind === 'msg' && it.m.id === scrollTo);
     if (index < 0) return;
     setScrollTo(null);
-    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    scrollRow(index, { animated: true, viewPosition: 0.5 });
     setHighlight(scrollTo);
   }, [scrollTo, items]);
+  // MM-7h4 (Л3): посадка на межу «Нові повідомлення» — раз на ключ; перехід з ?m= має перевагу; людина гортала — ні.
+  const dragged = useRef(false);
+  const landed = useRef<string | null>(null);
+  useEffect(() => { dragged.current = false; landed.current = null; }, [id]);
+  useEffect(() => {
+    const l = t.landing;
+    if (l === null || focusId !== null || dragged.current || landed.current === l.key) return;
+    const index = items.findIndex((it) => it.kind === 'new');
+    if (index < 0) return;
+    landed.current = l.key;
+    retried.current = false;
+    scrollRow(index, { animated: false, viewPosition: LAND_VIEW_POSITION });
+  }, [t.landing, items, focusId]);
   useEffect(() => {
     if (highlight === null) return undefined;
     const h = setTimeout(() => setHighlight(null), 2000);
@@ -228,7 +252,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
     if (retried.current) return;
     retried.current = true;
-    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.5 }), 300);
+    const opts = lastScroll.current;
+    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, ...opts }), 300);
   };
   const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers, highlight }), [t.receipt, heads, t.readers, highlight]);
 
@@ -274,6 +299,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
           extraData={extra}
           onScrollToIndexFailed={onScrollFail}
           onScroll={onScroll}
+          onScrollBeginDrag={() => { dragged.current = true; }}
           scrollEventThrottle={64}
           onEndReached={t.loadOlder}
           onEndReachedThreshold={0.3}
