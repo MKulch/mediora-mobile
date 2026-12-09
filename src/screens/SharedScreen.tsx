@@ -11,11 +11,12 @@ import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
+import { useVideoPoster } from '../media/videoPoster';
 import { timeLabel } from '../messenger/messengerCore';
 import { getShared } from '../messenger/messengerApi';
 import { attachmentPath, fileKind } from '../messenger/richText';
 import {
-  fileMeta, groupByMonth, linkRows, mergeShared, parseShared, toAttachment, type SharedFile, type SharedKind, type SharedLink,
+  fileMeta, groupByMonth, isVideoItem, linkRows, mediaPlan, mergeShared, parseShared, toAttachment, type SharedFile, type SharedKind, type SharedLink,
 } from '../messenger/sharedCore';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -31,14 +32,15 @@ const TABS: { key: SharedKind; label: string }[] = [
   { key: 'media', label: 'Медіа' }, { key: 'files', label: 'Файли' }, { key: 'links', label: 'Посилання' },
 ];
 const EMPTY: Record<SharedKind, string> = {
-  media: 'Картинок тут ще немає.', files: 'Файлів тут ще немає.', links: 'Посилань тут ще немає.',
+  media: 'Фото й відео тут ще немає.', files: 'Файлів тут ще немає.', links: 'Посилань тут ще немає.',
 };
 
 type Data = { status: 'loading' } | { status: 'error'; text: string }
   | { status: 'ready'; items: (SharedFile | SharedLink)[]; nextBefore: number | null; hasMore: boolean };
 
-// Клітинка сітки: заголовок місяця (на всю ширину, дві порожні поруч), картинка або порожнє доповнення рядка.
-type Cell = { key: string; kind: 'head'; label: string } | { key: string; kind: 'pad' } | { key: string; kind: 'img'; f: SharedFile; at: number };
+// Клітинка сітки: заголовок місяця (на всю ширину, дві порожні поруч), картинка чи відео або порожнє доповнення рядка.
+// MM-7h6: індекс у переглядачі — з mediaPlan за id (непрогравне відео в переглядач не йде і індексів не зсуває).
+type Cell = { key: string; kind: 'head'; label: string } | { key: string; kind: 'pad' } | { key: string; kind: 'img'; f: SharedFile };
 
 const failText = (e: unknown): string => {
   if (e instanceof ApiError && e.message !== e.code) return e.message;
@@ -114,14 +116,13 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   const gap = theme.space.xs;
   const tile = Math.floor((width - side * 2 - gap * 2) / 3);
   const items = data.status === 'ready' ? data.items : [];
-  const photos = useMemo(() => (kind === 'media' ? (items as SharedFile[]).map(toAttachment) : []), [kind, items]);
+  const plan = useMemo(() => mediaPlan(kind === 'media' ? (items as SharedFile[]) : []), [kind, items]);
   const cells = useMemo(() => {
     if (kind !== 'media') return [];
     const out: Cell[] = [];
-    let at = 0;
     for (const g of groupByMonth(items as SharedFile[])) {
       out.push({ key: 'h' + g.key, kind: 'head', label: g.label }, { key: 'h1' + g.key, kind: 'pad' }, { key: 'h2' + g.key, kind: 'pad' });
-      for (const f of g.items) out.push({ key: 'f' + f.id, kind: 'img', f, at: at++ });
+      for (const f of g.items) out.push({ key: 'f' + f.id, kind: 'img', f });
       for (let i = g.items.length % 3; i > 0 && i < 3; i++) out.push({ key: 'p' + i + g.key, kind: 'pad' });
     }
     return out;
@@ -165,8 +166,9 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
             return <AppText variant="label" color="textMuted" accessibilityRole="header" style={{ width: width - side * 2 - gap * 2, paddingTop: theme.space.sm }}>{item.label}</AppText>;
           }
           if (item.kind === 'pad') return <View style={{ width: 0 }} />;
-          return <MediaTile f={item.f} size={tile} onPress={() => setViewer(item.at)} onMessage={() => goMessage(cid, item.f.message_id)}
-            onFail={() => setNote('Не вдалося відкрити файл.')} />;
+          const at = plan.at.get(item.f.id);
+          return <MediaTile f={item.f} size={tile} onView={at === undefined ? undefined : () => setViewer(at)}
+            onMessage={() => goMessage(cid, item.f.message_id)} onFail={() => setNote('Не вдалося відкрити файл.')} />;
         }}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
@@ -249,8 +251,8 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
         {note ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{note}</AppText> : null}
         <View style={styles.fill}>{body}</View>
       </View>
-      {viewer !== null && photos.length > 0 ? (
-        <PhotoViewer photos={photos} index={Math.min(Math.max(viewer, 0), photos.length - 1)} onClose={() => setViewer(null)} />
+      {viewer !== null && plan.viewer.length > 0 ? (
+        <PhotoViewer photos={plan.viewer} index={Math.min(Math.max(viewer, 0), plan.viewer.length - 1)} onClose={() => setViewer(null)} />
       ) : null}
     </Screen>
   );
@@ -267,23 +269,45 @@ function ToMessage({ onPress }: { onPress(): void }) {
 }
 
 // Мініатюра — оригінал через useMedioraImage (Bearer лише Медіорі; зменшених копій сервер ще не має).
-function MediaTile({ f, size, onPress, onMessage, onFail }: { f: SharedFile; size: number; onPress(): void; onMessage(): void; onFail(): void }) {
+// MM-7h6 (Л3): відео — кадр-заставка (useVideoPoster, лише posterEligible) з «play», як VideoTile у розмові; inline=1 — лише картинкам.
+// onView немає (відео, яке телефон не програє) — тап відкриває файл системним застосунком, як рядок у «Файлах».
+function MediaTile({ f, size, onView, onMessage, onFail }: { f: SharedFile; size: number; onView?: () => void; onMessage(): void; onFail(): void }) {
   const theme = useTheme();
-  const src = useMedioraImage(attachmentPath(f.id, true));
+  const c = theme.colors;
+  const video = isVideoItem(f);
+  const src = useMedioraImage(video ? null : attachmentPath(f.id, true));
   const file = useMedioraImage(attachmentPath(f.id, false));
+  const poster = useVideoPoster(toAttachment(f), video ? file : null);
+  const going = useRef(false);
   const name = f.original_filename || 'Файл без назви';
+  const onPress = onView ?? (() => {
+    if (going.current || !file) return;
+    going.current = true;
+    void openAttachment(file, toAttachment(f)).then((r) => { going.current = false; if (r === 'failed') onFail(); });
+  });
   const menu = () => Alert.alert(name, undefined, [
     { text: 'До повідомлення', onPress: onMessage },
     { text: 'Поділитись', onPress: () => { if (file) void shareAttachment(file, toAttachment(f)).then((r) => { if (r === 'failed') onFail(); }); } },
     { text: 'Скасувати', style: 'cancel' },
   ]);
   return (
-    <Pressable accessibilityRole="imagebutton" accessibilityLabel={name} onPress={onPress} onLongPress={menu} delayLongPress={350}
-      style={({ pressed }) => [{ width: size, height: size, backgroundColor: theme.colors.surface, borderRadius: theme.radius.sm }, styles.clip,
+    <Pressable accessibilityRole={video ? 'button' : 'imagebutton'} accessibilityLabel={video ? `Відео: ${name}` : name} onPress={onPress}
+      onLongPress={menu} delayLongPress={350}
+      style={({ pressed }) => [{ width: size, height: size, backgroundColor: c.surface, borderRadius: theme.radius.sm }, styles.clip,
         pressed ? styles.pressed : null]}>
-      {src ? (
+      {!video && src ? (
         <Image source={{ uri: src.uri, headers: src.headers }} cachePolicy="disk" recyclingKey={String(f.id)} contentFit="cover"
           style={{ width: size, height: size }} />
+      ) : null}
+      {video && poster ? <Image source={poster} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
+      {video ? (
+        <View style={styles.play}>
+          {poster ? (
+            <View style={[styles.disc, { backgroundColor: c.scrim }]}>
+              <Ionicons name="play-circle" size={48} color={c.onAccent} />
+            </View>
+          ) : <Ionicons name="play-circle" size={48} color={c.accentText} />}
+        </View>
       ) : null}
     </Pressable>
   );
@@ -334,5 +358,7 @@ const styles = StyleSheet.create({
   input: { minHeight: minTouch, borderWidth: StyleSheet.hairlineWidth },
   badge: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   clip: { overflow: 'hidden' },
+  play: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  disc: { borderRadius: 999 },
   pressed: { opacity: 0.6 },
 });

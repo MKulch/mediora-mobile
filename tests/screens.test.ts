@@ -682,12 +682,15 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   const lay = read('app/_layout.tsx');
   check('app/_layout.tsx: chat-shared/[id] з заголовком «Медіа й файли»', lay.includes('name="chat-shared/[id]"') && lay.includes("title: 'Медіа й файли'"));
   const sh = read('src/screens/SharedScreen.tsx');
-  for (const x of ["'Медіа'", "'Файли'", "'Посилання'", 'Пошук за назвою файлу', 'Пошук у посиланнях', 'Картинок тут ще немає.',
+  for (const x of ["'Медіа'", "'Файли'", "'Посилання'", 'Пошук за назвою файлу', 'Пошук у посиланнях', 'Фото й відео тут ще немає.',
     'Файлів тут ще немає.', 'Посилань тут ще немає.', 'Нічого не знайдено.', 'До повідомлення', 'Поділитись', 'Не вдалося відкрити файл.',
     'getShared(', 'numColumns={3}', 'PhotoViewer', 'openAttachment(', "'?m='", 'onEndReached', 'maxLength={100}', 'accessibilityRole="tab"',
-    'my !== gen.current', 'loadingMore.current', 'useMedioraImage(attachmentPath(f.id, true))', 'linkRows(', 'groupByMonth(']) {
+    'my !== gen.current', 'loadingMore.current', 'useMedioraImage(video ? null : attachmentPath(f.id, true))', 'linkRows(', 'groupByMonth(',
+    'mediaPlan(', 'isVideoItem(', 'useVideoPoster(', 'play-circle', 'Відео: ', 'c.scrim', 'plan.at.get(item.f.id)', 'photos={plan.viewer}']) {
     check(`SharedScreen.tsx: містить ${x}`, sh.includes(x));
   }
+  check('SharedScreen.tsx: без «Картинок тут ще немає.»', !sh.includes('Картинок тут ще немає.'));
+  check("SharedScreen.tsx: без 'white' / 'black' / rgb(", !/'white'|'black'|rgb\(/.test(sh));
   check('SharedScreen.tsx: без AsyncStorage / SecureStore / expo-file-system', !/AsyncStorage|SecureStore|expo-file-system/.test(sh));
   const info = read('src/screens/ChatInfoScreen.tsx');
   for (const x of ["'Медіа'", "'Файли'", "'Посилання'", "'/chat-shared/'", 'images-outline', 'document-outline', 'link-outline']) {

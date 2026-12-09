@@ -1,6 +1,6 @@
 // MM-7h5 Т1 (Л7, Л9): ядро «Медіа · Файли · Посилання». Запуск: node --experimental-strip-types tests/shared.test.ts
 import {
-  fileMeta, groupByMonth, linkRows, mergeShared, monthLabel, parseShared, toAttachment, type SharedFile, type SharedLink,
+  fileMeta, groupByMonth, isVideoItem, linkRows, mediaPlan, mergeShared, monthLabel, parseShared, toAttachment, type SharedFile, type SharedLink,
 } from '../src/messenger/sharedCore.ts';
 
 let pass = 0;
@@ -64,6 +64,19 @@ const day = (iso: string) => new Date(iso);
 check('fileMeta: розмір · автор · час', fileMeta({ ...FILE, created_at: day('2026-12-09T09:05:00').toISOString() }, now) === '2 КБ · Олена · 09:05');
 check('fileMeta: без автора — без зайвого « · »', fileMeta({ ...FILE, author: { id: null, name: null }, created_at: day('2026-12-09T09:05:00').toISOString() }, now) === '2 КБ · 09:05');
 check('fileMeta: без розміру й автора', fileMeta({ ...FILE, byte_size: null, author: { id: null, name: null }, created_at: 'x' }, now) === '');
+
+// MM-7h6 (Л4): isVideoItem, mediaPlan
+check('isVideoItem: video/mp4', isVideoItem({ mime_type: 'video/mp4' }));
+check('isVideoItem: регістр і параметри mime', isVideoItem({ mime_type: 'VIDEO/WebM; codecs=vp9' }));
+check('isVideoItem: пробіли', isVideoItem({ mime_type: ' video/3gpp ' }));
+check('isVideoItem: image/png — ні', !isVideoItem({ mime_type: 'image/png' }));
+check('isVideoItem: null — ні', !isVideoItem({ mime_type: null }));
+check('isVideoItem: application/video — ні', !isVideoItem({ mime_type: 'application/video' }));
+const M = (id: number, mime_type: string): SharedFile => ({ ...FILE, id, mime_type });
+const plan = mediaPlan([M(1, 'image/png'), M(2, 'video/mp4'), M(3, 'video/webm'), M(4, 'image/jpeg')]);
+check('mediaPlan: viewer — картинка, mp4, картинка у вхідному порядку, без webm', eq(plan.viewer.map((x) => x.id), [1, 2, 4]));
+check('mediaPlan: at картинки після webm = 2', plan.at.get(4) === 2 && plan.at.get(1) === 0 && plan.at.get(2) === 1);
+check('mediaPlan: webm — немає в at', !plan.at.has(3) && plan.at.size === 3);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

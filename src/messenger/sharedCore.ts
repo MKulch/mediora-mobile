@@ -1,7 +1,7 @@
 // MM-7h5 (Л7): чисте ядро «Медіа · Файли · Посилання» розмови — розбір GET /conversations/:id/shared (§5.11.1),
 // посилання з тексту, групи за місяцями, злиття сторінок, підпис файлу. Без react-native / expo: tests/shared.test.ts.
 import { timeLabel } from './messengerCore.ts';
-import { safeHref, splitLinks } from './richText.ts';
+import { isPlayableVideo, safeHref, splitLinks } from './richText.ts';
 import { fileSize, type Attachment } from './threadCore.ts';
 
 export type SharedKind = 'media' | 'files' | 'links';
@@ -91,6 +91,25 @@ export function mergeShared<T extends { id: number }>(a: readonly T[], b: readon
 
 export function toAttachment(f: SharedFile): Attachment {
   return { id: f.id, mime_type: f.mime_type, original_filename: f.original_filename, byte_size: f.byte_size };
+}
+
+// MM-7h6 (Л2): відео в «Медіа» — як сервер (МП-8b): головний тип mime до «;», без пробілів і регістру, починається з video/.
+export function isVideoItem(f: { mime_type: string | null }): boolean {
+  return (f.mime_type ?? '').split(';')[0].trim().toLowerCase().startsWith('video/');
+}
+
+// У переглядач — картинки й відео, яке телефон програє (порядок вхідний); at: id елемента → індекс у viewer.
+// Непрогравне відео (webm, 3gpp…) — поза viewer і at: його відкриває системний застосунок.
+export function mediaPlan(items: readonly SharedFile[]): { viewer: Attachment[]; at: Map<number, number> } {
+  const viewer: Attachment[] = [];
+  const at = new Map<number, number>();
+  for (const f of items) {
+    const a = toAttachment(f);
+    if (isVideoItem(f) && !isPlayableVideo(a)) continue;
+    at.set(f.id, viewer.length);
+    viewer.push(a);
+  }
+  return { viewer, at };
 }
 
 export function fileMeta(f: SharedFile, now: Date): string {
