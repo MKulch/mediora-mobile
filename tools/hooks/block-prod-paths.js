@@ -54,8 +54,45 @@ const PROD_CONF_RE = /PROD_PG_[A-Z]|prodConnConfig/;
 
 // ── (в) ЖИВІ зовнішні системи. Не блокуємо (робота з ними легітимна), але питаємо
 // власника: живий виклик має наслідки поза цією машиною (стоп-точки правила 148).
-// Перелік — у guard-config.json (liveSystems: [{ "re": "...", "name": "..." }]).
-const LIVE_SYSTEMS = (GUARD.liveSystems || []).map((s) => ({ re: new RegExp(s.re, 'i'), name: s.name }));
+// Перелік — у guard-config.json (liveSystems: [{ "kind": "domain|tool", "re": "...", "name": "..." }]).
+// MM-ops2: kind "domain" питає лише разом зі справжнім мережевим викликом (liveNetRegex) у тій самій
+// команді; kind "tool" — за назвою в команді без тіл heredoc; kind відсутній чи невідомий — за згадкою.
+const LIVE_SYSTEMS = (GUARD.liveSystems || []).map((s) => ({ re: new RegExp(s.re, 'i'), name: s.name, kind: s.kind }));
+const LIVE_NET_RE = (function () {
+  try { return GUARD.liveNetRegex ? new RegExp(GUARD.liveNetRegex, 'i') : null; } catch (e) { return null; }
+})();
+
+// Тіла heredoc (<<EOF, <<'EOF', <<"EOF", <<-EOF) прибираються; рядок з << лишається.
+// Незакритий heredoc — команда БЕЗ змін (запасна сторона — питати). Кілька heredoc — усі.
+function stripHeredocBodies(cmd) {
+  const lines = String(cmd).split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i++];
+    out.push(line);
+    const opener = /(?<!<)<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
+    let m;
+    while ((m = opener.exec(line)) !== null) {
+      const dash = m[1] === '-';
+      const tag = m[3];
+      let closed = false;
+      while (i < lines.length) {
+        const l = lines[i++].replace(/\r$/, '');
+        if ((dash ? l.replace(/^\t+/, '') : l) === tag) { out.push(l); closed = true; break; }
+      }
+      if (!closed) return cmd;
+    }
+  }
+  return out.join('\n');
+}
+
+function liveHit(s, command, stripped) {
+  if (!s.re.test(command)) return false;
+  if (s.kind === 'tool') return s.re.test(stripped);
+  if (s.kind === 'domain' && LIVE_NET_RE) return LIVE_NET_RE.test(command);
+  return true;
+}
 
 const DENY_MESSAGE =
   'ЗАБЛОКОВАНО хуком block-prod-paths: операція чіпає прод або чуже робоче дерево ' +
@@ -177,7 +214,8 @@ function main() {
   if (hit(PROD_HOST_RE, command) || PROD_CONF_RE.test(command)) deny(PROD_READ_HINT);
   if (hit(FOREIGN_REPO_RE, command) && !isForeignRead(command)) deny(FOREIGN_HINT);
 
-  const live = LIVE_SYSTEMS.find((s) => s.re.test(command));
+  const stripped = stripHeredocBodies(command);
+  const live = LIVE_SYSTEMS.find((s) => liveHit(s, command, stripped));
   if (live) {
     ask(
       'Команда згадує живу зовнішню систему: ' + live.name + '. ' +

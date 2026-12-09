@@ -10,7 +10,7 @@ const HOOK = path.join(__dirname, 'block-prod-paths.js');
 let pass = 0;
 let fail = 0;
 function check(name, ok, extra) {
-  if (ok) { pass++; return; }
+  if (ok) { pass++; if (process.env.HOOK_TEST_VERBOSE) console.log('PASS: ' + name); return; }
   fail++;
   console.log('FAIL: ' + name + (extra ? ' — ' + extra : ''));
 }
@@ -20,8 +20,7 @@ function run(stdin) {
   return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
 }
 function input(tool, cmdOrPath) {
-  const ti = tool === 'Write' || tool === 'Edit' ? { file_path: cmdOrPath } : { command: cmdOrPath };
-  return JSON.stringify({ tool_name: tool, tool_input: ti });
+  const ti = tool === 'Write' || tool === 'Edit' ? { file_path: cmdOrPath } : { command: cmdOrPath };  return JSON.stringify({ tool_name: tool, tool_input: ti });
 }
 function expectDeny(tool, cmd) {
   const r = run(input(tool, cmd));
@@ -156,6 +155,42 @@ for (const c of ['eas build -p android --profile preview', 'npx eas-cli build --
   'curl https://fcm.googleapis.com/v1/projects/x/messages:send', 'curl https://exp.host/--/api/v2/push/send', 'npx firebase deploy']) {
   expectAsk('Bash', c);
 }
+
+// ── MM-ops2: домен питає лише з мережевим викликом; інструмент — не коли він лише в тілі heredoc.
+const OPS2_ALLOW = [
+  // а1 (картка 1 MM-7h8)
+  "cat > /c/Temp/MM/MM-7h8_rtcheck.ts <<'EOF'\n" +
+    "import { splitLinks } from 'C:/Work/mediora-mobile/src/messenger/richText.ts';\n" +
+    "for (const s of ['example.com', 'Сайт: medias.com.ua/price?x=1.', 'user@mail.com']) console.log(JSON.stringify(s), JSON.stringify(splitLinks(s)));\n" +
+    'EOF\n' +
+    'node --experimental-strip-types /c/Temp/MM/MM-7h8_rtcheck.ts',
+  // а2 (картка 2 MM-7h8)
+  'f=docs/STATE.md && node -e \'const fs=require("fs");const f=process.argv[1];let s=fs.readFileSync(f,"utf8");const lines=s.split("\\n");const i=lines.findIndex(l=>l.startsWith("- Наступний крок:"));lines[i]="- Наступний крок: у бульбашці «medias.com.ua» — посилання";fs.writeFileSync(f,lines.join("\\n"))\' "$f"',
+  'grep -rn "mediora-crm.app" src', // а3
+  "echo 'див. https://mediora-crm.app/x' > /c/Temp/MM/a.txt", // а4
+  "cat > /c/Temp/MM/n.md <<'EOF'\nЗбірка: eas build -p android --profile development\nEOF", // а5
+  "git commit -m 'MM-x: посилання medias.com.ua' -- docs/STATE.md", // а6
+  'node -e \'console.log("expo.dev".startsWith("expo"))\'', // а7
+  // додатково: межі слів і кілька heredoc
+  'node -e \'require("fs").openSync("x"); console.log("medias.com.ua restart fetched")\'',
+  "cat > a.txt <<-EOF\n\tfastlane pilot\n\tEOF\ncat > b.txt <<\"END\"\nnpx eas-cli build\nEND",
+];
+const OPS2_ASK = [
+  ['Bash', 'curl https://mediora-crm.app/api/status'], // к1
+  ['Bash', 'curl -s https://telescope-api.medias.com.ua/x'], // к2
+  ['Bash', 'node -e \'fetch("https://mediora-crm.app/api/status").then(r=>console.log(r.status))\''], // к3
+  ['Bash', "cat > /c/Temp/MM/p.js <<'EOF'\nfetch('https://exp.host/--/api/v2/push/send', { method: 'POST' })\nEOF\nnode /c/Temp/MM/p.js"], // к4
+  ['Bash', 'echo "npx eas-cli build -p android"'], // к5
+  ['Bash', "cat > /c/Temp/MM/u.sh <<'EOF'\nx\neas build -p android"], // к6 незакритий heredoc
+  ['PowerShell', 'Invoke-WebRequest https://mediora-crm.app/api/status'], // к7
+  ['Bash', 'wget -qO- https://play.googleapis.com/x'], // к8
+  ['Bash', 'git ls-remote https://medias.com.ua/x.git'], // к9
+  ['Bash', 'ssh user@telescope.medias.com.ua uptime'], // к10
+  ['Bash', 'npx firebase deploy'], ['Bash', 'eas whoami'], // к11
+  ['PowerShell', '(New-Object System.Net.WebClient).DownloadString("https://mediora-crm.app/x")'],
+];
+for (const c of OPS2_ALLOW) expectAllow('Bash', c);
+for (const [t, c] of OPS2_ASK) expectAsk(t, c);
 
 // ── Прод-база й хост білінгу (Р5): дев проходить, прод — deny.
 expectDeny('Bash', 'psql -d billing_center -c "select 1"');
