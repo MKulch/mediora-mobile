@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { ApiError } from '../api/http';
+import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { dismissChat } from '../push/tray';
 import { onLive } from './liveBus';
@@ -94,6 +95,8 @@ const REVEAL_LIMIT = 100;
 export function useThread(id: number | null, isGroup = false): ThreadState & ThreadApi {
   const { session, state: auth } = useSession();
   const meId = auth.kind === 'signedIn' ? auth.user.id : null;
+  // MM-7h4 (Л14): зовнішньому read-state закрито (§5.14.3) — без позначок «прочитано» і читачів.
+  const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const { markReadLocal, reloadQuiet } = useMessenger();
   const [state, setState] = useState<ThreadState>(LOADING);
   const stateRef = useRef(state);
@@ -165,11 +168,13 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       sinceMark.current = initialSince(p.messages);
       mark(id, messages, p.lastReadId);
       // «Прочитано» колег — best-effort: збій — без позначок.
-      session.authed((t) => getReadState(t, id)).then((rs) => {
-        if (g !== gen.current) return;
-        setReads(readMap(rs, meId));
-        setReaders(readerInfo(rs, meId));
-      }, () => {});
+      if (!external) {
+        session.authed((t) => getReadState(t, id)).then((rs) => {
+          if (g !== gen.current) return;
+          setReads(readMap(rs, meId));
+          setReaders(readerInfo(rs, meId));
+        }, () => {});
+      }
     }, (e: unknown) => {
       if (g !== gen.current) return;
       fetching.current = false;
@@ -177,7 +182,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       if (cached) return;
       setState({ ...LOADING, status: 'error', error: e instanceof ApiError ? e.code : 'unknown' });
     });
-  }, [id, session, mark, meId]);
+  }, [id, session, mark, meId, external]);
 
   useEffect(() => {
     reload();
@@ -306,13 +311,15 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
 
   // MM-7f (Л5): подія read від людини, якої немає серед читачів, — тихо перечитати read-state (не частіше разу на 10 с).
   const refreshReaders = useCallback(() => {
-    if (id === null || Date.now() - readersAt.current < 10000) return;
+    if (external || id === null || Date.now() - readersAt.current < 10000) return;
     readersAt.current = Date.now();
     const g = gen.current;
-    session.authed((t) => getReadState(t, id)).then((rs) => {
-      if (g === gen.current) setReaders(readerInfo(rs, meId));
-    }, () => {});
-  }, [id, session, meId]);
+    if (!external) {
+      session.authed((t) => getReadState(t, id)).then((rs) => {
+        if (g === gen.current) setReaders(readerInfo(rs, meId));
+      }, () => {});
+    }
+  }, [id, session, meId, external]);
   const refreshRef = useRef(refreshReaders);
   refreshRef.current = refreshReaders;
 

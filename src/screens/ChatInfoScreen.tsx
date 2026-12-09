@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { ApiError } from '../api/http';
+import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { convError, membersLabel, parseOpened, peopleCount, type ConvErrorKind, type Person } from '../messenger/conversationCore';
@@ -33,7 +34,9 @@ const failText = (kind: ConvErrorKind, e: unknown) => convError(
 export function ChatInfoScreen({ id }: { id: number | null }) {
   const theme = useTheme();
   const c = theme.colors;
-  const { session } = useSession();
+  const { session, state: auth } = useSession();
+  // MM-7h4 (Л14): зовнішньому пошук, додати / прибрати учасників і вихід закриті (§5.14.3) — рядків немає.
+  const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const { conversations, reloadQuiet } = useMessenger();
   const chat = id === null ? undefined : conversations?.find((x) => x.id === id);
   const isGroup = chat ? chat.type !== 'direct' : false;
@@ -136,11 +139,13 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
           {other?.position ? <AppText variant="body" color="textMuted" style={styles.textCenter}>{other.position}</AppText> : null}
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Пошук у розмові" onPress={() => router.push('/search?c=' + cid)}
-          style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
-          <Ionicons name="search-outline" size={24} color={c.accentText} />
-          <AppText variant="body" color="accentText" style={styles.fill}>Пошук у розмові</AppText>
-        </Pressable>
+        {!external ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Пошук у розмові" onPress={() => router.push('/search?c=' + cid)}
+            style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
+            <Ionicons name="search-outline" size={24} color={c.accentText} />
+            <AppText variant="body" color="accentText" style={styles.fill}>Пошук у розмові</AppText>
+          </Pressable>
+        ) : null}
         <View style={[styles.row, styles.touch, { gap: theme.space.md }]}>
           <AppText variant="body" style={styles.fill}>Сповіщення</AppText>
           <Switch value={!muted} onValueChange={(v) => toggle('muted', !v)} accessibilityLabel="Сповіщення" {...switchProps} />
@@ -164,7 +169,7 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
               <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" />
             ) : (
               <>
-                {canManage ? (
+                {!external && canManage ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="Додати учасників" onPress={() => setAdding(true)}
                     style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
                     <Ionicons name="person-add-outline" size={24} color={c.accentText} />
@@ -176,7 +181,7 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
                 ))}
               </>
             )}
-            {data && !data.locked ? (
+            {!external && data && !data.locked ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Вийти з групи" onPress={leave}
                 style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
                 <Ionicons name="exit-outline" size={24} color={c.danger} />
@@ -191,7 +196,7 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
           title={person.name}
           rows={[
             { key: 'write', icon: 'chatbubble-outline', label: 'Написати особисто' },
-            ...(isGroup && canManage ? [{ key: 'remove' as const, icon: 'person-remove-outline' as const, label: 'Прибрати з групи', danger: true }] : []),
+            ...(!external && isGroup && canManage ? [{ key: 'remove' as const, icon: 'person-remove-outline' as const, label: 'Прибрати з групи', danger: true }] : []),
           ]}
           onAction={(a) => onPersonAction(person, a)}
           onClose={() => setPerson(null)}

@@ -11,6 +11,11 @@ export type User = {
   kind?: string;
 };
 
+// MM-7h4 (Л13): зовнішній (§5.14) — єдине місце перевірки; закритих йому маршрутів застосунок не кличе (§5.14.3).
+export function isExternal(user: Pick<User, 'kind'> | null | undefined): boolean {
+  return user?.kind === 'external';
+}
+
 export type StoredToken = { token: string; expires_at: string };
 
 export type LoginResponse = StoredToken & { user: User };

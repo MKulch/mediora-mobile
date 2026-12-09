@@ -566,5 +566,38 @@ check('MessageBubble.tsx: цитата — Pressable без HIDDEN', /\{m\.reply
 check('messengerApi.ts: searchMessages — encodeURIComponent(q.trim())',
   /messages\/search\?q=' \+ encodeURIComponent\(q\.trim\(\)\)/.test(read('src/messenger/messengerApi.ts')));
 
+// MM-7h4 А (Л13, Л14): зовнішній не кличе закритих маршрутів — кожне входження під `!external` у межах `back` рядків вище.
+function guarded(file: string, text: string, needle: string, back: number): void {
+  const lines = text.split('\n');
+  const at = lines.map((l, i) => (l.includes(needle) ? i : -1)).filter((i) => i >= 0);
+  check(`${file}: ${needle} є`, at.length > 0);
+  for (const i of at) {
+    check(`${file}:${i + 1}: ${needle} — під !external`, lines.slice(Math.max(0, i - back), i + 1).some((l) => l.includes('!external')));
+  }
+}
+check('useThread.ts: isExternal(', useThreadSrc.includes('isExternal(auth.user)'));
+check('useThread.ts: getReadState( — рівно 2', (useThreadSrc.match(/getReadState\(t/g) ?? []).length === 2);
+guarded('useThread.ts', useThreadSrc, 'getReadState(t', 3);
+const chatsSrc = read('src/screens/ChatsScreen.tsx');
+check('ChatsScreen.tsx: isExternal(', chatsSrc.includes('isExternal(auth.user)'));
+guarded('ChatsScreen.tsx', chatsSrc, 'accessibilityLabel="Пошук повідомлень"', 3);
+guarded('ChatsScreen.tsx', chatsSrc, 'accessibilityLabel="Нова група"', 1);
+const infoSrc = read('src/screens/ChatInfoScreen.tsx');
+check('ChatInfoScreen.tsx: isExternal(', infoSrc.includes('isExternal(auth.user)'));
+guarded('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Пошук у розмові"', 1);
+guarded('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Додати учасників"', 1);
+guarded('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Вийти з групи"', 1);
+guarded('ChatInfoScreen.tsx', infoSrc, "label: 'Прибрати з групи'", 0);
+hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from 'expo-router'"]);
+{
+  const all = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => 'src/' + f.replace(/\\/g, '/'))
+    .filter((f) => /\.tsx?$/.test(f) && f !== 'src/auth/session.ts').map((f) => [f, read(f)] as const)
+    .concat(ROUTES.map((f) => ['app/' + f, route[f]] as const));
+  const bad = all.filter(([, t]) => t.includes("=== 'external'")).map(([f]) => f);
+  check(`=== 'external' лише в session.ts (поза ним: ${bad.join(', ') || 'немає'})`, bad.length === 0);
+  check('session.ts: isExternal — рівно kind === external',
+    read('src/auth/session.ts').includes("return user?.kind === 'external';"));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

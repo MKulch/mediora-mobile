@@ -10,6 +10,7 @@ import {
   type ChatFilter, type Conversation, type WaitingTag,
 } from '../messenger/messengerCore';
 import { ApiError } from '../api/http';
+import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { convError, parseOpened, type ConvAction, type FoundUser } from '../messenger/conversationCore';
@@ -44,7 +45,9 @@ const TAGS: Record<WaitingTag, { label: string; bg: ColorName; fg: ColorName }> 
 
 export function ChatsScreen() {
   const theme = useTheme();
-  const { session } = useSession();
+  const { session, state: auth } = useSession();
+  // MM-7h4 (Л14): зовнішньому пошук повідомлень і група закриті (§5.14.3) — без лупи й «Нова група».
+  const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const c = theme.colors;
   const { conversations, loading, error, refresh, reloadQuiet, showWaiting, mentioned } = useMessenger();
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -206,15 +209,17 @@ export function ChatsScreen() {
             );
           })}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Пошук повідомлень"
-          onPress={() => router.push('/search')}
-          hitSlop={theme.space.xs}
-          style={({ pressed }) => [styles.icon, pressed ? styles.pressed : null]}
-        >
-          <Ionicons name="search" size={22} color={c.accentText} />
-        </Pressable>
+        {!external ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Пошук повідомлень"
+            onPress={() => router.push('/search')}
+            hitSlop={theme.space.xs}
+            style={({ pressed }) => [styles.icon, pressed ? styles.pressed : null]}
+          >
+            <Ionicons name="search" size={22} color={c.accentText} />
+          </Pressable>
+        ) : null}
         </View>
       </TabHeader>
       <View style={styles.fill}>
@@ -242,7 +247,7 @@ export function ChatsScreen() {
           confirmLabel={(n) => (n > 0 ? 'Далі (' + n + ')' : 'Далі')}
           onConfirm={picker === 'direct' ? openPerson : pickGroup}
           onClose={() => setPicker(null)}
-          lead={picker === 'direct' ? (
+          lead={!external && picker === 'direct' ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Нова група" onPress={() => setPicker('group')}
               style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
               <Ionicons name="people-outline" size={24} color={c.accentText} />

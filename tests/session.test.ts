@@ -2,7 +2,7 @@
 // Запуск: node --experimental-strip-types tests/session.test.ts
 import { fromSignInError, fromSignInResponse } from '../src/auth/googleResult.ts';
 import { loginErrorText } from '../src/auth/messages.ts';
-import { Session, toFailure } from '../src/auth/session.ts';
+import { isExternal, Session, toFailure } from '../src/auth/session.ts';
 import type { AuthApi, LoginResponse, StoredToken, TokenStore, User } from '../src/auth/session.ts';
 
 let pass = 0;
@@ -296,6 +296,14 @@ async function main(): Promise<void> {
     }
   }
 }
+
+// MM-7h4 (Л13): ознака зовнішнього — рівно kind === 'external'.
+check('isExternal: external → true', isExternal({ kind: 'external' }));
+check('isExternal: staff → false', !isExternal({ kind: 'staff' }));
+check('isExternal: без kind → false', !isExternal({}));
+check('isExternal: null → false', !isExternal(null));
+check('isExternal: undefined → false', !isExternal(undefined));
+check('isExternal: External (регістр) → false', !isExternal({ kind: 'External' }));
 
 main().then(
   () => {
