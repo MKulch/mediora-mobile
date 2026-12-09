@@ -256,7 +256,8 @@ for (const s of ['keyboardDidShow', 'keyboardDidHide', 'keyboardWillShow', 'keyb
 has('ChatScreen.tsx', ['background="chatBg"', 'c.bubbleIn', 'bubbleInMuted']);
 check('ChatScreen.tsx: без bubbleOther', !src['ChatScreen.tsx'].includes('bubbleOther'));
 // MM-7c2 (Л8): серії й аватари в нитці, аватар і назва в заголовку.
-has('ChatScreen.tsx', ['headerTitle', 'useMedioraImage(', '<Avatar', 'item.last', 'accessibilityRole="header" accessibilityLabel={title}',
+// MM-7h2 (Л5): заголовок став кнопкою «Про розмову» — назва і кількість для читача екрана (було: header з accessibilityLabel={title}).
+has('ChatScreen.tsx', ['headerTitle', 'useMedioraImage(', '<Avatar', 'item.last', "accessibilityLabel={subtitle ? title + ', ' + subtitle : title}",
   'numberOfLines={1}', 'm.author.avatar_url']);
 
 // MM-7d (Л15): реальний час — потік, нитка, список, шторка.
@@ -452,6 +453,39 @@ check('src: Clipboard / expo-clipboard — лише в ChatScreen.tsx', SRC_ALL.
   const p = f.replace(/\\/g, '/');
   return p === 'screens/ChatScreen.tsx' || !/Clipboard|expo-clipboard/.test(read('src/' + p));
 }));
+
+// MM-7h2 А (Л5–Л7): кількість учасників у заголовку, дії з чатом у списку, маршрути керування розмовою.
+const chat7h2 = read('src/screens/ChatScreen.tsx');
+for (const s of ['useParticipants(', 'membersLabel(', "'/chat-info/'", 'accessibilityHint="Про розмову"', 'accessibilityRole="button"',
+  'color="textMuted" numberOfLines={1}>{subtitle}', 'peopleCount(']) {
+  check(`ChatScreen.tsx (MM-7h2): містить ${s}`, chat7h2.includes(s));
+}
+check('ChatScreen.tsx (MM-7h2): ChatTitle — Pressable, не View-header',
+  /function ChatTitle[\s\S]*?<Pressable[\s\S]*?accessibilityRole="button"/.test(chat7h2)
+  && !chat7h2.includes('<View accessible accessibilityRole="header" accessibilityLabel={title}'));
+check('ChatScreen.tsx (MM-7h2): учасники лише для групи', chat7h2.includes('useParticipants(id, isGroup)'));
+has('ChatsScreen.tsx', ['onLongPress', 'delayLongPress={350}', "'Дії з розмовою'", "{ name: 'actions'", '<ChatActions', 'setPinned(', 'setMuted(',
+  'reloadQuiet()', "convError('settings'", 'color="danger" accessibilityLiveRegion="polite"', '4000', 'busy.current', "router.push('/chat-info/'"]);
+check('ChatsScreen.tsx: onPressIn у рядку й картці лишився (2)', (src['ChatsScreen.tsx'].match(/onPressIn=\{\(\) => prefetchThread\(/g) ?? []).length === 2);
+has('ChatActions.tsx', ["'Закріпити'", "'Відкріпити'", "'Вимкнути звук'", "'Увімкнути звук'", "'Про розмову'", 'label="Скасувати"', '<Modal',
+  'onRequestClose', 'chatActions(chat)', "'pin-outline'", "'notifications-off-outline'", "'notifications-outline'", "'information-circle-outline'",
+  'accessibilityRole="header"', 'numberOfLines={1}', 'minHeight: minTouch', 'c.scrim']);
+const api7h2 = read('src/messenger/messengerApi.ts');
+for (const s of ["'PUT'", '/mute', '/pin', '/participants', '/leave', 'users/search?q=', "type: 'direct'", 'user_ids', 'encodeURIComponent(q.trim())']) {
+  check(`messengerApi.ts (MM-7h2): містить ${s}`, api7h2.includes(s));
+}
+check('messengerApi.ts: без /title і /avatar', !api7h2.includes('/title') && !api7h2.includes('/avatar'));
+const conv7h2 = read('src/messenger/conversationCore.ts');
+check('conversationCore.ts: без react-native', !conv7h2.includes('react-native'));
+check('conversationCore.ts: без expo', !/['"]expo/.test(conv7h2));
+const part7h2 = read('src/messenger/useParticipants.ts');
+for (const s of ['session.authed(', 'gen.current', 'onLive(', "'participants_changed'", "'conversation_updated'", "convError('load'", 'data.id === id']) {
+  check(`useParticipants.ts: містить ${s}`, part7h2.includes(s));
+}
+check('useParticipants.ts: без диска (AsyncStorage / FileSystem / SecureStore)', !/AsyncStorage|FileSystem|SecureStore|putThread/.test(part7h2));
+for (const f of ['messenger/conversationCore.ts', 'messenger/useParticipants.ts', 'screens/ChatActions.tsx']) {
+  check(`${f}: без console.`, !read('src/' + f).includes('console.'));
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

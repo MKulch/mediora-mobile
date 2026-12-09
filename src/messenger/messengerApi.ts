@@ -75,6 +75,39 @@ export function getReadState(token: string, id: number): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/read-state', { token });
 }
 
+// MM-7h2 (Л3): керування розмовою (§5.11, наявні маршрути); назви й картинки групи в застосунку немає (§5.11.1).
+export function getParticipants(token: string, id: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/participants', { token });
+}
+
+export function setMuted(token: string, id: number, muted: boolean): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/mute', { method: 'PUT', token, body: { muted } });
+}
+
+export function setPinned(token: string, id: number, pinned: boolean): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/pin', { method: 'PUT', token, body: { pinned } });
+}
+
+export function addParticipants(token: string, id: number, userIds: readonly number[]): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/participants', { method: 'POST', token, body: { user_ids: [...userIds] } });
+}
+
+export function removeParticipant(token: string, id: number, userId: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/participants/' + userId, { method: 'DELETE', token });
+}
+
+export function leaveConversation(token: string, id: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/leave', { method: 'POST', token });
+}
+
+export function openDirect(token: string, userId: number): Promise<unknown> {
+  return request('/api/mediora/conversations', { method: 'POST', token, body: { type: 'direct', user_id: userId } });
+}
+
+export function searchUsers(token: string, q: string): Promise<unknown> {
+  return request('/api/mediora/users/search?q=' + encodeURIComponent(q.trim()), { token });
+}
+
 export function sendTyping(token: string, id: number): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/typing', { method: 'POST', token });
 }

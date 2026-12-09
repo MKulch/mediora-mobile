@@ -21,6 +21,8 @@ import { pickFiles, pickMedia, takePhoto } from '../media/pick';
 import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
 import { fileSize, maxId, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
+import { membersLabel, peopleCount } from '../messenger/conversationCore';
+import { useParticipants } from '../messenger/useParticipants';
 import { setOpenChat } from '../push/tray';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -47,6 +49,9 @@ export function ChatScreen({ id }: { id: number | null }) {
   const title = chat?.title || 'Розмова';
   const isGroup = chat ? chat.type !== 'direct' : false;
   const t = useThread(id, isGroup);
+  // MM-7h2 (Л5): у групі під назвою — кількість людей (без асистента); особиста — без запиту учасників.
+  const members = useParticipants(id, isGroup);
+  const subtitle = isGroup && members.data ? membersLabel(peopleCount(members.data.people)) : null;
   // MM-7g2 (Л3): розмова у фокусі — пуш про неї не показується; втрата фокуса чи демонтаж — скинути (якщо досі ця).
   useFocusEffect(useCallback(() => {
     if (id === null) return undefined;
@@ -264,7 +269,8 @@ export function ChatScreen({ id }: { id: number | null }) {
 
   return (
     <Screen insets="bottom" keyboard background="chatBg">
-      <Stack.Screen options={{ title, headerTitle: () => <ChatTitle title={title} avatarUrl={chat?.avatar_url ?? null} colorKey={chat?.id} /> }} />
+      <Stack.Screen options={{ title, headerTitle: () => <ChatTitle title={title} subtitle={subtitle} avatarUrl={chat?.avatar_url ?? null} colorKey={chat?.id}
+        onPress={id === null ? undefined : () => router.push('/chat-info/' + id)} /> }} />
       {body}
       {t.status === 'ready' ? (
         <View style={{ gap: theme.space.sm, paddingTop: theme.space.sm }}>
@@ -423,17 +429,30 @@ function badge(f: Picked): { kind: FileKind; label: string } {
   return { kind: k.kind, label: k.label };
 }
 
-// MM-7c2 (Л7): заголовок розмови — аватар і назва; для читача екрана — лише назва як заголовок.
-function ChatTitle({ title, avatarUrl, colorKey }: { title: string; avatarUrl: string | null; colorKey: number | undefined }) {
+// MM-7c2 (Л7): заголовок розмови — аватар і назва.
+// MM-7h2 (Л5): кнопка «Про розмову»; у групі під назвою — кількість учасників; для читача — назва і кількість.
+function ChatTitle({ title, subtitle, avatarUrl, colorKey, onPress }: {
+  title: string; subtitle: string | null; avatarUrl: string | null; colorKey: number | undefined; onPress?(): void;
+}) {
   const theme = useTheme();
   const src = useMedioraImage(avatarUrl);
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={title} style={[styles.row, styles.shrink, { gap: theme.space.sm }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? title + ', ' + subtitle : title}
+      accessibilityHint="Про розмову"
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [styles.row, styles.shrink, styles.textButton, { gap: theme.space.sm }, pressed ? styles.pressed : null]}
+    >
       <View {...HIDDEN}>
         <Avatar size={32} name={title} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={colorKey} />
       </View>
-      <AppText variant="subtitle" numberOfLines={1} style={styles.shrink} {...HIDDEN}>{title}</AppText>
-    </View>
+      <View style={styles.shrink} {...HIDDEN}>
+        <AppText variant="subtitle" numberOfLines={1}>{title}</AppText>
+        {subtitle ? <AppText variant="caption" color="textMuted" numberOfLines={1}>{subtitle}</AppText> : null}
+      </View>
+    </Pressable>
   );
 }
 

@@ -2,15 +2,18 @@
 // MM-7b (Л7ґ): рядок і картка смуги відкривають розмову `/chat/<id>`.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import {
   badgeText, filterConversations, lastTime, previewText, rowLabel, timeLabel, waitingList,
   type ChatFilter, type Conversation, type WaitingTag,
 } from '../messenger/messengerCore';
+import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
+import { convError, type ConvAction } from '../messenger/conversationCore';
+import { setMuted, setPinned } from '../messenger/messengerApi';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { prefetchThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
@@ -19,6 +22,7 @@ import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { ChatActions } from './ChatActions';
 import { TabHeader } from './TabHeader';
 
 const FILTERS: { value: ChatFilter; label: string }[] = [
@@ -37,11 +41,35 @@ export function ChatsScreen() {
   const theme = useTheme();
   const { session } = useSession();
   const c = theme.colors;
-  const { conversations, loading, error, refresh, showWaiting, mentioned } = useMessenger();
+  const { conversations, loading, error, refresh, reloadQuiet, showWaiting, mentioned } = useMessenger();
   const [filter, setFilter] = useState<ChatFilter>('all');
   const list = useMemo(() => filterConversations(conversations ?? [], filter), [conversations, filter]);
   const waiting = useMemo(() => waitingList(conversations ?? [], mentioned), [conversations, mentioned]);
   const now = new Date();
+  // MM-7h2 (Л6): один аркуш дій на екран; повторний тап, поки запит у польоті, — ігнорується; помилка — 4 с.
+  const [sheet, setSheet] = useState<Conversation | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (fail === null) return undefined;
+    const h = setTimeout(() => setFail(null), 4000);
+    return () => clearTimeout(h);
+  }, [fail]);
+  const onAction = (chat: Conversation, a: ConvAction) => {
+    setSheet(null);
+    if (a === 'info') {
+      router.push('/chat-info/' + chat.id);
+      return;
+    }
+    if (busy.current) return;
+    busy.current = true;
+    const call = a === 'pin' || a === 'unpin'
+      ? (t: string) => setPinned(t, chat.id, a === 'pin')
+      : (t: string) => setMuted(t, chat.id, a === 'mute');
+    session.authed(call).then(() => reloadQuiet(), (e: unknown) => {
+      setFail(convError('settings', e instanceof ApiError ? e.code : 'unknown', e instanceof ApiError && e.message !== e.code ? e.message : null));
+    }).finally(() => { busy.current = false; });
+  };
 
   let body;
   if (conversations === null && !error) {
@@ -62,6 +90,9 @@ export function ChatsScreen() {
   } else {
     const header = (
       <View style={{ gap: theme.space.md, paddingBottom: theme.space.sm }}>
+        {fail ? (
+          <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText>
+        ) : null}
         {error ? (
           <AppText variant="caption" color="textMuted" accessibilityLiveRegion="polite">
             {error === 'network'
@@ -105,7 +136,7 @@ export function ChatsScreen() {
         data={list}
         keyExtractor={(item) => String(item.id)}
         ListHeaderComponent={header}
-        renderItem={({ item }) => <ChatRow c={item} now={now} />}
+        renderItem={({ item }) => <ChatRow c={item} now={now} onActions={setSheet} />}
         ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border, marginLeft: 48 + theme.space.md }]} />}
         ListEmptyComponent={<Empty filter={filter} />}
         refreshControl={
@@ -146,11 +177,14 @@ export function ChatsScreen() {
         </View>
       </TabHeader>
       {body}
+      {sheet !== null ? (
+        <ChatActions chat={sheet} onAction={(a) => onAction(sheet, a)} onClose={() => setSheet(null)} />
+      ) : null}
     </Screen>
   );
 }
 
-function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
+function ChatRow({ c: chat, now, onActions }: { c: Conversation; now: Date; onActions(chat: Conversation): void }) {
   const theme = useTheme();
   const { session } = useSession();
   const c = theme.colors;
@@ -160,8 +194,12 @@ function ChatRow({ c: chat, now }: { c: Conversation; now: Date }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={rowLabel(chat, now)}
+      accessibilityActions={[{ name: 'actions', label: 'Дії з розмовою' }]}
+      onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'actions') onActions(chat); }}
       onPressIn={() => prefetchThread(session, chat.id)}
       onPress={() => router.push('/chat/' + chat.id)}
+      onLongPress={() => onActions(chat)}
+      delayLongPress={350}
       style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
     >
       <ChatAvatar chat={chat} size={48} />
