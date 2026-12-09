@@ -75,23 +75,40 @@ export function splitCode(body: string | null): CodePart[] {
   return out;
 }
 
-const LINK = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+// MM-7h8 (Л2): як веб і сервер Медіори (mentions.ts / conversationShared.js) — http(s), www і голий домен із закритого
+// переліку закінчень. Група 2 — голий домен цілком, група 3 — лише хост. Без прапорця u і \p{…} (Hermes).
+const BARE_TLD = '(?:com\\.ua|org\\.ua|net\\.ua|in\\.ua|kiev\\.ua|kyiv\\.ua|lviv\\.ua|ua|com|net|org|info|biz|io|eu|pl|de|dev|app|me|pro|online|shop|store|tech|site|cloud)';
+const LINK = new RegExp('(https?:\\/\\/[^\\s<>"\']+|www\\.[^\\s<>"\']+)|(((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){1,10}' + BARE_TLD
+  + ')(?![a-z0-9_@-]|\\.[a-z])(?::\\d{1,5})?(?:[/?#][^\\s<>"\']*)?)', 'gi');
 const TRAIL = '.,;:!?)]}>"\'';
+// Символ перед голим доменом, з яким це частина слова, пошти чи шляху, а не посилання.
+const GLUE = '._/\\@+%=~&*#$^|`-';
 const count = (s: string, ch: string) => s.split(ch).length - 1;
+// Літера чи цифра будь-якої абетки.
+const wordy = (ch: string | undefined) => !!ch && (/[0-9]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase());
 
 export function splitLinks(text: string): LinkPart[] {
   const out: LinkPart[] = [];
+  if (typeof text !== 'string' || !text) return out;
   let pos = 0;
-  for (const m of text.matchAll(LINK)) {
+  LINK.lastIndex = 0;
+  for (let m = LINK.exec(text); m; m = LINK.exec(text)) {
+    const at = m.index;
+    if (m[2] !== undefined) {
+      const prev = at > 0 ? text[at - 1] : undefined;
+      if ((prev !== undefined && (wordy(prev) || GLUE.includes(prev))) || wordy(text[at + m[3].length])) {
+        LINK.lastIndex = at + 1;
+        continue;
+      }
+    }
     let url = m[0];
     while (url && TRAIL.includes(url[url.length - 1])) {
       if (url.endsWith(')') && count(url, '(') >= count(url, ')')) break;
       url = url.slice(0, -1);
     }
     if (!url) continue;
-    const at = m.index ?? 0;
     if (at > pos) out.push({ type: 'text', value: text.slice(pos, at) });
-    out.push({ type: 'link', href: /^www\./i.test(url) ? 'https://' + url : url, value: url });
+    out.push({ type: 'link', href: /^https?:\/\//i.test(url) ? url : 'https://' + url, value: url });
     pos = at + url.length;
   }
   if (pos < text.length) out.push({ type: 'text', value: text.slice(pos) });

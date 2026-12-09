@@ -1,5 +1,5 @@
 // MM-7h5 (Л8): «Медіа · Файли · Посилання» розмови (з «Про розмову») — як панель «Файли» у вебі.
-// Сегменти вгорі, пошук (через 300 мс, лише остання відповідь — покоління), сторінки по 50 з before=next_before
+// Сегменти вгорі, пошук (через 400 мс з MM-7h8, лише остання відповідь — покоління), сторінки по 50 з before=next_before
 // (не дві одночасно), групи за місяцями, перехід до повідомлення. Дані — лише в пам'яті екрана (правило 400).
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
@@ -26,8 +26,15 @@ import { Screen } from '../ui/Screen';
 import { FileBadge } from './FileBadge';
 import { PhotoViewer } from './PhotoViewer';
 
-const PAUSE = 300;
+// MM-7h8 (Л3): пам'ять пар «вкладка + запит» (лише поки екран відкрито), тихе оновлення, пошук від 2 знаків,
+// «Посилання» по 30, догрузка лише після прокрутки людиною, час відповіді — у консоль Metro (лише __DEV__).
+const PAUSE = 400;
 const LIMIT = 50;
+const LINKS_LIMIT = 30;
+const MIN_QUERY = 2;
+const KEEP = 20;
+const limitFor = (k: SharedKind) => (k === 'links' ? LINKS_LIMIT : LIMIT);
+const pairKey = (k: SharedKind, query: string) => k + '\n' + query;
 const TABS: { key: SharedKind; label: string }[] = [
   { key: 'media', label: 'Медіа' }, { key: 'files', label: 'Файли' }, { key: 'links', label: 'Посилання' },
 ];
@@ -35,8 +42,8 @@ const EMPTY: Record<SharedKind, string> = {
   media: 'Фото й відео тут ще немає.', files: 'Файлів тут ще немає.', links: 'Посилань тут ще немає.',
 };
 
-type Data = { status: 'loading' } | { status: 'error'; text: string }
-  | { status: 'ready'; kind: SharedKind; items: (SharedFile | SharedLink)[]; nextBefore: number | null; hasMore: boolean };
+type Ready = { status: 'ready'; kind: SharedKind; key: string; items: (SharedFile | SharedLink)[]; nextBefore: number | null; hasMore: boolean };
+type Data = { status: 'loading' } | { status: 'error'; text: string } | Ready;
 
 // Клітинка сітки: заголовок місяця (на всю ширину, дві порожні поруч), картинка чи відео або порожнє доповнення рядка.
 // MM-7h6: індекс у переглядачі — з mediaPlan за id (непрогравне відео в переглядач не йде і індексів не зсуває).
@@ -62,8 +69,16 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   const [more, setMore] = useState(false);
   const [viewer, setViewer] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const gen = useRef(0);
   const loadingMore = useRef(false);
+  const firstPending = useRef(false);
+  const cache = useRef(new Map<string, Ready>());
+  const scrolled = useRef(false);
+  const missed = useRef(false);
+  // Запит з 1 знака не шлеться — показується повний список вкладки.
+  const eff = query.length >= MIN_QUERY ? query : '';
+  const curKey = pairKey(kind, eff);
 
   useEffect(() => {
     const h = setTimeout(() => setQuery(q.trim()), PAUSE);
@@ -76,37 +91,78 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     return () => clearTimeout(h);
   }, [note]);
 
-  // Зміна вкладки чи запиту — з нуля; нове покоління відкидає всі старі відповіді (і догрузку).
+  // Один запит /shared; у режимі розробки — рядок у консоль Metro: довжина запиту, без тексту й даних (правило 400).
+  const fetchPage = useCallback((cid: number, k: SharedKind, qq: string, before: number | null) => {
+    const t0 = Date.now();
+    return session.authed((t) => getShared(t, cid, k, { q: qq, before, limit: limitFor(k) })).then((raw) => {
+      const page = parseShared(k, raw);
+      if (__DEV__) console.log(`[shared] ${k} q=${qq.length} before=${before === null ? 'ні' : 'так'} ${page ? page.items.length : 0} елементів ${Date.now() - t0} мс`);
+      return page;
+    }, (e: unknown) => {
+      if (__DEV__) console.log(`[shared] ${k} q=${qq.length} before=${before === null ? 'ні' : 'так'} помилка ${Date.now() - t0} мс`);
+      throw e;
+    });
+  }, [session]);
+
+  const remember = (r: Ready) => {
+    const m = cache.current;
+    m.delete(r.key);
+    m.set(r.key, r);
+    while (m.size > KEEP) m.delete(m.keys().next().value as string);
+  };
+
+  // Зміна вкладки чи запиту: є в пам'яті — показ одразу й тихе оновлення; немає — лишається список тієї самої вкладки
+  // з тонким індикатором, повноекранне колесо — лише коли показати нічого. Нове покоління відкидає старі відповіді.
   const loadFirst = useCallback(() => {
     if (conversationId === null) return;
     const my = ++gen.current;
+    const k = kind;
+    const key = pairKey(k, eff);
+    const hit = cache.current.get(key);
     loadingMore.current = false;
+    firstPending.current = true;
+    scrolled.current = false;
+    missed.current = false;
     setMore(false);
-    setData({ status: 'loading' });
-    session.authed((t) => getShared(t, conversationId, kind, { q: query, limit: LIMIT })).then((raw) => {
+    setData((d) => hit ?? (d.status === 'ready' && d.kind === k ? d : { status: 'loading' }));
+    setBusy(!hit);
+    fetchPage(conversationId, k, eff, null).then((page) => {
       if (my !== gen.current) return;
-      const page = parseShared(kind, raw);
-      setData(page ? { status: 'ready', kind, items: page.items, nextBefore: page.nextBefore, hasMore: page.hasMore }
-        : { status: 'error', text: 'Не вдалося завантажити.' });
-    }, (e: unknown) => { if (my === gen.current) setData({ status: 'error', text: failText(e) }); });
-  }, [session, conversationId, kind, query]);
+      if (!page) {
+        if (!hit) setData({ status: 'error', text: 'Не вдалося завантажити.' });
+        return;
+      }
+      const next: Ready = { status: 'ready', kind: k, key, items: page.items, nextBefore: page.nextBefore, hasMore: page.hasMore };
+      remember(next);
+      setData(next);
+    }, (e: unknown) => {
+      if (my === gen.current && !hit) setData({ status: 'error', text: failText(e) });
+    }).finally(() => {
+      if (my !== gen.current) return;
+      firstPending.current = false;
+      setBusy(false);
+    });
+  }, [fetchPage, conversationId, kind, eff]);
 
   useEffect(() => { loadFirst(); }, [loadFirst]);
 
   const loadMore = () => {
-    if (conversationId === null || data.status !== 'ready' || data.kind !== kind || !data.hasMore || data.nextBefore === null
-      || loadingMore.current) return;
+    if (conversationId === null || data.status !== 'ready' || data.kind !== kind || data.key !== curKey || !data.hasMore
+      || data.nextBefore === null || loadingMore.current || firstPending.current) return;
+    // Як у вебі: наступна сторінка — лише після прокрутки людиною.
+    if (!scrolled.current) { missed.current = true; return; }
     const my = gen.current;
     const own = data.kind;
+    const ownKey = data.key;
     loadingMore.current = true;
     setMore(true);
-    const before = data.nextBefore;
-    session.authed((t) => getShared(t, conversationId, own, { q: query, before, limit: LIMIT })).then((raw) => {
-      if (my !== gen.current) return;
-      const page = parseShared(own, raw);
-      // MM-7h7 (Л2): догрузка дописує лише до сторінки свого kind.
-      setData((d) => (d.status === 'ready' && d.kind === own && page
-        ? { status: 'ready', kind: own, items: mergeShared(d.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore }
+    fetchPage(conversationId, own, eff, data.nextBefore).then((page) => {
+      if (my !== gen.current || !page) return;
+      const cur = cache.current.get(ownKey);
+      if (cur) remember({ ...cur, items: mergeShared(cur.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore });
+      // MM-7h7 (Л2): догрузка дописує лише до сторінки свого kind; MM-7h8 — і своєї пари «вкладка + запит».
+      setData((d) => (d.status === 'ready' && d.kind === own && d.key === ownKey
+        ? { ...d, items: mergeShared(d.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore }
         : d));
     }, () => {}).finally(() => {
       if (my !== gen.current) return;
@@ -115,13 +171,22 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     });
   };
 
+  // Перша прокрутка людиною; кінець списку, досягнутий без прокрутки, догружається з нею.
+  const onDrag = () => {
+    if (scrolled.current) return;
+    scrolled.current = true;
+    if (missed.current) { missed.current = false; loadMore(); }
+  };
+
   const side = theme.space.md;
   const gap = theme.space.xs;
   const tile = Math.floor((width - side * 2 - gap * 2) / 3);
   // MM-7h7 (Л2): після перемикання вкладки перший рендер ще має сторінку старого kind — її не малюємо (Render Error
   // на «Посиланнях»), поки ефект не поставив loading; показуємо завантаження.
-  const stale = data.status === 'ready' && data.kind !== kind;
-  const items = data.status === 'ready' && !stale ? data.items : [];
+  // MM-7h8: пара в пам'яті показується з першого ж рендеру після перемикання (без колеса).
+  const view: Data = (data.status === 'ready' && data.key === curKey ? null : cache.current.get(curKey)) ?? data;
+  const stale = view.status === 'ready' && view.kind !== kind;
+  const items = view.status === 'ready' && !stale ? view.items : [];
   const plan = useMemo(() => mediaPlan(kind === 'media' ? (items as SharedFile[]) : []), [kind, items]);
   const cells = useMemo(() => {
     if (kind !== 'media') return [];
@@ -147,17 +212,17 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   const footer = more ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined;
 
   let body;
-  if (data.status === 'loading' || stale) {
+  if (view.status === 'loading' || stale) {
     body = <ActivityIndicator size="large" color={c.accent} accessibilityLabel="Завантаження…" />;
-  } else if (data.status === 'error') {
+  } else if (view.status === 'error') {
     body = (
       <View style={{ gap: theme.space.md }}>
-        <AppText variant="body" color="danger" accessibilityLiveRegion="polite">{data.text}</AppText>
+        <AppText variant="body" color="danger" accessibilityLiveRegion="polite">{view.text}</AppText>
         <Button label="Спробувати ще" variant="secondary" onPress={loadFirst} />
       </View>
     );
-  } else if (items.length === 0 || (kind === 'links' && links.length === 0 && !data.hasMore)) {
-    body = <AppText variant="body" color="textMuted">{query ? 'Нічого не знайдено.' : EMPTY[kind]}</AppText>;
+  } else if (items.length === 0 || (kind === 'links' && links.length === 0 && !view.hasMore)) {
+    body = <AppText variant="body" color="textMuted">{eff ? 'Нічого не знайдено.' : EMPTY[kind]}</AppText>;
   } else if (kind === 'media') {
     body = (
       <FlatList
@@ -177,6 +242,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
             onMessage={() => goMessage(cid, item.f.message_id)} onFail={() => setNote('Не вдалося відкрити файл.')} />;
         }}
         onEndReached={loadMore}
+        onScrollBeginDrag={onDrag}
         onEndReachedThreshold={0.5}
         ListFooterComponent={footer}
       />
@@ -190,6 +256,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
         renderItem={({ item }) => <SharedFileRow f={item} meta={fileMeta(item, now)} onMessage={() => goMessage(cid, item.message_id)}
           onFail={() => setNote('Не вдалося відкрити файл.')} />}
         onEndReached={loadMore}
+        onScrollBeginDrag={onDrag}
         onEndReachedThreshold={0.5}
         ListFooterComponent={footer}
       />
@@ -217,6 +284,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
           </View>
         )}
         onEndReached={loadMore}
+        onScrollBeginDrag={onDrag}
         onEndReachedThreshold={0.5}
         ListFooterComponent={footer}
       />
@@ -255,6 +323,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
           }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
         />
         {note ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{note}</AppText> : null}
+        {busy && view.status === 'ready' && !stale ? <ActivityIndicator size="small" color={c.accent} accessibilityLabel="Завантаження…" /> : null}
         <View style={styles.fill}>{body}</View>
       </View>
       {viewer !== null && plan.viewer.length > 0 ? (

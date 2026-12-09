@@ -40,6 +40,11 @@ check('linkRows: msg — посилання на повідомлення', two[
 check('linkRows: www. → https://', linkRows([L('www.example.com')])[0]?.href === 'https://www.example.com');
 check('linkRows: javascript: — пропущено', eq(linkRows([L('javascript:alert(1) і ftp://x.ua')]), []));
 check('linkRows: без посилань → []', eq(linkRows([L('просто текст')]), []));
+// MM-7h8 (Л2): голий домен — один рядок; пошта — ні.
+{
+  const bare = linkRows([L('Прайс: medias.com.ua, пиши на a@b.com', 11)]);
+  check('linkRows: голий домен — один рядок', bare.length === 1 && bare[0].href === 'https://medias.com.ua' && bare[0].text === 'medias.com.ua');
+}
 // MM-7h7 (Л2): елемент «Медіа» / «Файлів» (без body) у linkRows — без винятку, 0 рядків.
 {
   let rows: unknown[] | null = null;

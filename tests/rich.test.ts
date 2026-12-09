@@ -41,6 +41,23 @@ check('посилання: дужка в адресі лишається', eq(sp
 check('посилання: javascript: — текст', eq(splitLinks('javascript:alert(1)'), [T('javascript:alert(1)')]));
 check('посилання: кирилиця поруч', eq(splitLinks('Сайт https://мій.укр/шлях, дякую'), [T('Сайт '), L('https://мій.укр/шлях'), T(', дякую')]));
 check('посилання: HTTP великими', eq(splitLinks('HTTP://X.UA!'), [L('HTTP://X.UA'), T('!')]));
+// MM-7h8 (Л2): голий домен — як у вебі й на сервері Медіори.
+check('голий домен: example.com → https://', eq(splitLinks('example.com'), [L('https://example.com', 'example.com')]));
+check('голий домен: шлях, крапка в кінці відрізана', eq(splitLinks('Сайт: medias.com.ua/price?x=1.'),
+  [T('Сайт: '), L('https://medias.com.ua/price?x=1', 'medias.com.ua/price?x=1'), T('.')]));
+check('голий домен: пошта — текст', eq(splitLinks('user@mail.com'), [T('user@mail.com')]));
+check('голий домен: звіт.pdf — текст', eq(splitLinks('звіт.pdf'), [T('звіт.pdf')]));
+check('голий домен: 1.5 — текст', eq(splitLinks('1.5'), [T('1.5')]));
+check('голий домен: abc.comx — текст', eq(splitLinks('abc.comx'), [T('abc.comx')]));
+check('голий домен: тест.com — текст', eq(splitLinks('тест.com'), [T('тест.com')]));
+check('голий домен: example.comд — текст', eq(splitLinks('example.comд'), [T('example.comд')]));
+check('голий домен: https://a.b — як було', eq(splitLinks('https://a.b'), [L('https://a.b')]));
+check('голий домен: www.x.y — як було', eq(splitLinks('www.x.y'), [L('https://www.x.y', 'www.x.y')]));
+check('голий домен: порт і дужки', eq(splitLinks('див. shop.example.org:8080/x, (site.io)'),
+  [T('див. '), L('https://shop.example.org:8080/x', 'shop.example.org:8080/x'), T(', ('), L('https://site.io', 'site.io'), T(')')]));
+check('голий домен: /path.com — текст', eq(splitLinks('/a/b.com'), [T('/a/b.com')]));
+check("splitLinks(''), не-рядок → []", eq(splitLinks(''), []) && eq(splitLinks(null as unknown as string), []));
+check('голий домен: двічі поспіль (lastIndex скинуто)', eq(splitLinks('a.ua'), splitLinks('a.ua')) && splitLinks('a.ua').length === 1);
 
 // parseForwarded
 const H = '· Олена · 01.12.2026 10:00\nТекст';

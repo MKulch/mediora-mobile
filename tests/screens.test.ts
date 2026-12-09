@@ -318,7 +318,9 @@ check('package.json: expo-video ~58.0.14', deps['expo-video'] === '~58.0.14');
 check('package.json: react-native-gesture-handler ~3.3.0', deps['react-native-gesture-handler'] === '~3.3.0');
 check('package.json: react-native-reanimated 4.7.1', deps['react-native-reanimated'] === '4.7.1');
 check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'] === '0.13.0');
-for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
+// MM-7h8 (Л3): виняток — заміри SharedScreen.tsx, лише рядком `if (__DEV__) console.log(`[shared] …`.
+const DEV_LOG = 'if (__DEV__) console.log(`[shared] ';
+for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(f === 'SharedScreen.tsx' ? src[f].split(DEV_LOG).join('') : src[f]));
 // MM-7f2 А (Л6): файли — відкрити чи поділитись.
 has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Не вдалося завантажити файл. Спробуй ще раз.',
   'attachmentPath(f.id, false)', "`Файл${k.name ? ` ${k.name}` : ''}: ${name}", 'accessibilityState={{ busy }}', 'minHeight: minTouch',
@@ -710,8 +712,9 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   check('ForwardSheet.tsx: зовнішньому на external_confirm_required — повтор з true без Alert',
     /external_confirm_required' && !confirmExternal\) \{[\s\S]{0,200}if \(external\) \{ void send\(target, true\); return; \}\s*Alert\.alert\('Цю розмову бачать люди клієнта'/.test(fwd));
   const sh = read('src/screens/SharedScreen.tsx');
-  for (const s of ["status: 'ready'; kind: SharedKind;", "{ status: 'ready', kind, items", 'data.kind !== kind', 'd.kind === own',
-    "data.status === 'loading' || stale"]) {
+  // MM-7h8: сторінка несе ключ пари, показ — через view (пам'ять екрана).
+  for (const s of ["status: 'ready'; kind: SharedKind;", "{ status: 'ready', kind: k, key, items", 'data.kind !== kind', 'd.kind === own',
+    "view.status === 'loading' || stale"]) {
     check(`SharedScreen.tsx: містить ${s}`, sh.includes(s));
   }
   const chat = read('src/screens/ChatScreen.tsx');
@@ -739,6 +742,33 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   }
   check('useThread.ts: повтор не шле o.body', !ut.includes('attempt(key, o.body'));
   check('sendCore.ts: Outgoing.wire', read('src/messenger/sendCore.ts').includes('  wire: string;'));
+}
+
+// MM-7h8 (Л3–Л4): «Посилання» швидше; реакції й «прочитали» одним рядком.
+{
+  const sh = read('src/screens/SharedScreen.tsx');
+  for (const s of ["const pairKey = (k: SharedKind, query: string) => k + '\\n' + query;", 'const curKey = pairKey(kind, eff);',
+    'cache.current.get(key)', 'useRef(new Map<string, Ready>())', 'const PAUSE = 400;', 'const LINKS_LIMIT = 30;',
+    "(k === 'links' ? LINKS_LIMIT : LIMIT)", 'const MIN_QUERY = 2;', 'query.length >= MIN_QUERY ? query : \'\'',
+    '<ActivityIndicator size="small"', 'onScrollBeginDrag={onDrag}', 'if (!scrolled.current) { missed.current = true; return; }',
+    'd.key === ownKey', 'data.key !== curKey', 'firstPending.current', 'if (my === gen.current && !hit)']) {
+    check(`SharedScreen.tsx (7h8): містить ${s}`, sh.includes(s));
+  }
+  check('SharedScreen.tsx: тонкий індикатор — над списком', sh.indexOf('<ActivityIndicator size="small"') < sh.indexOf('<View style={styles.fill}>{body}</View>'));
+  check('SharedScreen.tsx: onScrollBeginDrag на трьох списках', sh.split('onScrollBeginDrag={onDrag}').length - 1 === 3);
+  check('SharedScreen.tsx: заміри — лише під __DEV__ (2 рядки)', sh.split('console.').length - 1 === 2 && sh.split(DEV_LOG).length - 1 === 2);
+  check('SharedScreen.tsx: заміри без тексту запиту', !/\[shared\][^`]*\$\{qq\}/.test(sh) && !/\[shared\][^`]*\$\{query\}/.test(sh));
+  check('SharedScreen.tsx: без «LIMIT = 50» для посилань у getShared', !sh.includes('limit: LIMIT }'));
+  const mb = read('src/screens/MessageBubble.tsx');
+  const row = mb.indexOf('styles.under, indent');
+  const heads = mb.indexOf('<Heads ');
+  const pills = mb.indexOf('m.reactions.map(');
+  check('MessageBubble.tsx: один <Heads', mb.split('<Heads ').length - 1 === 1);
+  check('MessageBubble.tsx: Heads і реакції в одному рядку (реакції, потім Heads)', row > 0 && row < pills && pills < heads);
+  check('MessageBubble.tsx: рядок лише з реакціями чи «прочитали»', mb.includes('{m.reactions.length > 0 || (heads && heads.length > 0) ? ('));
+  check('MessageBubble.tsx: Heads притиснуто вправо', mb.includes('<Heads heads={heads} style={styles.push}') && mb.includes("push: { marginLeft: 'auto' }"));
+  check('MessageBubble.tsx: Heads не окремим рядком з indent', !mb.includes('<Heads heads={heads} style={indent}'));
+  check('MessageBubble.tsx: реакції стискаються', mb.includes('styles.wrap, styles.shrink'));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

@@ -5,7 +5,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useRef, useState } from 'react';
 import { Image } from 'expo-image';
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
@@ -191,9 +191,11 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
         ) : last || edited ? <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText> : null}
       </Pressable>
       </View>
-      {heads && heads.length > 0 ? <Heads heads={heads} style={indent} onPress={() => onHeads?.(m.id)} /> : null}
+      {/* MM-7h8 (Л4): один рядок під бульбашкою — реакції біля неї, «прочитали» справа (як «переглянуто» в Messenger). */}
+      {m.reactions.length > 0 || (heads && heads.length > 0) ? (
+        <View style={[styles.under, indent, { gap: theme.space.sm }, mine ? styles.underMine : styles.stretch]}>
       {m.reactions.length > 0 ? (
-        <View style={[styles.wrap, indent, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]}>
+        <View style={[styles.wrap, styles.shrink, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]}>
           {m.reactions.map((r) => (
             <Pressable
               key={r.glyph}
@@ -213,6 +215,9 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
           ))}
         </View>
       ) : null}
+          {heads && heads.length > 0 ? <Heads heads={heads} style={styles.push} onPress={() => onHeads?.(m.id)} /> : null}
+        </View>
+      ) : null}
       {viewer !== null && media.length > 0 ? (
         <PhotoViewer photos={media} index={Math.min(Math.max(viewer, 0), media.length - 1)} onClose={() => setViewer(null)} />
       ) : null}
@@ -221,7 +226,7 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
 }
 
 // MM-7f (Л5): до 3 мініаватарів (накладаються) і «+N»; зона натискання ≥ 48 — hitSlop.
-function Heads({ heads, style, onPress }: { heads: Reader[]; style: { marginLeft: number } | null; onPress(): void }) {
+function Heads({ heads, style, onPress }: { heads: Reader[]; style: ViewStyle | null; onPress(): void }) {
   const theme = useTheme();
   const shown = heads.slice(0, 3);
   const more = heads.length - shown.length;
@@ -427,6 +432,11 @@ const styles = StyleSheet.create({
   textCenter: { textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', maxWidth: '80%' },
+  // MM-7h8 (Л4): рядок під бульбашкою; чуже — на всю ширину, «прочитали» притиснуто вправо по верху; моє — праворуч.
+  under: { flexDirection: 'row', alignItems: 'flex-start' },
+  stretch: { alignSelf: 'stretch' },
+  underMine: { justifyContent: 'flex-end', maxWidth: '80%' },
+  push: { marginLeft: 'auto' },
   shrink: { flexShrink: 1 },
   clip: { overflow: 'hidden' },
   line: { flex: 1, height: StyleSheet.hairlineWidth },
