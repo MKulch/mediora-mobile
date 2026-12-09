@@ -1,6 +1,6 @@
 // MM-7h2 Т1 (Л7): ядро керування розмовою. Запуск: node --experimental-strip-types tests/conversation.test.ts
 import {
-  chatActions, convError, membersLabel, parseParticipants, parseUsers, peopleCount,
+  chatActions, convError, membersLabel, parseOpened, parseParticipants, parseUsers, peopleCount,
 } from '../src/messenger/conversationCore.ts';
 
 let pass = 0;
@@ -100,6 +100,16 @@ const FALL: [Parameters<typeof convError>[0], string][] = [
   ['search', 'Не вдалося знайти людей.'],
 ];
 for (const [k, s] of FALL) check(`convError: ${k} → «${s}»`, convError(k, 'server_error', null) === s);
+
+// MM-7h3 (Л4): нова розмова й група.
+check("convError: create → «Не вдалося створити групу.»", convError('create', 'x', null) === 'Не вдалося створити групу.');
+check('parseOpened: { id: 5 } → 5', parseOpened({ id: 5, existed: false }) === 5);
+check("parseOpened: { id: '5' } → null", parseOpened({ id: '5' }) === null);
+check('parseOpened: { id: 0 } → null', parseOpened({ id: 0 }) === null);
+check('parseOpened: { id: 1.5 } → null', parseOpened({ id: 1.5 }) === null);
+check('parseOpened: { id: -3 } → null', parseOpened({ id: -3 }) === null);
+check('parseOpened: null → null', parseOpened(null) === null);
+check('parseOpened: [] → null', parseOpened([5]) === null);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

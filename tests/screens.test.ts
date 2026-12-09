@@ -227,8 +227,9 @@ for (const s of ['markRead(', 'markReadLocal(', 'session.authed(', 'mergeMessage
   check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
 }
 has('ChatsScreen.tsx', ["router.push('/chat/'", 'accessibilityRole="button"', 'styles.pressed']);
-check('ChatsScreen.tsx: рядок і картка — Pressable з accessibilityRole="button" (2)',
-  (src['ChatsScreen.tsx'].match(/accessibilityRole="button"/g) ?? []).length === 2);
+// MM-7h3: + кнопка «Нова розмова» і рядок «Нова група» (було 2).
+check('ChatsScreen.tsx: рядок, картка, «Нова розмова», «Нова група» — Pressable з accessibilityRole="button" (4)',
+  (src['ChatsScreen.tsx'].match(/accessibilityRole="button"/g) ?? []).length === 4);
 // MM-7c (А): компактний заголовок вкладок (Л7), фото й кольори аватарів (Л3, Л4), перемикач (Л6).
 has('TabHeader.tsx', ['children', 'accessibilityRole="header"', 'accessibilityLabel={title}', 'useMedioraImage(', 'colorKey={']);
 check('TabHeader.tsx: без великої видимої назви (variant="title")', !src['TabHeader.tsx'].includes('variant="title"'));
@@ -511,6 +512,22 @@ check('src: /title і /avatar у маршрутах месенджера — 0',
 }));
 for (const f of ['screens/ChatInfoScreen.tsx', 'screens/PeoplePicker.tsx']) check(`${f}: без console.`, !read('src/' + f).includes('console.'));
 check('app/chat-info/[id].tsx: без console.', !route['chat-info/[id].tsx'].includes('console.'));
+
+// MM-7h3 А (Л4): нова розмова й група.
+has('ChatsScreen.tsx', ['accessibilityLabel="Нова розмова"', "'Нова розмова'", '>Нова група<', "'Нова група'", "'Далі (' + n + ')'", "'Далі'",
+  '<PeoplePicker', 'single=', '<NewGroupSheet', 'openDirect(', 'reloadQuiet()', 'parseOpened(', "convError('open'", '"create-outline"',
+  '"people-outline"', 'color={c.onAccent}', 'paddingBottom: FAB', "router.push('/chat/' + id)"]);
+check('ChatsScreen.tsx: заголовок — зі списку (reloadQuiet перед переходом)',
+  /await reloadQuiet\(\);[\s\S]{0,80}router\.push\('\/chat\/' \+ id\)/.test(src['ChatsScreen.tsx']));
+has('NewGroupSheet.tsx', ['>Нова група<', 'placeholder="Назва групи"', 'accessibilityLabel="Назва групи"', "'Учасники: '", 'label="Створити"',
+  'label="Скасувати"', 'variant="secondary"', 'uuidV4(', 'createGroup(', '<Modal', 'onRequestClose', 'autoFocus', 'maxLength={100}',
+  'numberOfLines={3}', "disabled={name === ''}", 'title.trim()', 'useKeyboardInset(', 'key.current', 'parseOpened(', "convError('create'"]);
+check('NewGroupSheet.tsx: ключ — один на відкриття (useRef)', /useRef<string>\(uuidV4\(\)\)/.test(src['NewGroupSheet.tsx']));
+check('NewGroupSheet.tsx: без console.', !src['NewGroupSheet.tsx'].includes('console.'));
+check('messengerApi.ts: createGroup — type group, client_key', /type: 'group', title, user_ids: \[\.\.\.userIds\], client_key: clientKey/
+  .test(read('src/messenger/messengerApi.ts')));
+has('PeoplePicker.tsx', ['single', 'lead', '{lead}', 'onConfirm([u.user_id], [u])', '[...picked.values()]', 'if (busy) return;', '<ActivityIndicator color={c.accent} />']);
+has('ChatInfoScreen.tsx', ['parseOpened(raw)', 'await reloadQuiet();']);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

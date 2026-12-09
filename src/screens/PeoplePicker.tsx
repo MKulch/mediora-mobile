@@ -1,7 +1,7 @@
 // MM-7h2 (Л9): пошук людей Медіори з вибором кількох — спільний для «Додати учасників» і (MM-7h3) нової розмови й групи.
 // Запит — через 300 мс після введення, від 2 знаків; показується відповідь лише на останній запит; вибране — між пошуками.
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,12 +20,16 @@ const PAUSE = 300;
 
 type Found = { status: 'short' } | { status: 'loading' } | { status: 'ready'; users: FoundUser[] } | { status: 'error'; text: string };
 
-export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose }: {
+// MM-7h3 (Л2): single — тап по людині одразу onConfirm([id], [u]) (без вибору й кнопки; поки запит іде — інші тапи
+// ігноруються); lead — рядок між полем і результатами; другий аргумент onConfirm — вибрані в порядку вибору.
+export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose, single = false, lead }: {
   title: string;
   exclude: ReadonlySet<number>;
   confirmLabel(n: number): string;
-  onConfirm(ids: number[]): Promise<string | null>;
+  onConfirm(ids: number[], people: FoundUser[]): Promise<string | null>;
   onClose(): void;
+  single?: boolean;
+  lead?: ReactNode;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -60,8 +64,22 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose 
     return () => clearTimeout(h);
   }, [q, session, meId]);
 
+  const [opening, setOpening] = useState<number | null>(null);
   const toggle = (u: FoundUser) => {
     if (exclude.has(u.user_id)) return;
+    if (single) {
+      if (busy) return;
+      setBusy(true);
+      setOpening(u.user_id);
+      setFail(null);
+      onConfirm([u.user_id], [u]).then((err) => {
+        setBusy(false);
+        setOpening(null);
+        if (err === null) onClose();
+        else setFail(err);
+      }, () => { setBusy(false); setOpening(null); });
+      return;
+    }
     setPicked((m) => {
       const next = new Map(m);
       if (next.has(u.user_id)) next.delete(u.user_id);
@@ -75,7 +93,7 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose 
     if (busy || n === 0) return;
     setBusy(true);
     setFail(null);
-    onConfirm([...picked.keys()]).then((err) => {
+    onConfirm([...picked.keys()], [...picked.values()]).then((err) => {
       setBusy(false);
       if (err === null) onClose();
       else setFail(err);
@@ -98,7 +116,8 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose 
         keyExtractor={(u) => String(u.user_id)}
         keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => (
-          <PersonRow u={item} inGroup={exclude.has(item.user_id)} checked={picked.has(item.user_id)} onPress={() => toggle(item)} />
+          <PersonRow u={item} inGroup={exclude.has(item.user_id)} checked={picked.has(item.user_id)} onPress={() => toggle(item)}
+            single={single} opening={opening === item.user_id} />
         )}
       />
     );
@@ -131,6 +150,7 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose 
             fontSize: theme.type.body.fontSize,
           }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
         />
+        {lead}
         {n > 0 ? (
           <AppText variant="caption" color="textMuted" numberOfLines={2}>
             {[...picked.values()].map((u) => u.name).join(', ')}
@@ -138,22 +158,30 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose 
         ) : null}
         <View style={styles.fill}>{list}</View>
         {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
-        <Button label={confirmLabel(n)} onPress={confirm} disabled={n === 0} busy={busy} />
+        {single ? null : <Button label={confirmLabel(n)} onPress={confirm} disabled={n === 0} busy={busy} />}
       </View>
     </Modal>
   );
 }
 
-function PersonRow({ u, inGroup, checked, onPress }: { u: FoundUser; inGroup: boolean; checked: boolean; onPress(): void }) {
+function PersonRow({ u, inGroup, checked, onPress, single, opening }: {
+  u: FoundUser; inGroup: boolean; checked: boolean; onPress(): void; single: boolean; opening: boolean;
+}) {
   const theme = useTheme();
   const c = theme.colors;
   const src = useMedioraImage(u.avatar_url);
   const note = inGroup ? 'уже в групі' : u.is_external ? 'зовнішній' : null;
+  let mark = null;
+  if (opening) mark = <ActivityIndicator color={c.accent} />;
+  else if (!inGroup && !single) {
+    mark = <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={checked ? c.accent : c.textMuted} />;
+  }
   return (
     <Pressable
       accessibilityRole="checkbox"
+      {...(single ? { accessibilityRole: 'button' as const } : null)}
       accessibilityLabel={note ? u.name + ', ' + note : u.name}
-      accessibilityState={inGroup ? { disabled: true } : { checked }}
+      accessibilityState={inGroup ? { disabled: true } : single ? { busy: opening } : { checked }}
       disabled={inGroup}
       onPress={onPress}
       style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md, paddingVertical: theme.space.xs },
@@ -164,9 +192,7 @@ function PersonRow({ u, inGroup, checked, onPress }: { u: FoundUser; inGroup: bo
         <AppText variant="body" numberOfLines={1}>{u.name}</AppText>
         {note ? <AppText variant="caption" color="textMuted">{note}</AppText> : null}
       </View>
-      {inGroup ? null : (
-        <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={checked ? c.accent : c.textMuted} />
-      )}
+      {mark}
     </Pressable>
   );
 }

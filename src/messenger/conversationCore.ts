@@ -86,7 +86,15 @@ const FALLBACK = {
   leave: 'Не вдалося вийти з групи.',
   open: 'Не вдалося відкрити розмову.',
   search: 'Не вдалося знайти людей.',
+  create: 'Не вдалося створити групу.',
 } as const;
+
+// MM-7h3 (Л3): відповідь POST /conversations — { id, existed }; id — ціле додатне число, інакше null.
+export function parseOpened(data: unknown): number | null {
+  if (!isObj(data)) return null;
+  const id = data.id;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
 
 export type ConvErrorKind = keyof typeof FALLBACK;
 

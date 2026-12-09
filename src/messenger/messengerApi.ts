@@ -104,6 +104,13 @@ export function openDirect(token: string, userId: number): Promise<unknown> {
   return request('/api/mediora/conversations', { method: 'POST', token, body: { type: 'direct', user_id: userId } });
 }
 
+// MM-7h3 (Л3): нова група; той самий автор і client_key → та сама група (existed: true, §5.11.3; правило 402).
+export function createGroup(token: string, title: string, userIds: readonly number[], clientKey: string): Promise<unknown> {
+  return request('/api/mediora/conversations', {
+    method: 'POST', token, body: { type: 'group', title, user_ids: [...userIds], client_key: clientKey },
+  });
+}
+
 export function searchUsers(token: string, q: string): Promise<unknown> {
   return request('/api/mediora/users/search?q=' + encodeURIComponent(q.trim()), { token });
 }

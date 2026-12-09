@@ -12,18 +12,23 @@ import {
 import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { convError, type ConvAction } from '../messenger/conversationCore';
-import { setMuted, setPinned } from '../messenger/messengerApi';
+import { convError, parseOpened, type ConvAction, type FoundUser } from '../messenger/conversationCore';
+import { openDirect, setMuted, setPinned } from '../messenger/messengerApi';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { prefetchThread } from '../messenger/useThread';
 import { useTheme } from '../theme/ThemeProvider';
-import type { ColorName } from '../theme/tokens';
+import { minTouch, type ColorName } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 import { ChatActions } from './ChatActions';
+import { NewGroupSheet } from './NewGroupSheet';
+import { PeoplePicker } from './PeoplePicker';
 import { TabHeader } from './TabHeader';
+
+const FAB = 56;
+const NO_ONE: ReadonlySet<number> = new Set();
 
 const FILTERS: { value: ChatFilter; label: string }[] = [
   { value: 'all', label: 'Усі' },
@@ -69,6 +74,30 @@ export function ChatsScreen() {
     session.authed(call).then(() => reloadQuiet(), (e: unknown) => {
       setFail(convError('settings', e instanceof ApiError ? e.code : 'unknown', e instanceof ApiError && e.message !== e.code ? e.message : null));
     }).finally(() => { busy.current = false; });
+  };
+
+  // MM-7h3 (Л2): «Нова розмова» — пошук людини (одним тапом — особиста) або «Нова група» → вибір → назва.
+  const [picker, setPicker] = useState<'direct' | 'group' | null>(null);
+  const [groupPeople, setGroupPeople] = useState<FoundUser[] | null>(null);
+  // Заголовок нової розмови — зі списку, тож спершу перечитати його, тоді відкрити.
+  const openConversation = async (id: number) => {
+    await reloadQuiet();
+    setPicker(null);
+    setGroupPeople(null);
+    router.push('/chat/' + id);
+  };
+  const openPerson = (ids: number[]): Promise<string | null> => session.authed((t) => openDirect(t, ids[0])).then(
+    async (raw) => {
+      const nid = parseOpened(raw);
+      if (nid === null) return convError('open', 'unknown', null);
+      await openConversation(nid);
+      return null;
+    },
+    (e: unknown) => convError('open', e instanceof ApiError ? e.code : 'unknown', e instanceof ApiError && e.message !== e.code ? e.message : null),
+  );
+  const pickGroup = (_ids: number[], people: FoundUser[]): Promise<string | null> => {
+    setGroupPeople(people);
+    return Promise.resolve(null);
   };
 
   let body;
@@ -139,6 +168,7 @@ export function ChatsScreen() {
         renderItem={({ item }) => <ChatRow c={item} now={now} onActions={setSheet} />}
         ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border, marginLeft: 48 + theme.space.md }]} />}
         ListEmptyComponent={<Empty filter={filter} />}
+        contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}
         refreshControl={
           <RefreshControl
             refreshing={loading}
@@ -176,9 +206,42 @@ export function ChatsScreen() {
           })}
         </View>
       </TabHeader>
-      {body}
+      <View style={styles.fill}>
+        {body}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Нова розмова"
+          onPress={() => setPicker('direct')}
+          style={({ pressed }) => [styles.fab, {
+            backgroundColor: c.accent, right: theme.space.md, bottom: theme.space.md,
+          }, pressed ? styles.pressed : null]}
+        >
+          <Ionicons name="create-outline" size={24} color={c.onAccent} />
+        </Pressable>
+      </View>
       {sheet !== null ? (
         <ChatActions chat={sheet} onAction={(a) => onAction(sheet, a)} onClose={() => setSheet(null)} />
+      ) : null}
+      {/* Один екземпляр на обидва кроки: «Нова група» не закриває й не відкриває вікно вдруге (введене лишається). */}
+      {picker !== null ? (
+        <PeoplePicker
+          single={picker === 'direct'}
+          title={picker === 'direct' ? 'Нова розмова' : 'Нова група'}
+          exclude={NO_ONE}
+          confirmLabel={(n) => (n > 0 ? 'Далі (' + n + ')' : 'Далі')}
+          onConfirm={picker === 'direct' ? openPerson : pickGroup}
+          onClose={() => setPicker(null)}
+          lead={picker === 'direct' ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Нова група" onPress={() => setPicker('group')}
+              style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
+              <Ionicons name="people-outline" size={24} color={c.accentText} />
+              <AppText variant="body" color="accentText" style={styles.fill}>Нова група</AppText>
+            </Pressable>
+          ) : undefined}
+        />
+      ) : null}
+      {groupPeople !== null && picker === null ? (
+        <NewGroupSheet people={groupPeople} onCreated={openConversation} onClose={() => setGroupPeople(null)} />
       ) : null}
     </Screen>
   );
@@ -262,5 +325,7 @@ const styles = StyleSheet.create({
   count: { minWidth: 22, minHeight: 22 },
   sep: { height: StyleSheet.hairlineWidth },
   empty: { alignItems: 'center', justifyContent: 'center' },
+  touch: { minHeight: minTouch },
+  fab: { position: 'absolute', width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

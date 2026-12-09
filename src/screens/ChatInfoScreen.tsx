@@ -9,7 +9,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Vi
 import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { convError, membersLabel, peopleCount, type ConvErrorKind, type Person } from '../messenger/conversationCore';
+import { convError, membersLabel, parseOpened, peopleCount, type ConvErrorKind, type Person } from '../messenger/conversationCore';
 import {
   addParticipants, leaveConversation, openDirect, removeParticipant, setMuted, setPinned,
 } from '../messenger/messengerApi';
@@ -85,10 +85,11 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
   const onPersonAction = (p: Person, a: PersonAction) => {
     setPerson(null);
     if (a === 'write') {
-      session.authed((t) => openDirect(t, p.user_id)).then((raw) => {
-        const nid = raw && typeof raw === 'object' ? (raw as { id?: unknown }).id : undefined;
-        if (typeof nid === 'number' && Number.isSafeInteger(nid) && nid > 0) router.push('/chat/' + nid);
-        else setFail(failText('open', null));
+      session.authed((t) => openDirect(t, p.user_id)).then(async (raw) => {
+        const nid = parseOpened(raw);
+        if (nid === null) { setFail(failText('open', null)); return; }
+        await reloadQuiet();
+        router.push('/chat/' + nid);
       }, (e: unknown) => setFail(failText('open', e)));
       return;
     }
