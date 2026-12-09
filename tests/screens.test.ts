@@ -210,9 +210,9 @@ has('ChatScreen.tsx', [
 ]);
 // MM-7c (Б): надсилання (Л9, Л10).
 has('ChatScreen.tsx', [
-  'placeholder="Повідомлення"', 'accessibilityLabel="Повідомлення"', 'accessibilityLabel="Надіслати"', 'accessibilityLabel="Швидкі відповіді"',
+  'placeholder="Повідомлення"', 'accessibilityLabel="Повідомлення"', "accessibilityLabel={editing ? 'Зберегти' : 'Надіслати'}", 'accessibilityLabel="Швидкі відповіді"',
   '{progressLabel(o.progress)}', "'Не надіслано'", '>Повторити<', '>Видалити<', 'TextInput', 'multiline', 'keyboard', 'quickReplies(',
-  'outgoingLabel(', 'retry', 'discard', "'out:'", 'accessibilityState={{ disabled:', 'name="send"',
+  'outgoingLabel(', 'retry', 'discard', "'out:'", 'accessibilityState={{ disabled:', "name={editing ? 'checkmark' : 'send'}",
 ]);
 for (const s of ['uuidV4(', 'sendMessage(', 'retryWait(', 'reloadQuiet', 'failReason(', 'parseMessage(']) {
   check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
@@ -374,7 +374,7 @@ has('AttachSheet.tsx', ['Додати', 'Фото чи відео', 'Зняти 
   'accessibilityRole="header"', 'animationType="slide"', 'images-outline', 'camera-outline']);
 has('PickedStrip.tsx', ['`Прибрати ', 'Можна додати до 10 файлів.', 'Немає доступу до камери. Дозволь його в налаштуваннях телефона.',
   'Відкрити налаштування', 'openSettings', 'close-circle', 'accessibilityRole="button"', 'hitSlop']);
-has('ChatScreen.tsx', ['accessibilityLabel="Прикріпити"', '<AttachSheet', '<PickedStrip', 'addPicked(', 'name="attach"', 't.send(draft, picked)',
+has('ChatScreen.tsx', ['accessibilityLabel="Прикріпити"', '<AttachSheet', '<PickedStrip', 'addPicked(', 'name="attach"', 't.send(draft, picked, replyTo ?',
   'pickMedia(MAX_PICKED - picked.length)']);
 const imgPlugin = (JSON.parse(read('app.json')) as { expo: { plugins: unknown[] } }).expo.plugins
   .find((p) => Array.isArray(p) && p[0] === 'expo-image-picker') as [string, Record<string, unknown>] | undefined;
@@ -427,6 +427,31 @@ const core7h = read('src/messenger/actionsCore.ts');
 check('actionsCore.ts: без react-native', !core7h.includes('react-native'));
 check('actionsCore.ts: без expo', !/['"]expo/.test(core7h));
 check('actionsCore.ts: ❤️ escape-послідовністю', core7h.includes("'\\u2764\\uFE0F'"));
+
+// MM-7h Б (Л9): аркуш дій, довге натискання, реакції, відповідь, редагування, копіювання.
+has('MessageActions.tsx', ['<Modal', 'onRequestClose', 'REACTIONS', "'Відповісти'", "'Копіювати'", "'Копіювати код'", "'Редагувати'",
+  "'Видалити'", "'Позначити непрочитаним'", 'label="Скасувати"', '`Реакція ${g}`', 'accessibilityState={{ selected: mine }}', 'canReact(m)',
+  'messageActions(m)', 'minHeight: minTouch', "'arrow-undo-outline'", "'mail-unread-outline'", "c.danger"]);
+const bubbleB = read('src/screens/MessageBubble.tsx');
+const chatB = read('src/screens/ChatScreen.tsx');
+check('MessageBubble.tsx: onLongPress ≥ 4', bubbleB.split('onLongPress={').length - 1 >= 4);
+check('MessageBubble.tsx: delayLongPress={350}', bubbleB.includes('delayLongPress={350}'));
+for (const s7 of ["'Дії з повідомленням'", "'Поставити реакцію'", "'Прибрати реакцію'", 'onLongPress={hold}', "{ name: 'actions'", '</Pressable>']) {
+  check(`MessageBubble.tsx: містить ${s7}`, bubbleB.includes(s7));
+}
+check('MessageBubble.tsx: пігулки реакцій — не HIDDEN', !/m\.reactions\.length > 0 \? \(\s*<View[^>]*\{\.\.\.HIDDEN\}>/.test(bubbleB));
+for (const s7 of ['setStringAsync(', "'Скопійовано'", '`Відповідь: ', "'Скасувати відповідь'", "'Редагування'", "'Скасувати редагування'", "'Зберегти'",
+  "'Видалити повідомлення?'", "'Його більше не побачить ніхто в розмові.'", 'Alert.alert(', 'markUnread(', 'router.canGoBack()', "router.replace('/')",
+  '<MessageActions', 'accessibilityLiveRegion="polite"', "import * as Clipboard from 'expo-clipboard'", 'o.reply ?']) {
+  check(`ChatScreen.tsx (лише свій файл): містить ${s7}`, chatB.includes(s7));
+}
+check('ChatScreen.tsx або actionsCore: messageActions( — у аркуші', read('src/screens/MessageActions.tsx').includes('messageActions('));
+check('package.json: expo-clipboard ~58.0.4', deps['expo-clipboard'] === '~58.0.4');
+check('package.json: рядок "expo-clipboard": "~58.0.4" дослівно', read('package.json').includes('"expo-clipboard": "~58.0.4"'));
+check('src: Clipboard / expo-clipboard — лише в ChatScreen.tsx', SRC_ALL.every((f) => {
+  const p = f.replace(/\\/g, '/');
+  return p === 'screens/ChatScreen.tsx' || !/Clipboard|expo-clipboard/.test(read('src/' + p));
+}));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

@@ -1,22 +1,25 @@
 // MM-7b (Л7): розмова — бульбашки, дні, «Нові повідомлення», цитати, реакції, файли (показ), згадки іменами.
 // Новіше внизу (FlatList inverted), старіші догружаються прокруткою вгору.
 // MM-7c (Л9): поле вводу, надсилання, черга неотриманих («Надсилається…», «Не надіслано»), швидкі відповіді.
+// MM-7h (Л13): аркуш дій з повідомленням, відповідь і редагування смужкою над полем, копіювання, видалення, «непрочитане».
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Stack, useFocusEffect } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 // MM-7f (Л3): кнопка «вниз» з лічильником нових; (Л5) список «Прочитали» в групі. Бульбашка — MessageBubble.tsx.
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View,
   type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 
 import { useMedioraImage } from '../media/useMedioraImage';
+import { codeText, copyText, editText, replyPreview, type MessageAction } from '../messenger/actionsCore';
 import { liftToSeriesEnd, newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { fileKind, type FileKind } from '../messenger/richText';
 import { pickFiles, pickMedia, takePhoto } from '../media/pick';
 import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
-import { fileSize, maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
+import { fileSize, maxId, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { setOpenChat } from '../push/tray';
 import { useTheme } from '../theme/ThemeProvider';
@@ -28,6 +31,7 @@ import { Screen } from '../ui/Screen';
 import { HIDDEN, Item } from './MessageBubble';
 import { AttachSheet, type AttachKind } from './AttachSheet';
 import { FileBadge } from './FileBadge';
+import { MessageActions } from './MessageActions';
 import { PickedStrip, type PickNote } from './PickedStrip';
 import { ReadersSheet } from './ReadersSheet';
 
@@ -77,9 +81,53 @@ export function ChatScreen({ id }: { id: number | null }) {
     return { heads: liftToSeriesEnd(t.heads, ends), anchor: at };
   }, [thread, t.heads]);
   const [draft, setDraft] = useState('');
-  // Поки щось у черзі — швидких відповідей немає (щоб не надіслати дві поспіль).
+  // MM-7h (Л13): аркуш дій, відповідь, редагування; рядок-повідомлення над полем — сам зникає через 3 с.
+  const router = useRouter();
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [actionsFor, setActionsFor] = useState<Message | null>(null);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [note, setNote] = useState<{ text: string } | null>(null);
+  const showNote = useCallback((text: string | null) => { if (text) setNote({ text }); }, []);
+  useEffect(() => {
+    if (note === null) return undefined;
+    const h = setTimeout(() => setNote(null), 3000);
+    return () => clearTimeout(h);
+  }, [note]);
+  // Поле — після того, як аркуш закрився.
+  const focusInput = () => setTimeout(() => inputRef.current?.focus(), 300);
+  const onAction = (a: MessageAction, m: Message) => {
+    setActionsFor(null);
+    if (a === 'reply') {
+      if (editing) setDraft('');
+      setEditing(null);
+      setReplyTo(m);
+      focusInput();
+    } else if (a === 'copy' || a === 'copyCode') {
+      Clipboard.setStringAsync(a === 'copy' ? copyText(m) : codeText(m)).then(() => showNote('Скопійовано'), () => {});
+    } else if (a === 'edit') {
+      setReplyTo(null);
+      setEditing(m);
+      setDraft(editText(m));
+      focusInput();
+    } else if (a === 'delete') {
+      Alert.alert('Видалити повідомлення?', 'Його більше не побачить ніхто в розмові.', [
+        { text: 'Скасувати', style: 'cancel' },
+        { text: 'Видалити', style: 'destructive', onPress: () => void t.remove(m.id).then(showNote) },
+      ]);
+    } else {
+      // Відкритий екран знову позначив би прочитаним — після успіху назад до списку.
+      void t.markUnread(m.id).then((err) => {
+        if (err) { showNote(err); return; }
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
+      });
+    }
+  };
+  const onReact = (m: Message, glyph: string) => void t.react(m.id, glyph).then(showNote);
+  // Поки щось у черзі — швидких відповідей немає (щоб не надіслати дві поспіль); у режимі редагування — теж.
   const last = t.outgoing.length === 0 ? t.messages[t.messages.length - 1] : undefined;
-  const quick = quickReplies(isGroup, last, draft);
+  const quick = editing ? [] : quickReplies(isGroup, last, draft);
   // MM-7f (Л3): кнопка «вниз» — коли прокручено вгору; лічильник — нові вхідні від моменту, як людина пішла вгору.
   const listRef = useRef<FlatList<Row>>(null);
   const [jump, setJump] = useState(false);
@@ -102,15 +150,26 @@ export function ChatScreen({ id }: { id: number | null }) {
   const [picked, setPicked] = useState<Picked[]>([]);
   const [pickNote, setPickNote] = useState<PickNote>(null);
   const [attach, setAttach] = useState(false);
-  const canSend = draft.trim() !== '' || picked.length > 0;
+  const canSend = draft.trim() !== '' || (!editing && picked.length > 0);
   const submit = () => {
     if (!canSend) return;
-    t.send(draft, picked);
+    if (editing) {
+      const target = editing;
+      void t.edit(target.id, draft).then((err) => {
+        if (err) { showNote(err); return; }
+        setEditing((cur) => (cur?.id === target.id ? null : cur));
+        setDraft('');
+      });
+      return;
+    }
+    t.send(draft, picked, replyTo ? { id: replyTo.id, ...replyPreview(replyTo) } : null);
     if (jumpRef.current) toBottom();
     setDraft('');
     setPicked([]);
     setPickNote(null);
+    setReplyTo(null);
   };
+  const bar = editing ?? replyTo;
   const onPick = (kind: AttachKind) => {
     setAttach(false);
     if (picked.length >= MAX_PICKED) { setPickNote('limit'); return; }
@@ -167,7 +226,8 @@ export function ChatScreen({ id }: { id: number | null }) {
             : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
               receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null}
               heads={item.kind === 'msg' ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
-              onHeads={(mid) => setSheet(anchor.get(mid) ?? mid)} />)}
+              onHeads={(mid) => setSheet(anchor.get(mid) ?? mid)}
+              onLongPress={(m) => setActionsFor(m)} onReact={onReact} />)}
           extraData={extra}
           onScroll={onScroll}
           scrollEventThrottle={64}
@@ -232,18 +292,41 @@ export function ChatScreen({ id }: { id: number | null }) {
               </ScrollView>
             </View>
           ) : null}
+          {note ? (
+            <AppText variant="caption" accessibilityLiveRegion="polite" style={{ paddingHorizontal: theme.space.md }}>{note.text}</AppText>
+          ) : null}
+          {bar ? (
+            <View style={[styles.row, { gap: theme.space.sm, paddingLeft: theme.space.md }]}>
+              <View style={[styles.barLine, { backgroundColor: c.accent }]} />
+              <View style={styles.flex}>
+                <AppText variant="caption" color="accentText">{editing ? 'Редагування' : `Відповідь: ${replyPreview(bar).author}`}</AppText>
+                <AppText variant="caption" numberOfLines={1}>{replyPreview(bar).text}</AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={editing ? 'Скасувати редагування' : 'Скасувати відповідь'}
+                onPress={() => { if (editing) { setEditing(null); setDraft(''); } else setReplyTo(null); }}
+                style={({ pressed }) => [styles.send, pressed ? styles.pressed : null]}
+              >
+                <Ionicons name="close" size={20} color={c.textMuted} />
+              </Pressable>
+            </View>
+          ) : null}
           <PickedStrip picked={picked} note={pickNote}
             onRemove={(uri) => { setPicked((cur) => cur.filter((p) => p.uri !== uri)); setPickNote(null); }} />
           <View style={[styles.composer, { gap: theme.space.xs }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Прикріпити"
+              accessibilityState={{ disabled: editing !== null }}
+              disabled={editing !== null}
               onPress={() => setAttach(true)}
-              style={({ pressed }) => [styles.send, pressed ? styles.pressed : null]}
+              style={({ pressed }) => [styles.send, editing ? styles.disabled : null, pressed ? styles.pressed : null]}
             >
               <Ionicons name="attach" size={24} color={c.textMuted} />
             </Pressable>
             <TextInput
+              ref={inputRef}
               multiline
               value={draft}
               onChangeText={(text) => { setDraft(text); t.notifyTyping(text); }}
@@ -258,16 +341,17 @@ export function ChatScreen({ id }: { id: number | null }) {
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Надіслати"
+              accessibilityLabel={editing ? 'Зберегти' : 'Надіслати'}
               accessibilityState={{ disabled: !canSend }}
               disabled={!canSend}
               onPress={submit}
               style={({ pressed }) => [styles.send, { backgroundColor: c.accent }, !canSend ? styles.disabled : null, pressed ? styles.pressed : null]}
             >
-              <Ionicons name="send" size={20} color={c.onAccent} />
+              <Ionicons name={editing ? 'checkmark' : 'send'} size={20} color={c.onAccent} />
             </Pressable>
           </View>
           {attach ? <AttachSheet onPick={onPick} onClose={() => setAttach(false)} /> : null}
+          {actionsFor ? <MessageActions m={actionsFor} onAction={onAction} onReact={onReact} onClose={() => setActionsFor(null)} /> : null}
         </View>
       ) : null}
     </Screen>
@@ -290,6 +374,12 @@ function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string
           paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, gap: theme.space.xs,
         }, failed ? styles.faded : null]}
       >
+        {o.reply ? (
+          <View style={{ backgroundColor: c.accentPressed, borderRadius: theme.radius.sm, padding: theme.space.sm }} {...HIDDEN}>
+            <AppText variant="caption" color="onAccent">{o.reply.author}</AppText>
+            <AppText variant="caption" color="onAccent" numberOfLines={2}>{o.reply.text}</AppText>
+          </View>
+        ) : null}
         {o.files.map((f) => (
           <View key={f.uri} style={[styles.row, { gap: theme.space.xs }]} {...HIDDEN}>
             <FileBadge {...badge(f)} size={28} />
@@ -372,5 +462,6 @@ const styles = StyleSheet.create({
   trackBg: { opacity: 0.3 },
   trackFill: { height: 3 },
   disabled: { opacity: 0.4 },
+  barLine: { width: 2, alignSelf: 'stretch' },
   pressed: { opacity: 0.6 },
 });

@@ -27,6 +27,8 @@ export const HIDDEN = { accessible: false, accessibilityElementsHidden: true, im
 const AVATAR = 28;
 // MM-7f (Л5): мініаватари читачів.
 const HEAD = 16;
+// MM-7h (Л12): пігулка реакції — зона натискання ≥ 48 за висотою (рядок caption 18 + відступи).
+const PILL_SLOP = Math.ceil((minTouch - 18) / 2);
 // MM-7e (Л3, Л4): посилання відкриваються лише http(s); код — системним моноширинним.
 const CODE_FONT = codeFont(Platform.OS);
 const openLink = (href: string) => {
@@ -34,8 +36,9 @@ const openLink = (href: string) => {
   if (url) Linking.openURL(url).catch(() => {});
 };
 
-export function Item({ item, directKey, receipt, heads, onHeads }: {
+export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, onReact }: {
   item: ThreadItem; directKey: number | null; receipt: string | null; heads?: Reader[]; onHeads?(messageId: number): void;
+  onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -69,15 +72,17 @@ export function Item({ item, directKey, receipt, heads, onHeads }: {
   }
   return (
     <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
-      colorKey={directKey ?? m.author.user_id} receipt={receipt} heads={heads} onHeads={onHeads} />
+      colorKey={directKey ?? m.author.user_id} receipt={receipt} heads={heads} onHeads={onHeads}
+      onLongPress={onLongPress} onReact={onReact} />
   );
 }
 
 // MM-7c2 (Л6): серія — щільно; час — в останньої (змінене — завжди); аватар — біля останньої вхідної.
 // MM-7d (Л12): моє останнє в особистій — ✓ «Надіслано» / ✓✓ «Прочитано» в мітці часу.
-function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads }: {
+// MM-7h (Л12): довге натискання (бульбашка, фото, відео, файл, посилання) — аркуш дій; тап по пігулці — своя реакція.
+function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads, onLongPress, onReact }: {
   m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null; receipt?: string | null;
-  heads?: Reader[]; onHeads?(messageId: number): void;
+  heads?: Reader[]; onHeads?(messageId: number): void; onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -98,7 +103,9 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
   const media = m.attachments.filter((f) => photos.includes(f) || videos.includes(f));
   const open = (f: Attachment) => setViewer(media.indexOf(f));
   const photoW = Math.min(240, Math.round(win.width * 0.8) - (mine ? 0 : AVATAR + theme.space.sm) - 2 * theme.space.md);
+  const hold = onLongPress && !m.deleted ? () => onLongPress(m) : undefined;
   const actions = [
+    ...(hold ? [{ name: 'actions', label: 'Дії з повідомленням' }] : []),
     ...links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })),
     ...photos.map((f, i) => ({ name: `photo${i}`, label: `Фото: ${f.original_filename || 'Файл без назви'}` })),
     ...videos.map((f, i) => ({ name: `video${i}`, label: `Відео: ${f.original_filename || 'Файл без назви'}` })),
@@ -119,12 +126,15 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
           <Avatar size={AVATAR} name={m.author.name ?? '?'} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={colorKey} />
         </View>
       ) : <View style={{ width: AVATAR }} {...HIDDEN} />}
-      <View
+      <Pressable
         accessible
+        onLongPress={hold}
+        delayLongPress={350}
         accessibilityLabel={tick ? `${messageLabel(m)}. ${receipt}` : messageLabel(m)}
         accessibilityActions={actions.length ? actions : undefined}
         onAccessibilityAction={actions.length ? (e) => {
           const name = e.nativeEvent.actionName;
+          if (name === 'actions') { hold?.(); return; }
           if (name.startsWith('link')) { const l = links[Number(name.slice(4))]; if (l) openLink(l.href); }
           if (name.startsWith('photo') && photos[Number(name.slice(5))]) open(photos[Number(name.slice(5))]);
           if (name.startsWith('video') && videos[Number(name.slice(5))]) open(videos[Number(name.slice(5))]);
@@ -148,32 +158,38 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads 
           <AppText variant="body" color={muted} {...HIDDEN}>Повідомлення видалено</AppText>
         ) : null}
         {photos.map((f) => (
-          <Photo key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)}
+          <Photo key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)} onLongPress={hold}
             onFail={() => setFailed((x) => (x.includes(f.id) ? x : [...x, f.id]))} />
         ))}
-        {videos.map((f) => <VideoTile key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)} />)}
-        {m.deleted ? null : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} />)}
-        {files.map((f) => <FileRow key={f.id} f={f} mine={mine} />)}
+        {videos.map((f) => <VideoTile key={f.id} f={f} mine={mine} width={photoW} onPress={() => open(f)} onLongPress={hold} />)}
+        {m.deleted ? null : blocks.map((b, i) => <RichView key={i} b={b} mine={mine} onLongPress={hold} />)}
+        {files.map((f) => <FileRow key={f.id} f={f} mine={mine} onLongPress={hold} />)}
         {(last || edited) && tick ? (
           <View style={[styles.row, styles.stamp, { gap: theme.space.xs }]} {...HIDDEN}>
             <AppText variant="caption" color={muted}>{stamp}</AppText>
             <Ionicons name={tick} size={theme.type.caption.fontSize} color={c.onAccent} />
           </View>
         ) : last || edited ? <AppText variant="caption" color={muted} style={styles.stamp} {...HIDDEN}>{stamp}</AppText> : null}
-      </View>
+      </Pressable>
       </View>
       {heads && heads.length > 0 ? <Heads heads={heads} style={indent} onPress={() => onHeads?.(m.id)} /> : null}
       {m.reactions.length > 0 ? (
-        <View style={[styles.wrap, indent, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]} {...HIDDEN}>
+        <View style={[styles.wrap, indent, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]}>
           {m.reactions.map((r) => (
-            <View
+            <Pressable
               key={r.glyph}
-              style={[styles.pill, styles.reaction, {
+              accessibilityRole="button"
+              accessibilityLabel={`${r.glyph} ${r.count}`}
+              accessibilityHint={r.mine ? 'Прибрати реакцію' : 'Поставити реакцію'}
+              disabled={!onReact || m.deleted}
+              hitSlop={{ top: PILL_SLOP, bottom: PILL_SLOP }}
+              onPress={() => onReact?.(m, r.glyph)}
+              style={({ pressed }) => [styles.pill, styles.reaction, {
                 backgroundColor: c.surface, borderColor: r.mine ? c.accent : c.border, paddingHorizontal: theme.space.sm,
-              }]}
+              }, pressed ? styles.pressed : null]}
             >
-              <AppText variant="caption">{`${r.glyph} ${r.count}`}</AppText>
-            </View>
+              <AppText variant="caption" {...HIDDEN}>{`${r.glyph} ${r.count}`}</AppText>
+            </Pressable>
           ))}
         </View>
       ) : null}
@@ -218,14 +234,16 @@ function HeadAvatar({ r, first }: { r: Reader; first: boolean }) {
 
 // MM-7e (Л8): фото в бульбашці — 4 : 3 до завантаження, далі за пропорцією; висота ≤ 320.
 // MM-7g2 (Л9): expo-image з дисковим кешем (повторний вхід — без нового завантаження).
-function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boolean; width: number; onPress(): void; onFail(): void }) {
+function Photo({ f, mine, width, onPress, onLongPress, onFail }: {
+  f: Attachment; mine: boolean; width: number; onPress(): void; onLongPress?(): void; onFail(): void;
+}) {
   const theme = useTheme();
   const c = theme.colors;
   const src = useMedioraImage(attachmentPath(f.id, true));
   const [ratio, setRatio] = useState(4 / 3);
   const size = { width, height: Math.min(320, Math.round(width / ratio)) };
   return (
-    <Pressable onPress={onPress} {...HIDDEN}
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} {...HIDDEN}
       style={({ pressed }) => [size, styles.clip, { backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm },
         pressed ? styles.pressed : null]}>
       {src ? (
@@ -240,7 +258,7 @@ function Photo({ f, mine, width, onPress, onFail }: { f: Attachment; mine: boole
 // MM-7f2 (Л5): рядок файлу — завантаження без inline, Bearer лише Медіорі; під час завантаження — індикатор,
 // повторний тап ігнорується; помилка — підпис під рядком до наступного тапу.
 // MM-7g2 (Л7): тап по рядку — відкрити файл; праворуч — окрема кнопка «Поділитись»; поки одна дія йде, друга не запускається.
-function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
+function FileRow({ f, mine, onLongPress }: { f: Attachment; mine: boolean; onLongPress?(): void }) {
   const theme = useTheme();
   const c = theme.colors;
   const fg = mine ? 'onAccent' : 'text';
@@ -273,6 +291,8 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
           accessibilityHint="Відкрити"
           accessibilityState={{ busy }}
           onPress={() => run((from) => openAttachment(from, f))}
+          onLongPress={onLongPress}
+          delayLongPress={350}
           style={({ pressed }) => [styles.row, styles.shrink, { gap: theme.space.xs, minHeight: minTouch }, pressed ? styles.pressed : null]}
         >
           {busy ? (
@@ -287,6 +307,8 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
           accessibilityLabel={`Поділитись ${name}`}
           accessibilityState={{ busy }}
           onPress={() => run((from) => shareAttachment(from, f))}
+          onLongPress={onLongPress}
+          delayLongPress={350}
           style={({ pressed }) => [styles.share, pressed ? styles.pressed : null]}
         >
           <Ionicons name="share-outline" size={18} color={c[fg]} />
@@ -301,7 +323,7 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
 
 // MM-7f (Л9): відео в бульбашці — плитка 240 × 135 (16 : 9), «play» посередині, назва · розмір знизу.
 // MM-7g2 (Л8): є кадр-заставка — на всю плитку, «play» на напівпрозорому колі, назва · розмір на підкладці scrim.
-function VideoTile({ f, mine, width, onPress }: { f: Attachment; mine: boolean; width: number; onPress(): void }) {
+function VideoTile({ f, mine, width, onPress, onLongPress }: { f: Attachment; mine: boolean; width: number; onPress(): void; onLongPress?(): void }) {
   const theme = useTheme();
   const c = theme.colors;
   const src = useMedioraImage(attachmentPath(f.id, false));
@@ -314,6 +336,8 @@ function VideoTile({ f, mine, width, onPress }: { f: Attachment; mine: boolean; 
       accessibilityRole="button"
       accessibilityLabel={`Відео: ${name}`}
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
       style={({ pressed }) => [styles.video, {
         width, height: Math.round((width * 135) / 240), backgroundColor: mine ? c.accentPressed : c.surface,
         borderRadius: theme.radius.sm, padding: theme.space.sm,
@@ -343,7 +367,7 @@ function VideoTile({ f, mine, width, onPress }: { f: Attachment; mine: boolean; 
 }
 
 // MM-7e (Л3): блок тексту — абзац (посилання, код у рядку), код блоком (прокрутка вбік), плашка «Переслано».
-function RichView({ b, mine }: { b: RichBlock; mine: boolean }) {
+function RichView({ b, mine, onLongPress }: { b: RichBlock; mine: boolean; onLongPress?(): void }) {
   const theme = useTheme();
   const c = theme.colors;
   const fg = mine ? 'onAccent' : 'text';
@@ -369,7 +393,7 @@ function RichView({ b, mine }: { b: RichBlock; mine: boolean }) {
   return (
     <AppText variant="body" color={fg} {...HIDDEN}>
       {b.parts.map((p, i) => (p.type === 'link' ? (
-        <Text key={i} onPress={() => openLink(p.href)}
+        <Text key={i} onPress={() => openLink(p.href)} onLongPress={onLongPress}
           style={{ color: c[mine ? 'onAccent' : 'accentText'], textDecorationLine: 'underline' }}>{p.value}</Text>
       ) : p.type === 'inline' ? (
         <Text key={i} style={{ fontFamily: CODE_FONT, backgroundColor: codeBg }}>{p.value}</Text>
