@@ -5,18 +5,13 @@ import { router, useRootNavigationState } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 
-import { request } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { purgeFileCache } from '../media/fileShare';
+import { postRead } from '../notifications/notifyApi';
 import { registerDevice } from './devicesApi';
 import { emitLive } from '../messenger/liveBus';
 import { attentionReadPush, bannerFor, hideForOpenChat, isExpoPushToken, isSilentPush, pushTap, readPush, type PushBannerKind, type PushPermission } from './pushCore';
 import { PUSH_AVAILABLE, dismissAttention, dismissChat, getOpenChat } from './tray';
-
-// MM-8a (Л3): POST /notifications/:id/read (§5.12.7) — тап по пушу сповіщення.
-function readNotification(token: string, id: string): Promise<unknown> {
-  return request('/api/mediora/notifications/' + encodeURIComponent(id) + '/read', { method: 'POST', token });
-}
 
 // (б) Expo Go і web — пуші недоступні (PUSH_AVAILABLE — у tray.ts, MM-7d): жодних викликів дозволу, каналу, токена.
 
@@ -177,7 +172,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
     if (!signedIn || pendingRead === null) return;
     const id = pendingRead;
     setPendingRead(null);
-    session.authed((t) => readNotification(t, id)).catch(() => {});
+    session.authed((t) => postRead(t, id)).then(() => emitLive({ type: 'notification_read_local', data: {} }), () => {});
   }, [signedIn, pendingRead, session]);
 
   const consumeRoute = useCallback(() => {

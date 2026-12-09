@@ -106,7 +106,9 @@ check('(tabs)/_layout.tsx: порядок Чати → Сповіщення → 
   return a >= 0 && a < b && b < c;
 })());
 hasRoute('(tabs)/index.tsx', ['<ChatsScreen />']);
-hasRoute('(tabs)/notifications.tsx', ['title="Сповіщення"', 'text="Згадки, нові завдання й нагадування — ті самі, що в дзвіночку Медіори."']);
+// MM-8a (Л7): «Сповіщення» — екран замість заглушки.
+hasRoute('(tabs)/notifications.tsx', ['<NotificationsScreen />']);
+check('app/(tabs)/notifications.tsx: без TabPlaceholder', !route['(tabs)/notifications.tsx'].includes('TabPlaceholder'));
 hasRoute('(tabs)/tasks.tsx', ['title="Мої завдання"', 'text="Завдання, де ти виконавець, з термінами й статусами."']);
 has('TabPlaceholder.tsx', ['>Скоро тут<', 'insets="top"', 'accessible={false}', 'maxWidth: 320', '<Screen scroll', '<TabHeader title={title} />']);
 // MM-7a (Б): заголовок вкладок — спільний TabHeader.tsx.
@@ -769,6 +771,57 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   check('MessageBubble.tsx: Heads притиснуто вправо', mb.includes('<Heads heads={heads} style={styles.push}') && mb.includes("push: { marginLeft: 'auto' }"));
   check('MessageBubble.tsx: Heads не окремим рядком з indent', !mb.includes('<Heads heads={heads} style={indent}'));
   check('MessageBubble.tsx: реакції стискаються', mb.includes('styles.wrap, styles.shrink'));
+}
+
+// MM-8a (Л6, Л7, Л8, Л11): вкладка «Сповіщення».
+{
+  const np = read('src/notifications/NotificationsProvider.tsx');
+  const body = np.slice(np.indexOf('export function NotificationsProvider'));
+  // Кожен виклик /attention* — лише через attn((t) => …), а attn відмовляє зовнішньому без запиту.
+  for (const fn of ['getAttention', 'getAttentionCounts', 'postSeenBatch', 'postOpened']) {
+    const calls = body.split(fn + '(').length - 1;
+    const guarded = body.split('attn((t) => ' + fn + '(').length - 1;
+    check(`NotificationsProvider.tsx: ${fn} — є виклик`, calls > 0);
+    check(`NotificationsProvider.tsx: ${fn} — кожен виклик через attn (!external) (${guarded}/${calls})`, calls > 0 && calls === guarded);
+  }
+  const attnAt = body.indexOf('const attn = useCallback(');
+  const attnBody = body.slice(attnAt, body.indexOf('}, [session]);', attnAt));
+  check('NotificationsProvider.tsx: attn — гард зовнішнього до запиту',
+    attnAt > 0 && attnBody.indexOf('if (externalRef.current || forbiddenRef.current) return Promise.reject(') >= 0 &&
+    attnBody.indexOf('if (externalRef.current') < attnBody.indexOf('session.authed('));
+  check('NotificationsProvider.tsx: externalRef за isExternal', np.includes('isExternal(state.user)') && np.includes('externalRef.current = external;'));
+  check('NotificationsProvider.tsx: noteVisible — гард зовнішнього', /const noteVisible = useCallback\(\(rows[^]*?if \(externalRef\.current \|\|/.test(np));
+  check('NotificationsProvider.tsx: «не частіше раз на 30 с»', np.includes('const LIST_MS = 30000;') && np.includes('const COUNTS_MS = 30000;'));
+  check('NotificationsProvider.tsx: пакет ≤ 200 і ≥ 1 с', np.includes('const BATCH_MS = 1000;') && np.split('.slice(0, 200)').length - 1 === 2);
+  check('NotificationsProvider.tsx: пакети лише на передньому плані', np.split("AppState.currentState !== 'active'").length - 1 >= 4);
+  check('NotificationsProvider.tsx: тихий «розібрано» → лічильник', np.includes("ev.type === 'push_attention_read'"));
+  check('NotificationsProvider.tsx: без Bearer', !/Bearer|Authorization/.test(np));
+  const ns = src['NotificationsScreen.tsx'] ?? '';
+  for (const s of ['Чекають на тебе', 'Нове', 'Побачене сьогодні', 'Відкладене']) {
+    check(`notifyCore.ts: секція «${s}»`, read('src/notifications/notifyCore.ts').includes(`'${s}'`));
+  }
+  for (const s of ['Усе розібрано. Ніщо на тебе не чекає', 'Поки що немає сповіщень.', '>Прочитати все<', 'accessibilityLabel="Позначити переглянутим"',
+    "'потрібна дія'", 'Не вдалося завантажити сповіщення.', "\"Немає зв'язку. Показуємо те, що вже завантажено.\"",
+    "'Не вдалося оновити. Показуємо те, що вже завантажено.'", 'onViewableItemsChanged={onViewableItemsChanged}',
+    'itemVisiblePercentThreshold: 50, minimumViewTime: 250', 'useFocusEffect(', '<TabHeader title="Сповіщення" />', 'useMedioraImage(',
+    'onScrollBeginDrag=', 'if (scrolled.current) n.loadMore();', 'c.danger', 'minHeight: minTouch']) {
+    check(`NotificationsScreen.tsx: містить ${s}`, ns.includes(s));
+  }
+  check('NotificationsScreen.tsx: «Прочитати все» лише з непрочитаним', /\{hasUnread \? \([^]*?>Прочитати все</.test(ns));
+  check('NotificationsScreen.tsx: без прямих викликів API', !ns.includes('notifyApi') && !ns.includes('session.authed'));
+  check('notifyCore.ts: «відкладено до»', read('src/notifications/notifyCore.ts').includes('`відкладено до ${when}, ${time}`'));
+  const tl = route['(tabs)/_layout.tsx'];
+  for (const s of ['useNotifications()', 'badgeText(badge.count)', '`Сповіщення, потрібна дія: ${badge.count}`', "'Сповіщення, є нове'",
+    "t.name === 'notifications' ? notes", 'c.badge']) {
+    check(`app/(tabs)/_layout.tsx: містить ${s}`, tl.includes(s));
+  }
+  check('app/_layout.tsx: NotificationsProvider всередині MessengerProvider',
+    route['_layout.tsx'].indexOf('<MessengerProvider>') < route['_layout.tsx'].indexOf('<NotificationsProvider>') &&
+    route['_layout.tsx'].indexOf('</NotificationsProvider>') < route['_layout.tsx'].indexOf('</MessengerProvider>'));
+  const api = read('src/notifications/notifyApi.ts');
+  const paths = api.match(/BASE \+ '[^']*'|\$\{BASE\}\/[^`?$]*/g) ?? [];
+  check('notifyApi.ts: лише маршрути контракту', paths.length === 9 && paths.every((p) => /\/(attention|attention\/counts|attention\/seen-batch|attention\/opened|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all)$/.test(p.replace(/'$/, ''))));
+  check('notifyApi.ts: id у шляху — encodeURIComponent', api.includes('/notifications/${encodeURIComponent(id)}/read'));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

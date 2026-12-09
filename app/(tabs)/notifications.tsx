@@ -1,12 +1,6 @@
-// MM-5c (Л3, Л6): вкладка «Сповіщення» — порожній стан.
-import { TabPlaceholder } from '../../src/screens/TabPlaceholder';
+// MM-5c (Л3, Л6): вкладка «Сповіщення»; MM-8a (Л7) — екран замість заглушки.
+import { NotificationsScreen } from '../../src/screens/NotificationsScreen';
 
 export default function Notifications() {
-  return (
-    <TabPlaceholder
-      title="Сповіщення"
-      icon="notifications"
-      text="Згадки, нові завдання й нагадування — ті самі, що в дзвіночку Медіори."
-    />
-  );
+  return <NotificationsScreen />;
 }

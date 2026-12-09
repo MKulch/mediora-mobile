@@ -1,0 +1,44 @@
+// MM-8a (Л5): маршрути вкладки «Сповіщення» — лише ті, що в контракті (Медіора docs/mobile/MOBILE.md §5.12.2, §5.12.7).
+// ⛔ /attention* для зовнішнього (§5.14.3) — гард у NotificationsProvider (attn).
+import { request } from '../api/http';
+
+const BASE = '/api/mediora';
+
+export function getAttention(token: string): Promise<unknown> {
+  return request(BASE + '/attention', { token });
+}
+
+export function getAttentionCounts(token: string): Promise<unknown> {
+  return request(BASE + '/attention/counts', { token });
+}
+
+export function postSeenBatch(token: string, ids: readonly string[]): Promise<unknown> {
+  return request(BASE + '/attention/seen-batch', { method: 'POST', token, body: { ids } });
+}
+
+export function postOpened(token: string, subjectType: string, subjectId: string): Promise<unknown> {
+  return request(BASE + '/attention/opened', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
+}
+
+export const FEED_LIMIT = 30;
+
+export function getFeed(token: string, before?: string): Promise<unknown> {
+  const q = before ? `&before=${encodeURIComponent(before)}` : '';
+  return request(`${BASE}/notifications?limit=${FEED_LIMIT}${q}`, { token });
+}
+
+export function getFeedUnread(token: string): Promise<unknown> {
+  return request(BASE + '/notifications/unread-count', { token });
+}
+
+export function postRead(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/notifications/${encodeURIComponent(id)}/read`, { method: 'POST', token });
+}
+
+export function postReadBatch(token: string, ids: readonly string[]): Promise<unknown> {
+  return request(BASE + '/notifications/read-batch', { method: 'POST', token, body: { ids } });
+}
+
+export function postReadAll(token: string): Promise<unknown> {
+  return request(BASE + '/notifications/read-all', { method: 'POST', token, body: {} });
+}
