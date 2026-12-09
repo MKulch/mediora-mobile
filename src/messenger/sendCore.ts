@@ -63,7 +63,9 @@ export function addPicked(list: readonly Picked[], more: readonly Picked[]): { l
 
 export type Outgoing = {
   key: string;
+  // MM-7h7 (Л7): body — для показу (імена); wire — на сервер (маркери @[id:N] обраних згадок), і при повторі теж.
   body: string;
+  wire: string;
   status: 'sending' | 'failed';
   reason: string | null;
   lastAttemptAt: number;

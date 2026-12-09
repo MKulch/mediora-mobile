@@ -57,9 +57,14 @@ check('failReason: forbidden без тексту → null', failReason('forbidde
 
 // outgoingLabel.
 const O = (p: Partial<Outgoing> = {}): Outgoing => ({
-  key: 'k', body: 'Беру', status: 'sending', reason: null, lastAttemptAt: 0, files: [], progress: null, reply: null, ...p,
+  key: 'k', body: 'Беру', wire: 'Беру', status: 'sending', reason: null, lastAttemptAt: 0, files: [], progress: null, reply: null, ...p,
 });
 check('outgoingLabel: sending', outgoingLabel(O()) === 'Ти: Беру. Надсилається…');
+// MM-7h7 (Л7): у черзі — імена (body), маркер @[id:N] (wire) людині не видно.
+{
+  const lab = outgoingLabel(O({ body: '@Іван привіт', wire: '@[id:5] привіт' }));
+  check('outgoingLabel: імена, без маркера згадки', lab.includes('@Іван привіт') && !lab.includes('@[id:'));
+}
 check('outgoingLabel: failed без причини', outgoingLabel(O({ status: 'failed' })) === 'Ти: Беру. Не надіслано');
 check('outgoingLabel: failed з причиною', outgoingLabel(O({ status: 'failed', reason: "Немає зв'язку." })) === "Ти: Беру. Не надіслано. Немає зв'язку.");
 check('outgoingLabel: sending ігнорує reason', outgoingLabel(O({ reason: 'x' })) === 'Ти: Беру. Надсилається…');

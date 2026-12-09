@@ -1,6 +1,7 @@
 // MM-7h Т1 (Л6): ядро дій з повідомленням. Запуск: node --experimental-strip-types tests/actions.test.ts
 import {
-  actionError, allReactors, canReact, codeText, parseReactionUsers, copyText, editText, messageActions, REACTIONS, replyPreview, restoreMentions, toggleReaction,
+  actionError, allReactors, applyMention, canReact, codeText, mentionCandidates, mentionQuery, parseReactionUsers, copyText, editText, messageActions,
+  REACTIONS, replyPreview, restoreMentions, toggleReaction, wireBody,
 } from '../src/messenger/actionsCore.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
 
@@ -116,6 +117,50 @@ check('allReactors: у гліфі — порядок сервера', eq(allReac
 check('allReactors: людина з двома реакціями — двома рядками', allReactors(BY, ['\u{1F44D}', '\u2764\uFE0F']).filter((x) => x.user.userId === 2).length === 2);
 check('allReactors: гліф без даних — пропущено', eq(allReactors(BY, ['\u{1F602}']), []));
 check('allReactors: порожня мапа → []', eq(allReactors(new Map(), ['\u{1F44D}']), []));
+
+// MM-7h7 (Л6): згадки в полі вводу.
+{
+  check('mentionQuery: «@» → q порожній', eq(mentionQuery('@', 1), { start: 0, q: '' }));
+  check('mentionQuery: «привіт @Ів» → Ів', eq(mentionQuery('привіт @Ів', 10), { start: 7, q: 'Ів' }));
+  check('mentionQuery: «a@b» → null', mentionQuery('a@b', 3) === null);
+  check('mentionQuery: «@Іван Петренко» з кареткою після пробілу → null', mentionQuery('@Іван Петренко', 6) === null);
+  check('mentionQuery: 40 знаків — ще так', mentionQuery('@' + 'а'.repeat(40), 41)?.q.length === 40);
+  check('mentionQuery: 41 знак → null', mentionQuery('@' + 'а'.repeat(41), 42) === null);
+  check('mentionQuery: перенос перед «@»', eq(mentionQuery('рядок\n@Ол', 9), { start: 6, q: 'Ол' }));
+  check('mentionQuery: каретка до «@» → null', mentionQuery('ок @Ів', 2) === null);
+  check('mentionQuery: текст після каретки не важить', eq(mentionQuery('@Ів далі', 3), { start: 0, q: 'Ів' }));
+
+  const P = (user_id: number, name: string, p: { is_me?: boolean; is_sofi?: boolean } = {}) =>
+    ({ user_id, name, position: null, avatar_url: null, is_external: false, is_sofi: p.is_sofi ?? false, is_me: p.is_me ?? false });
+  const people = [P(1, 'Я Сам', { is_me: true }), P(2, 'Іван Петренко'), P(3, 'Софі', { is_sofi: true }), P(4, 'Олена Іваненко'), P(5, 'Петро')];
+  const names = (x: { name: string }[]) => x.map((c) => c.name);
+  check('mentionCandidates: без себе й без Софі-учасника', eq(names(mentionCandidates(people, '', false)), ['Іван Петренко', 'Олена Іваненко', 'Петро']));
+  check('mentionCandidates: без регістру, входження', eq(names(mentionCandidates(people, 'ІВА', false)), ['Іван Петренко', 'Олена Іваненко']));
+  check('mentionCandidates: insert «@Ім\'я »', mentionCandidates(people, 'пет', false)[0]?.insert === '@Іван Петренко ');
+  check('mentionCandidates: id учасника', mentionCandidates(people, 'петро', false)[0]?.id === 5);
+  const so = mentionCandidates(people, 'со', true);
+  check('mentionCandidates: sofi + «со» → Софі першою', so[0]?.name === 'Софі' && so[0]?.id === null && so[0]?.insert === '@Софі ');
+  check('mentionCandidates: sofi + «so» → Софі', mentionCandidates(people, 'so', true)[0]?.name === 'Софі');
+  check('mentionCandidates: sofi + «ів» → без Софі', !names(mentionCandidates(people, 'ів', true)).includes('Софі'));
+  check('mentionCandidates: sofi + порожній → Софі першою', mentionCandidates(people, '', true)[0]?.name === 'Софі');
+  check('mentionCandidates: без sofi — Софі немає', !names(mentionCandidates(people, 'со', false)).includes('Софі'));
+  const many = Array.from({ length: 30 }, (_, i) => P(100 + i, 'Людина ' + i));
+  check('mentionCandidates: ліміт 20', mentionCandidates(many, '', false).length === 20);
+  check('mentionCandidates: ліміт 20 разом із Софі', mentionCandidates(many, '', true).length === 20);
+  check('mentionCandidates: порядок сервера', mentionCandidates(many, '', false)[0]?.id === 100);
+
+  const r = applyMention('привіт @Ів', { start: 7, q: 'Ів' }, 10, '@Іван Петренко ');
+  check('applyMention: текст', r.text === 'привіт @Іван Петренко ');
+  check('applyMention: каретка після вставки', r.caret === 'привіт @Іван Петренко '.length);
+  const r2 = applyMention('@Ів, як справи', { start: 0, q: 'Ів' }, 3, '@Іван ');
+  check('applyMention: текст після каретки лишається', r2.text === '@Іван , як справи' && r2.caret === 6);
+
+  check('wireBody: обране → маркер', wireBody('@Іван Петренко привіт', { 2: 'Іван Петренко' }) === '@[id:2] привіт');
+  check('wireBody: ручне «@Ім\'я» без вибору → текст', wireBody('@Олена привіт', {}) === '@Олена привіт');
+  check('wireBody: ручне поруч з обраним — лише обране', wireBody('@Іван і @Олена', { 2: 'Іван' }) === '@[id:2] і @Олена');
+  check('wireBody: довше ім\'я першим', wireBody('@Іван Петренко і @Іван', { 2: 'Іван Петренко', 7: 'Іван' }) === '@[id:2] і @[id:7]');
+  check('wireBody: «@Софі» без id → текст', wireBody('@Софі допоможи', {}) === '@Софі допоможи');
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

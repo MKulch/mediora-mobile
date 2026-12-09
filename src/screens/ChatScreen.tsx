@@ -15,7 +15,10 @@ import {
 import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { codeText, copyText, editText, replyPreview, type MessageAction } from '../messenger/actionsCore';
+import {
+  applyMention, codeText, copyText, editText, mentionCandidates, mentionQuery, replyPreview, type MentionCandidate, type MessageAction,
+} from '../messenger/actionsCore';
+import { getSofiUserId } from '../messenger/messengerApi';
 import { liftToSeriesEnd, newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
 import { fileKind, type FileKind } from '../messenger/richText';
@@ -57,7 +60,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const c = theme.colors;
   const { conversations } = useMessenger();
   // MM-7h5 (Л5): зовнішньому «хто поставив реакцію» закритий (§5.14.3, Р60).
-  const { state: auth } = useSession();
+  const { session, state: auth } = useSession();
   const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const chat = id === null ? undefined : conversations?.find((x) => x.id === id);
   const title = chat?.title || 'Розмова';
@@ -100,6 +103,34 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     return { heads: liftToSeriesEnd(t.heads, ends), anchor: at };
   }, [thread, t.heads]);
   const [draft, setDraft] = useState('');
+  // MM-7h7 (Л7): згадки «@» — лише в групі; каретка з onSelectionChange; обрані цього разу (id → ім'я) — на сервер маркером.
+  const [caret, setCaret] = useState(0);
+  const [sel, setSel] = useState<{ start: number; end: number } | undefined>(undefined);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [sofiId, setSofiId] = useState<number | null>(null);
+  const sofiAsked = useRef(false);
+  useEffect(() => {
+    // Пункт «Софі» — лише працівнику в групі; раз на екран; збій — без пункту.
+    if (!isGroup || external || sofiAsked.current) return undefined;
+    sofiAsked.current = true;
+    let alive = true;
+    void session.authed((tk) => getSofiUserId(tk, false)).then((sid) => { if (alive) setSofiId(sid); }, () => {});
+    return () => { alive = false; };
+  }, [session, isGroup, external]);
+  const mq = isGroup && members.data ? mentionQuery(draft, caret) : null;
+  const sofiOn = isGroup && !external && sofiId !== null;
+  const cands = useMemo(() => (mq && members.data ? mentionCandidates(members.data.people, mq.q, sofiOn) : null),
+    [mq?.start, mq?.q, members.data, sofiOn]);
+  const clearDraft = () => { setDraft(''); setChosen({}); };
+  const pickMention = (m: MentionCandidate) => {
+    if (!mq) return;
+    const r = applyMention(draft, mq, caret, m.insert);
+    setDraft(r.text);
+    setCaret(r.caret);
+    setSel({ start: r.caret, end: r.caret });
+    // Софі — лише текст «@Софі », без маркера.
+    if (m.id !== null) setChosen((cur) => ({ ...cur, [String(m.id)]: m.name }));
+  };
   // MM-7h (Л13): аркуш дій, відповідь, редагування; рядок-повідомлення над полем — сам зникає через 3 с.
   const router = useRouter();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -121,7 +152,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const onAction = (a: MessageAction, m: Message) => {
     setActionsFor(null);
     if (a === 'reply') {
-      if (editing) setDraft('');
+      if (editing) clearDraft();
       setEditing(null);
       setReplyTo(m);
       focusInput();
@@ -132,6 +163,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     } else if (a === 'edit') {
       setReplyTo(null);
       setEditing(m);
+      setChosen({});
       setDraft(editText(m));
       focusInput();
     } else if (a === 'delete') {
@@ -179,16 +211,16 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     if (!canSend) return;
     if (editing) {
       const target = editing;
-      void t.edit(target.id, draft).then((err) => {
+      void t.edit(target.id, draft, chosen).then((err) => {
         if (err) { showNote(err); return; }
         setEditing((cur) => (cur?.id === target.id ? null : cur));
-        setDraft('');
+        clearDraft();
       });
       return;
     }
-    t.send(draft, picked, replyTo ? { id: replyTo.id, ...replyPreview(replyTo) } : null);
+    t.send(draft, picked, replyTo ? { id: replyTo.id, ...replyPreview(replyTo) } : null, chosen);
     if (jumpRef.current) toBottom();
-    setDraft('');
+    clearDraft();
     setPicked([]);
     setPickNote(null);
     setReplyTo(null);
@@ -444,7 +476,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={editing ? 'Скасувати редагування' : 'Скасувати відповідь'}
-                onPress={() => { if (editing) { setEditing(null); setDraft(''); } else setReplyTo(null); }}
+                onPress={() => { if (editing) { setEditing(null); clearDraft(); } else setReplyTo(null); }}
                 style={({ pressed }) => [styles.send, pressed ? styles.pressed : null]}
               >
                 <Ionicons name="close" size={20} color={c.textMuted} />
@@ -453,6 +485,20 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
           ) : null}
           <PickedStrip picked={picked} note={pickNote}
             onRemove={(uri) => { setPicked((cur) => cur.filter((p) => p.uri !== uri)); setPickNote(null); }} />
+          {cands ? (
+            <View style={[styles.mentions, {
+              backgroundColor: c.surface, borderColor: c.border, borderRadius: theme.radius.lg, marginHorizontal: theme.space.md,
+              maxHeight: minTouch * 5,
+            }]}>
+              {cands.length === 0 ? (
+                <AppText variant="body" color="textMuted" style={{ padding: theme.space.md }}>Нікого не знайдено.</AppText>
+              ) : (
+                <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                  {cands.map((m) => <MentionRow key={m.id ?? 'sofi'} m={m} onPress={() => pickMention(m)} />)}
+                </ScrollView>
+              )}
+            </View>
+          ) : null}
           <View style={[styles.composer, { gap: theme.space.xs }]}>
             <Pressable
               accessibilityRole="button"
@@ -468,6 +514,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
               ref={inputRef}
               multiline
               value={draft}
+              selection={sel}
+              onSelectionChange={(e) => { setCaret(e.nativeEvent.selection.end); if (sel) setSel(undefined); }}
               onChangeText={(text) => { setDraft(text); t.notifyTyping(text); }}
               placeholder="Повідомлення"
               placeholderTextColor={c.textMuted}
@@ -566,6 +614,25 @@ function badge(f: Picked): { kind: FileKind; label: string } {
   return { kind: k.kind, label: k.label };
 }
 
+// MM-7h7 (Л7): рядок списку згадок — аватар і ім'я; Софі — літера, без картинки.
+function MentionRow({ m, onPress }: { m: MentionCandidate; onPress(): void }) {
+  const theme = useTheme();
+  const src = useMedioraImage(m.avatar_url);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Згадати: ${m.name}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.mentionRow, { gap: theme.space.sm, paddingHorizontal: theme.space.md }, pressed ? styles.pressed : null]}
+    >
+      <View {...HIDDEN}>
+        <Avatar size={28} name={m.name} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={m.id ?? 0} />
+      </View>
+      <AppText variant="body" numberOfLines={1} style={styles.shrink} {...HIDDEN}>{m.name}</AppText>
+    </Pressable>
+  );
+}
+
 // MM-7c2 (Л7): заголовок розмови — аватар і назва.
 // MM-7h2 (Л5): кнопка «Про розмову»; у групі під назвою — кількість учасників; для читача — назва і кількість.
 function ChatTitle({ title, subtitle, avatarUrl, colorKey, onPress }: {
@@ -612,6 +679,8 @@ const styles = StyleSheet.create({
   textButton: { minHeight: minTouch, justifyContent: 'center' },
   chip: { minHeight: 40, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   composer: { flexDirection: 'row', alignItems: 'flex-end' },
+  mentions: { borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  mentionRow: { flexDirection: 'row', alignItems: 'center', minHeight: minTouch },
   input: { flex: 1, minHeight: minTouch, maxHeight: 120, borderWidth: StyleSheet.hairlineWidth },
   send: { width: minTouch, height: minTouch, borderRadius: minTouch / 2, alignItems: 'center', justifyContent: 'center' },
   track: { height: 3, overflow: 'hidden', alignSelf: 'stretch', minWidth: 120 },

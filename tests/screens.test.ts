@@ -721,5 +721,25 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   }
 }
 
+// MM-7h7 Б (Л6–Л8): згадки в полі вводу.
+{
+  const chat = read('src/screens/ChatScreen.tsx');
+  for (const s of ['mentionQuery(', 'mentionCandidates(', 'Нікого не знайдено.', 'Згадати: ', 'applyMention(', 'onSelectionChange=', 'selection={sel}',
+    'isGroup && members.data ? mentionQuery(draft, caret) : null', 'const sofiOn = isGroup && !external && sofiId !== null;',
+    'if (!isGroup || external || sofiAsked.current) return undefined;', 'if (m.id !== null) setChosen(',
+    "t.send(draft, picked, replyTo ? { id: replyTo.id, ...replyPreview(replyTo) } : null, chosen)", 't.edit(target.id, draft, chosen)',
+    "const clearDraft = () => { setDraft(''); setChosen({}); };", 'minHeight: minTouch', 'maxHeight: minTouch * 5']) {
+    check(`ChatScreen.tsx: містить ${s}`, chat.includes(s));
+  }
+  check("ChatScreen.tsx: без 'white' / 'black' / rgb(", !/'white'|'black'|rgb\(/.test(chat));
+  const ut = read('src/messenger/useThread.ts');
+  for (const s of ['const wire = wireBody(body, chosen);', 'attempt(key, wire, list', 'attempt(key, o.wire, o.files',
+    'restoreMentions(trimmed, { ...m.mentions, ...chosen })']) {
+    check(`useThread.ts: містить ${s}`, ut.includes(s));
+  }
+  check('useThread.ts: повтор не шле o.body', !ut.includes('attempt(key, o.body'));
+  check('sendCore.ts: Outgoing.wire', read('src/messenger/sendCore.ts').includes('  wire: string;'));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

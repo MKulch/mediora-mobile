@@ -69,6 +69,57 @@ export function restoreMentions(text: string, mentions: Record<string, string>):
   return s;
 }
 
+// MM-7h7 (Л6): згадки в полі вводу — як `composerMentions` у вебі.
+// «@» на початку тексту чи після пробілу / переносу; від нього до каретки — без пробілу й переносу, ≤ 40 знаків.
+export const MENTION_QUERY_MAX = 40;
+export const MENTION_LIST_MAX = 20;
+
+export function mentionQuery(text: string, caret: number): { start: number; q: string } | null {
+  const end = Math.min(Math.max(caret, 0), text.length);
+  const head = text.slice(0, end);
+  const start = head.lastIndexOf('@');
+  if (start < 0) return null;
+  const before = start === 0 ? '' : head[start - 1];
+  if (start > 0 && before !== ' ' && before !== '\n' && before !== '\t') return null;
+  const q = head.slice(start + 1);
+  if (q.length > MENTION_QUERY_MAX || /[\s]/.test(q)) return null;
+  return { start, q };
+}
+
+export type MentionCandidate = { id: number | null; name: string; avatar_url: string | null; insert: string };
+
+// Учасники без себе й без Софі-учасника; фільтр — входження q в ім'я без регістру; порядок сервера; до 20.
+// sofi — першим пункт «Софі» (текст без маркера), якщо q порожній або «софі» / «sofi» починається з q.
+export function mentionCandidates(
+  people: readonly { user_id: number; name: string; avatar_url: string | null; is_me: boolean; is_sofi: boolean }[],
+  q: string, sofi: boolean,
+): MentionCandidate[] {
+  const needle = q.toLocaleLowerCase();
+  const out: MentionCandidate[] = [];
+  if (sofi && ('софі'.startsWith(needle) || 'sofi'.startsWith(needle))) {
+    out.push({ id: null, name: 'Софі', avatar_url: null, insert: '@Софі ' });
+  }
+  for (const p of people) {
+    if (out.length >= MENTION_LIST_MAX) break;
+    if (p.is_me || p.is_sofi || p.name === '') continue;
+    if (needle !== '' && !p.name.toLocaleLowerCase().includes(needle)) continue;
+    out.push({ id: p.user_id, name: p.name, avatar_url: p.avatar_url, insert: '@' + p.name + ' ' });
+  }
+  return out;
+}
+
+// Заміняє «@q» на insert; каретка — одразу після вставки. Текст після каретки лишається.
+export function applyMention(text: string, at: { start: number; q: string }, caret: number, insert: string): { text: string; caret: number } {
+  const end = Math.max(at.start + 1 + at.q.length, Math.min(caret, text.length));
+  const next = text.slice(0, at.start) + insert + text.slice(end);
+  return { text: next, caret: at.start + insert.length };
+}
+
+// Тіло на сервер: маркери @[id:N] лише для обраних цього разу (id → ім'я); ручне «@Ім'я» без вибору — текст.
+export function wireBody(text: string, picked: Record<string, string>): string {
+  return restoreMentions(text, picked);
+}
+
 export function replyPreview(m: Message): { author: string; text: string } {
   const author = m.author.is_me ? 'Ти' : m.author.name ?? 'Невідомий';
   const line = copyText(m).split('\n').map((x) => x.trim()).find((x) => x !== '');

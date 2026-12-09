@@ -17,7 +17,7 @@ import {
   seenHeads, type Reader,
   typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, type LiveKind, type Typing,
 } from './liveCore';
-import { actionError, restoreMentions, toggleReaction } from './actionsCore';
+import { actionError, restoreMentions, toggleReaction, wireBody } from './actionsCore';
 import {
   addReaction, deleteMessage, editMessage, getMessages, getReadState, getSince, markRead, markUnread, removeReaction,
   sendMessage, sendMessageFiles, sendTyping,
@@ -73,7 +73,7 @@ type ThreadApi = {
   reload(): void;
   loadOlder(): void;
   reveal(messageId: number): Promise<'shown' | 'far' | 'gone'>;
-  send(text: string, files?: Picked[], reply?: Outgoing['reply']): void;
+  send(text: string, files?: Picked[], reply?: Outgoing['reply'], chosen?: Record<string, string>): void;
   retry(key: string): void;
   discard(key: string): void;
   typingText: string | null;
@@ -83,7 +83,7 @@ type ThreadApi = {
   reads: ReadonlyMap<number, number> | null;
   notifyTyping(draft: string): void;
   // MM-7h (Л5)
-  edit(messageId: number, text: string): Promise<string | null>;
+  edit(messageId: number, text: string, chosen?: Record<string, string>): Promise<string | null>;
   remove(messageId: number): Promise<string | null>;
   react(messageId: number, glyph: string): Promise<string | null>;
   markUnread(messageId: number): Promise<string | null>;
@@ -511,15 +511,17 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     });
   }, [id, session, markReadLocal, reloadQuiet, onProgress]);
 
-  const send = useCallback((text: string, files: Picked[] = [], reply: Outgoing['reply'] = null) => {
+  const send = useCallback((text: string, files: Picked[] = [], reply: Outgoing['reply'] = null, chosen: Record<string, string> = {}) => {
     const body = text.trim();
     if ((!body && files.length === 0) || id === null || stateRef.current.status !== 'ready') return;
     const key = uuidV4();
     const list = [...files];
+    // MM-7h7 (Л7): у черзі — імена (body), на сервер — маркери обраних згадок (wire).
+    const wire = wireBody(body, chosen);
     setOutgoing((l) => [...l, {
-      key, body, status: 'sending', reason: null, lastAttemptAt: Date.now(), files: list, progress: list.length ? 0 : null, reply,
+      key, body, wire, status: 'sending', reason: null, lastAttemptAt: Date.now(), files: list, progress: list.length ? 0 : null, reply,
     }]);
-    attempt(key, body, list, reply?.id ?? null);
+    attempt(key, wire, list, reply?.id ?? null);
   }, [id, attempt]);
 
   const retry = useCallback((key: string) => {
@@ -532,7 +534,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     setTimeout(() => {
       if (g !== gen.current) { inflight.current.delete(key); return; }
       setOutgoing((list) => list.map((x) => (x.key === key ? { ...x, lastAttemptAt: Date.now() } : x)));
-      attempt(key, o.body, o.files, o.reply?.id ?? null);
+      attempt(key, o.wire, o.files, o.reply?.id ?? null);
     }, retryWait(o.lastAttemptAt, Date.now()));
   }, [attempt]);
 
@@ -547,11 +549,12 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   );
   const find = (messageId: number) => stateRef.current.messages.find((x) => x.id === messageId);
 
-  const edit = useCallback(async (messageId: number, text: string): Promise<string | null> => {
+  const edit = useCallback(async (messageId: number, text: string, chosen: Record<string, string> = {}): Promise<string | null> => {
     const m = find(messageId);
     const trimmed = text.trim();
     if (id === null || !m || !trimmed) return null;
-    const body = restoreMentions(trimmed, m.mentions);
+    // MM-7h7 (Л7): згадки повідомлення плюс обрані під час редагування.
+    const body = restoreMentions(trimmed, { ...m.mentions, ...chosen });
     if (body === m.body) return null;
     const g = gen.current;
     try {
