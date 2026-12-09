@@ -40,6 +40,13 @@ check('linkRows: msg — посилання на повідомлення', two[
 check('linkRows: www. → https://', linkRows([L('www.example.com')])[0]?.href === 'https://www.example.com');
 check('linkRows: javascript: — пропущено', eq(linkRows([L('javascript:alert(1) і ftp://x.ua')]), []));
 check('linkRows: без посилань → []', eq(linkRows([L('просто текст')]), []));
+// MM-7h7 (Л2): елемент «Медіа» / «Файлів» (без body) у linkRows — без винятку, 0 рядків.
+{
+  let rows: unknown[] | null = null;
+  try { rows = linkRows([FILE as unknown as SharedLink, L('https://c.ua', 9)]); } catch { rows = null; }
+  check('linkRows: елемент без body — без винятку', rows !== null);
+  check('linkRows: елемент без body — 0 рядків від нього', rows !== null && rows.length === 1);
+}
 
 // monthLabel
 check('monthLabel: грудень', monthLabel('2026-12-15T12:00:00') === 'Грудень 2026');

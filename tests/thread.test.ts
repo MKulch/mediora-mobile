@@ -1,6 +1,6 @@
 // MM-7b Т1 (Л3, Л10): чисте ядро нитки розмови. Запуск: node --experimental-strip-types tests/thread.test.ts
 import {
-  clockLabel, dayLabel, fileSize, firstUnreadId, isNewFor, maxId, needsOlder, readTop, seenMax, mergeMessages, messageLabel, parseMessage, parsePage, renderBody, threadItems,
+  clockLabel, dayLabel, fileSize, firstUnreadId, isNewFor, LAND_HOLD_FIXES, LAND_HOLD_MS, landHold, type LandHold, maxId, needsOlder, readTop, seenMax, mergeMessages, messageLabel, parseMessage, parsePage, renderBody, threadItems,
   type Message,
 } from '../src/messenger/threadCore.ts';
 
@@ -199,6 +199,27 @@ check('readTop: 0 → null', readTop([M({ id: 3 })], 0) === null);
 check('readTop: порожньо → null', readTop([], 5) === null);
 check('seenMax: [3, 9, 5] → 9', seenMax([3, 9, 5]) === 9);
 check('seenMax: [] → 0', seenMax([]) === 0);
+
+// MM-7h7 (Л5): утримання межі «Нові повідомлення».
+{
+  let h: LandHold = { active: false, fixes: 0, lastAt: 0 };
+  const step = (ev: Parameters<typeof landHold>[1]) => { const r = landHold(h, ev); h = r.next; return r.scroll; };
+  check('landHold: до start — не крутить', step({ type: 'fix', now: 10 }) === false);
+  check('landHold: start — без прокрутки', step({ type: 'start', now: 1000 }) === false && h.active);
+  check('landHold: fix у межах — крутить', step({ type: 'fix', now: 1100 }) === true && h.fixes === 1);
+  check('landHold: дотик зупиняє', step({ type: 'drag' }) === false && !h.active);
+  check('landHold: після дотику — не крутить', step({ type: 'fix', now: 1200 }) === false);
+  step({ type: 'start', now: 0 });
+  let n = 0;
+  for (let i = 1; i <= 10; i++) if (step({ type: 'fix', now: i * 100 })) n++;
+  check(`landHold: 6 виправлень — межа (${n})`, n === LAND_HOLD_FIXES && n === 6 && !h.active);
+  step({ type: 'start', now: 0 });
+  check('landHold: 1500 мс без виправлень — ще можна', step({ type: 'fix', now: 1500 }) === true);
+  check('landHold: > 1500 мс без виправлень — межа', step({ type: 'fix', now: 3001 }) === false && !h.active);
+  check('landHold: LAND_HOLD_MS = 1500', LAND_HOLD_MS === 1500);
+  step({ type: 'start', now: 0 });
+  check('landHold: stop (перехід ?m= / цитата) зупиняє', step({ type: 'stop' }) === false && step({ type: 'fix', now: 10 }) === false);
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

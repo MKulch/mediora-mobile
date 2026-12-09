@@ -36,7 +36,7 @@ const EMPTY: Record<SharedKind, string> = {
 };
 
 type Data = { status: 'loading' } | { status: 'error'; text: string }
-  | { status: 'ready'; items: (SharedFile | SharedLink)[]; nextBefore: number | null; hasMore: boolean };
+  | { status: 'ready'; kind: SharedKind; items: (SharedFile | SharedLink)[]; nextBefore: number | null; hasMore: boolean };
 
 // Клітинка сітки: заголовок місяця (на всю ширину, дві порожні поруч), картинка чи відео або порожнє доповнення рядка.
 // MM-7h6: індекс у переглядачі — з mediaPlan за id (непрогравне відео в переглядач не йде і індексів не зсуває).
@@ -86,7 +86,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     session.authed((t) => getShared(t, conversationId, kind, { q: query, limit: LIMIT })).then((raw) => {
       if (my !== gen.current) return;
       const page = parseShared(kind, raw);
-      setData(page ? { status: 'ready', items: page.items, nextBefore: page.nextBefore, hasMore: page.hasMore }
+      setData(page ? { status: 'ready', kind, items: page.items, nextBefore: page.nextBefore, hasMore: page.hasMore }
         : { status: 'error', text: 'Не вдалося завантажити.' });
     }, (e: unknown) => { if (my === gen.current) setData({ status: 'error', text: failText(e) }); });
   }, [session, conversationId, kind, query]);
@@ -94,16 +94,19 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   useEffect(() => { loadFirst(); }, [loadFirst]);
 
   const loadMore = () => {
-    if (conversationId === null || data.status !== 'ready' || !data.hasMore || data.nextBefore === null || loadingMore.current) return;
+    if (conversationId === null || data.status !== 'ready' || data.kind !== kind || !data.hasMore || data.nextBefore === null
+      || loadingMore.current) return;
     const my = gen.current;
+    const own = data.kind;
     loadingMore.current = true;
     setMore(true);
     const before = data.nextBefore;
-    session.authed((t) => getShared(t, conversationId, kind, { q: query, before, limit: LIMIT })).then((raw) => {
+    session.authed((t) => getShared(t, conversationId, own, { q: query, before, limit: LIMIT })).then((raw) => {
       if (my !== gen.current) return;
-      const page = parseShared(kind, raw);
-      setData((d) => (d.status === 'ready' && page
-        ? { status: 'ready', items: mergeShared(d.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore }
+      const page = parseShared(own, raw);
+      // MM-7h7 (Л2): догрузка дописує лише до сторінки свого kind.
+      setData((d) => (d.status === 'ready' && d.kind === own && page
+        ? { status: 'ready', kind: own, items: mergeShared(d.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore }
         : d));
     }, () => {}).finally(() => {
       if (my !== gen.current) return;
@@ -115,7 +118,10 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   const side = theme.space.md;
   const gap = theme.space.xs;
   const tile = Math.floor((width - side * 2 - gap * 2) / 3);
-  const items = data.status === 'ready' ? data.items : [];
+  // MM-7h7 (Л2): після перемикання вкладки перший рендер ще має сторінку старого kind — її не малюємо (Render Error
+  // на «Посиланнях»), поки ефект не поставив loading; показуємо завантаження.
+  const stale = data.status === 'ready' && data.kind !== kind;
+  const items = data.status === 'ready' && !stale ? data.items : [];
   const plan = useMemo(() => mediaPlan(kind === 'media' ? (items as SharedFile[]) : []), [kind, items]);
   const cells = useMemo(() => {
     if (kind !== 'media') return [];
@@ -141,7 +147,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   const footer = more ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined;
 
   let body;
-  if (data.status === 'loading') {
+  if (data.status === 'loading' || stale) {
     body = <ActivityIndicator size="large" color={c.accent} accessibilityLabel="Завантаження…" />;
   } else if (data.status === 'error') {
     body = (

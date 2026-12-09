@@ -202,6 +202,21 @@ export function seenMax(ids: readonly number[]): number {
   return max;
 }
 
+// MM-7h7 (Л5): утримання межі «Нові повідомлення» після першої посадки — поки дорендерюються рядки нижче межі.
+// Зупиняється на першому дотику людини, після LAND_HOLD_FIXES виправлень або LAND_HOLD_MS без виправлень.
+export const LAND_HOLD_FIXES = 6;
+export const LAND_HOLD_MS = 1500;
+export type LandHold = { active: boolean; fixes: number; lastAt: number };
+export type LandEvent = { type: 'start'; now: number } | { type: 'drag' } | { type: 'stop' } | { type: 'fix'; now: number };
+
+export function landHold(state: LandHold, ev: LandEvent): { next: LandHold; scroll: boolean } {
+  if (ev.type === 'start') return { next: { active: true, fixes: 0, lastAt: ev.now }, scroll: false };
+  if (ev.type === 'drag' || ev.type === 'stop') return { next: { ...state, active: false }, scroll: false };
+  if (!state.active) return { next: state, scroll: false };
+  if (state.fixes >= LAND_HOLD_FIXES || ev.now - state.lastAt > LAND_HOLD_MS) return { next: { ...state, active: false }, scroll: false };
+  return { next: { active: true, fixes: state.fixes + 1, lastAt: ev.now }, scroll: true };
+}
+
 export function maxId(messages: readonly Message[]): number | null {
   let max: number | null = null;
   for (const m of messages) if (max === null || m.id > max) max = m.id;

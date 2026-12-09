@@ -47,6 +47,8 @@ export function parseShared(kind: SharedKind, data: unknown): SharedPage | null 
 export function linkRows(items: readonly SharedLink[]): { key: string; href: string; text: string; msg: SharedLink }[] {
   const out: { key: string; href: string; text: string; msg: SharedLink }[] = [];
   for (const msg of items) {
+    // MM-7h7 (Л2): запасний рубіж — елемент іншої вкладки (без рядкового body) пропускаємо, не падаємо.
+    if (typeof (msg as { body?: unknown }).body !== 'string') continue;
     let n = 0;
     for (const p of splitLinks(msg.body)) {
       if (p.type !== 'link') continue;

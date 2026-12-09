@@ -21,7 +21,9 @@ import { useMessenger } from '../messenger/MessengerProvider';
 import { fileKind, type FileKind } from '../messenger/richText';
 import { pickFiles, pickMedia, takePhoto } from '../media/pick';
 import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
-import { fileSize, maxId, seenMax, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
+import {
+  fileSize, LAND_HOLD_FIXES, landHold, maxId, seenMax, threadItems, type LandEvent, type LandHold, type Message, type ThreadItem,
+} from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { membersLabel, peopleCount } from '../messenger/conversationCore';
 import { useParticipants } from '../messenger/useParticipants';
@@ -217,9 +219,26 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const retried = useRef(false);
   // MM-7h4 (Л3): останній запит прокрутки — повтор після onScrollToIndexFailed з тими самими параметрами.
   const lastScroll = useRef<{ animated: boolean; viewPosition: number }>({ animated: true, viewPosition: 0.5 });
+  // MM-7h7 (Л5): режим останньої прокрутки — посадка на межу (утримання, до LAND_HOLD_FIXES повторів невдалої
+  // прокрутки через 150 мс) чи перехід до повідомлення (?m=, цитата — як було: один повтор через 300 мс).
+  const scrollMode = useRef<'land' | 'jump'>('jump');
+  const hold = useRef<LandHold>({ active: false, fixes: 0, lastAt: 0 });
+  const failTries = useRef(0);
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  const holdStep = (ev: LandEvent): boolean => {
+    const r = landHold(hold.current, ev);
+    hold.current = r.next;
+    return r.scroll;
+  };
   const scrollRow = (index: number, opts: { animated: boolean; viewPosition: number }) => {
     lastScroll.current = opts;
     listRef.current?.scrollToIndex({ index, ...opts });
+  };
+  const landIndex = () => itemsNow.current.findIndex((it) => it.kind === 'new');
+  const reland = () => {
+    const index = landIndex();
+    if (index >= 0) scrollRow(index, { animated: false, viewPosition: LAND_VIEW_POSITION });
   };
   const { reveal } = t;
   const jumpTo = useCallback((mid: number) => {
@@ -239,13 +258,15 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     const index = items.findIndex((it) => it.kind === 'msg' && it.m.id === scrollTo);
     if (index < 0) return;
     setScrollTo(null);
+    holdStep({ type: 'stop' });
+    scrollMode.current = 'jump';
     scrollRow(index, { animated: true, viewPosition: 0.5 });
     setHighlight(scrollTo);
   }, [scrollTo, items]);
   // MM-7h4 (Л3): посадка на межу «Нові повідомлення» — раз на ключ; перехід з ?m= має перевагу; людина гортала — ні.
   const dragged = useRef(false);
   const landed = useRef<string | null>(null);
-  useEffect(() => { dragged.current = false; landed.current = null; }, [id]);
+  useEffect(() => { dragged.current = false; landed.current = null; holdStep({ type: 'stop' }); }, [id]);
   useEffect(() => {
     const l = t.landing;
     if (l === null || focusId !== null || dragged.current || landed.current === l.key) return;
@@ -253,8 +274,21 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     if (index < 0) return;
     landed.current = l.key;
     retried.current = false;
+    failTries.current = 0;
+    scrollMode.current = 'land';
+    holdStep({ type: 'start', now: Date.now() });
     scrollRow(index, { animated: false, viewPosition: LAND_VIEW_POSITION });
   }, [t.landing, items, focusId]);
+  // MM-7h7 (Л5): висоти рядків нижче межі ще ростуть (картинки, заставки, цитати) — у перевернутому списку це штовхає
+  // межу вгору за екран; поки триває утримання, кожна зміна висоти вмісту повертає межу на місце.
+  const onContentSize = () => {
+    if (scrollMode.current !== 'land' || dragged.current) return;
+    if (holdStep({ type: 'fix', now: Date.now() })) reland();
+  };
+  const onDrag = () => {
+    dragged.current = true;
+    holdStep({ type: 'drag' });
+  };
   useEffect(() => {
     if (highlight === null) return undefined;
     const h = setTimeout(() => setHighlight(null), 2000);
@@ -270,6 +304,13 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   }).current;
   const onScrollFail = (info: { index: number; averageItemLength: number }) => {
     listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+    if (scrollMode.current === 'land') {
+      // Межа далеко за відмальованим вікном: оцінка зсуву, далі повтор через 150 мс — до LAND_HOLD_FIXES разів на ключ.
+      if (dragged.current || failTries.current >= LAND_HOLD_FIXES) return;
+      failTries.current += 1;
+      setTimeout(() => { if (scrollMode.current === 'land' && !dragged.current) reland(); }, 150);
+      return;
+    }
     if (retried.current) return;
     retried.current = true;
     const opts = lastScroll.current;
@@ -320,7 +361,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
           extraData={extra}
           onScrollToIndexFailed={onScrollFail}
           onScroll={onScroll}
-          onScrollBeginDrag={() => { dragged.current = true; }}
+          onScrollBeginDrag={onDrag}
+          onContentSizeChange={onContentSize}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
           scrollEventThrottle={64}

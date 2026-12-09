@@ -602,7 +602,8 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
 // MM-7h4 Б (Л3–Л5): відкриття на межі «Нові повідомлення».
 {
   const chat = read('src/screens/ChatScreen.tsx');
-  for (const s of ['const LAND_VIEW_POSITION = 1;', 'onScrollBeginDrag={() => { dragged.current = true; }}', 't.landing', "it.kind === 'new'",
+  // MM-7h7: дотик людини — через onDrag (dragged.current = true і зупинка утримання).
+  for (const s of ['const LAND_VIEW_POSITION = 1;', 'onScrollBeginDrag={onDrag}', 'dragged.current = true;', 't.landing', "it.kind === 'new'",
     'viewPosition: LAND_VIEW_POSITION', 'focusId !== null || dragged.current', 'landed.current === l.key', 'lastScroll.current']) {
     check(`ChatScreen.tsx: містить ${s}`, chat.includes(s));
   }
@@ -699,6 +700,25 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   const core = read('src/messenger/sharedCore.ts');
   check('sharedCore.ts: без react-native, expo', !/from '(react-native|expo)/.test(core) && (core.match(/^import /gm) ?? []).length === 3);
   check('messengerApi.ts: /shared?kind=', read('src/messenger/messengerApi.ts').includes("'/shared?kind=' + kind"));
+}
+
+// MM-7h7 А (Л2–Л5): правки приймання MM-7h4–MM-7h6.
+{
+  const rs = read('src/screens/ReactionsSheet.tsx');
+  check("ReactionsSheet.tsx: fill — justifyContent: 'flex-end' (аркуш знизу)", rs.includes("fill: { flex: 1, justifyContent: 'flex-end' }"));
+  const fwd = read('src/screens/ForwardSheet.tsx');
+  check('ForwardSheet.tsx: зовнішньому на external_confirm_required — повтор з true без Alert',
+    /external_confirm_required' && !confirmExternal\) \{[\s\S]{0,200}if \(external\) \{ void send\(target, true\); return; \}\s*Alert\.alert\('Цю розмову бачать люди клієнта'/.test(fwd));
+  const sh = read('src/screens/SharedScreen.tsx');
+  for (const s of ["status: 'ready'; kind: SharedKind;", "{ status: 'ready', kind, items", 'data.kind !== kind', 'd.kind === own',
+    "data.status === 'loading' || stale"]) {
+    check(`SharedScreen.tsx: містить ${s}`, sh.includes(s));
+  }
+  const chat = read('src/screens/ChatScreen.tsx');
+  for (const s of ['onContentSizeChange={onContentSize}', 'onScrollBeginDrag={onDrag}', 'landHold(', "holdStep({ type: 'drag' })",
+    "holdStep({ type: 'stop' })", 'failTries.current >= LAND_HOLD_FIXES', '}, 150);', "scrollMode.current = 'jump'"]) {
+    check(`ChatScreen.tsx: містить ${s}`, chat.includes(s));
+  }
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

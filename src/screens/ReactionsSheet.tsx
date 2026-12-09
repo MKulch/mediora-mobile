@@ -123,7 +123,7 @@ function ReactorRow({ u, glyph }: { u: ReactionUser; glyph: string | null }) {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, justifyContent: 'flex-end' },
   sheet: { maxHeight: '70%' },
   shrink: { flexShrink: 1 },
   tabs: { flexDirection: 'row', flexWrap: 'wrap' },

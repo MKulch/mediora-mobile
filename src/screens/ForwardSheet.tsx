@@ -71,6 +71,8 @@ export function ForwardSheet({ message, fromId, onDone, onClose }: {
       setSending(null);
       const code = e instanceof ApiError ? e.code : 'unknown';
       if (code === 'external_confirm_required' && !confirmExternal) {
+        // MM-7h7 (Л4): зовнішній сам учасник цілі — сервер питає завжди; повтор тим самим ключем мовчки.
+        if (external) { void send(target, true); return; }
         Alert.alert('Цю розмову бачать люди клієнта', 'Переслати повідомлення сюди?', [
           { text: 'Скасувати', style: 'cancel' },
           { text: 'Переслати', onPress: () => { if (!busy.current) void send(target, true); } },
