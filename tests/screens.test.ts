@@ -617,5 +617,25 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   check('useThread.ts: getMessages( — рівно 3', (ut.match(/getMessages\(/g) ?? []).length === 3);
 }
 
+// MM-7h4 В (Л8, Л9): прочитано лише побачене.
+{
+  const chat = read('src/screens/ChatScreen.tsx');
+  for (const s of ['onViewableItemsChanged={onViewableItemsChanged}', 'viewabilityConfig={viewabilityConfig}',
+    'useRef({ itemVisiblePercentThreshold: 50, minimumViewTime: 250 }).current', 'const onViewableItemsChanged = useRef(',
+    'seenNow.current = t.seen;', 'seenNow.current(max)', 'seenMax(', "it.kind === 'msg' ? [it.m.id]"]) {
+    check(`ChatScreen.tsx: містить ${s}`, chat.includes(s));
+  }
+  const ut = read('src/messenger/useThread.ts');
+  for (const s of ['readTop(messages, seenRef.current)', 'seenRef.current = Math.max(seenRef.current, maxVisibleId)', 'seenRef.current = 0',
+    "AppState.currentState === 'active') mark(id, stateRef.current.messages", 'markReadLocal(cid, top, top >= (maxId(messages) ?? 0))',
+    'void reloadListRef.current()']) {
+    check(`useThread.ts: містить ${s}`, ut.includes(s));
+  }
+  check('useThread.ts: mark не бере maxId як курсор', !ut.includes('const top = maxId(messages);'));
+  const prov = read('src/messenger/MessengerProvider.tsx');
+  check('MessengerProvider.tsx: readLocal(', prov.includes('readLocal(c, upTo, all)'));
+  check('MessengerProvider.tsx: «@ тебе» — лише при all', prov.includes('if (!all) return;'));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

@@ -8,7 +8,7 @@ import { useSession } from '../auth/SessionProvider';
 import { clearStale } from '../push/tray';
 import { onLive } from './liveBus';
 import { getConversations } from './messengerApi';
-import { parseConversations, unreadChats, type Conversation } from './messengerCore';
+import { parseConversations, readLocal, unreadChats, type Conversation } from './messengerCore';
 import { clearThreads } from './threadCache';
 import { useLiveStream } from './useLiveStream';
 import { loadShowWaiting, saveShowWaiting } from './waitingPref';
@@ -25,7 +25,7 @@ type MessengerContextValue = {
   unread: number;
   refresh(): Promise<void>;
   reloadQuiet(): Promise<void>;
-  markReadLocal(id: number, upTo: number): void;
+  markReadLocal(id: number, upTo: number, all?: boolean): void;
   mentioned: ReadonlySet<number>;
   showWaiting: boolean;
   setShowWaiting(v: boolean): void;
@@ -154,13 +154,13 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
   // MM-7c (Л9): після надсилання — тихо, без індикатора «потягни, щоб оновити».
   const reloadQuiet = useCallback(() => load(false), [load]);
   // MM-7b (Л6): відкрита розмова прочитана — лічильник гасне одразу, курсор лише вперед.
-  const markReadLocal = useCallback((id: number, upTo: number) => {
+  // MM-7h4 (Л8): all = прочитано все завантажене; інакше лічильник і «@ тебе» лишаються (після виходу — від сервера).
+  const markReadLocal = useCallback((id: number, upTo: number, all = true) => {
     setConversations((list) => {
       if (!list || !list.some((c) => c.id === id)) return list;
-      return list.map((c) => (c.id === id
-        ? { ...c, unread_count: 0, last_read_message_id: Math.max(c.last_read_message_id ?? upTo, upTo) }
-        : c));
+      return list.map((c) => (c.id === id ? readLocal(c, upTo, all) : c));
     });
+    if (!all) return;
     setMentioned((s) => {
       if (!s.has(id)) return s;
       const next = new Set(s);

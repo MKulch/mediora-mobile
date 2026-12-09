@@ -1,6 +1,6 @@
 // MM-7b Т1 (Л3, Л10): чисте ядро нитки розмови. Запуск: node --experimental-strip-types tests/thread.test.ts
 import {
-  clockLabel, dayLabel, fileSize, firstUnreadId, isNewFor, maxId, needsOlder, mergeMessages, messageLabel, parseMessage, parsePage, renderBody, threadItems,
+  clockLabel, dayLabel, fileSize, firstUnreadId, isNewFor, maxId, needsOlder, readTop, seenMax, mergeMessages, messageLabel, parseMessage, parsePage, renderBody, threadItems,
   type Message,
 } from '../src/messenger/threadCore.ts';
 
@@ -191,6 +191,14 @@ check('needsOlder: межа = найменшому → false', !needsOlder([M({ 
 check('needsOlder: null межі → false', !needsOlder([M({ id: 50 })], null, true));
 check('needsOlder: порожньо → false', !needsOlder([], 10, true));
 check('needsOlder: невпорядкований вхід — за найменшим', !needsOlder([M({ id: 60 }), M({ id: 5 })], 10, true));
+
+// MM-7h4 В (Л7): прочитано — не далі побаченого.
+check('readTop: побачене менше за найбільше → побачене', readTop([M({ id: 3 }), M({ id: 9 })], 5) === 5);
+check('readTop: побачене більше за найбільше → найбільше', readTop([M({ id: 3 }), M({ id: 9 })], 12) === 9);
+check('readTop: 0 → null', readTop([M({ id: 3 })], 0) === null);
+check('readTop: порожньо → null', readTop([], 5) === null);
+check('seenMax: [3, 9, 5] → 9', seenMax([3, 9, 5]) === 9);
+check('seenMax: [] → 0', seenMax([]) === 0);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

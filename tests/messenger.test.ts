@@ -1,6 +1,6 @@
 // MM-7a Т1 (Л3, Л10): чисте ядро списку чатів. Запуск: node --experimental-strip-types tests/messenger.test.ts
 import {
-  avatarUri, badgeText, filterConversations, parseConversations, parseShowWaiting, previewText, rowLabel, timeLabel, unreadChats, waitingList,
+  avatarUri, badgeText, filterConversations, parseConversations, parseShowWaiting, previewText, readLocal, rowLabel, timeLabel, unreadChats, waitingList,
   type Conversation, type LastMessage,
 } from '../src/messenger/messengerCore.ts';
 
@@ -128,6 +128,18 @@ check('rowLabel мінімальний', rowLabel(C({ title: 'Олена', last_
 check("parseShowWaiting('off') → false", parseShowWaiting('off') === false);
 for (const raw of ['on', null, 'x', undefined] as unknown[]) {
   check(`parseShowWaiting(${JSON.stringify(raw) ?? 'undefined'}) → true`, parseShowWaiting(raw) === true);
+}
+
+// MM-7h4 В (Л7): прочитано локально.
+{
+  const a = readLocal(C({ unread_count: 4, last_read_message_id: 10 }), 20, true);
+  check('readLocal: all → 0, курсор піднято', a.unread_count === 0 && a.last_read_message_id === 20);
+  const b = readLocal(C({ unread_count: 4, last_read_message_id: 10 }), 15, false);
+  check('readLocal: не all → лічильник як був, курсор піднято', b.unread_count === 4 && b.last_read_message_id === 15);
+  const d = readLocal(C({ unread_count: 4, last_read_message_id: 30 }), 15, false);
+  check('readLocal: курсор лише вперед', d.last_read_message_id === 30);
+  const e = readLocal(C({ unread_count: 2, last_read_message_id: null }), 7, false);
+  check('readLocal: null курсор → upTo', e.last_read_message_id === 7 && e.unread_count === 2);
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

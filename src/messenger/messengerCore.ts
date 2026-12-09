@@ -76,6 +76,11 @@ export function filterConversations(list: readonly Conversation[], f: ChatFilter
   return list.slice();
 }
 
+// MM-7h4 (Л7): прочитано локально — курсор лише вперед; лічильник гасне лише коли прочитано все.
+export function readLocal(c: Conversation, upTo: number, all: boolean): Conversation {
+  return { ...c, last_read_message_id: Math.max(c.last_read_message_id ?? upTo, upTo), unread_count: all ? 0 : c.unread_count };
+}
+
 export function unreadChats(list: readonly Conversation[]): number {
   return list.filter((c) => c.unread_count > 0 && !c.muted).length;
 }

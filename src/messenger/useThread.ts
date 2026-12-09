@@ -25,7 +25,7 @@ import {
 import { useMessenger } from './MessengerProvider';
 import { failReason, retryWait, uuidV4, type Outgoing, type Picked } from './sendCore';
 import { getThread, putThread, threadEpoch } from './threadCache';
-import { firstUnreadId, maxId, mergeMessages, needsOlder, parseMessage, parsePage, type Message } from './threadCore';
+import { firstUnreadId, maxId, mergeMessages, needsOlder, parseMessage, parsePage, readTop, type Message } from './threadCore';
 
 // MM-7g2 (Л5): перша сторінка — 30 (догрузка старіших — як була, 50); розігрів на дотику рядка розмови.
 const FIRST_PAGE = 30;
@@ -89,6 +89,8 @@ type ThreadApi = {
   markUnread(messageId: number): Promise<string | null>;
   // MM-7h4 (Л3): посадка на межу «Нові повідомлення» — key нового значення = нова прокрутка.
   landing: { key: string; id: number } | null;
+  // MM-7h4 (Л8): найбільший id, який людина бачила на екрані.
+  seen(maxVisibleId: number): void;
 };
 
 type OlderResult = 'ok' | 'end' | 'busy' | 'fail';
@@ -135,17 +137,25 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   // olderPage оголошено нижче — reload кличе її через ref.
   const olderRef = useRef<(limit?: number) => Promise<OlderResult>>(() => Promise.resolve('fail'));
 
-  // Позначити прочитаним до найбільшого id — лише вперед, лише для цієї розмови і лише після свіжої сторінки.
+  // MM-7h4 (Л8): seenRef — найбільший id, що був на екрані (≥ 50 % щонайменше 250 мс); скидається зі зміною id.
+  const seenRef = useRef(0);
+
+  // Позначити прочитаним до побаченого (не далі найбільшого id) — лише вперед, лише для цієї розмови і лише після свіжої сторінки.
   const mark = useCallback((cid: number, messages: readonly Message[], lastRead: number | null) => {
     if (!fresh.current || hold.current) return;
-    const top = maxId(messages);
+    const top = readTop(messages, seenRef.current);
     if (marked.current.id !== cid) marked.current = { id: cid, upTo: 0 };
     if (top === null || top <= (lastRead ?? 0) || top <= marked.current.upTo) return;
     marked.current.upTo = top;
     session.authed((t) => markRead(t, cid, top)).catch(() => {});
-    markReadLocal(cid, top);
+    markReadLocal(cid, top, top >= (maxId(messages) ?? 0));
     void dismissChat(cid, top);
   }, [session, markReadLocal]);
+
+  const seen = useCallback((maxVisibleId: number) => {
+    seenRef.current = Math.max(seenRef.current, maxVisibleId);
+    if (id !== null && AppState.currentState === 'active') mark(id, stateRef.current.messages, stateRef.current.lastReadAtOpen);
+  }, [id, mark]);
 
   const reload = useCallback(() => {
     const g = ++gen.current;
@@ -245,7 +255,17 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     const h = setTimeout(save, wait);
     return () => clearTimeout(h);
   }, [state, save]);
-  useEffect(() => () => save(), [save]);
+  // MM-7h4 (Л8): вихід з частково прочитаної розмови — лічильник у списку від сервера (локально гасне лише все).
+  const reloadListRef = useRef(reloadQuiet);
+  reloadListRef.current = reloadQuiet;
+  useEffect(() => () => {
+    save();
+    const s = stateRef.current;
+    const top = maxId(s.messages);
+    const upTo = marked.current.id === id ? marked.current.upTo : 0;
+    if (id === null || hold.current || !fresh.current || top === null || upTo === 0) return;
+    if (Math.max(upTo, s.lastReadAtOpen ?? 0) < top) void reloadListRef.current();
+  }, [save, id]);
 
   // MM-7h3 (Л8): одна сторінка старіших — спільна для loadOlder і reveal (один шлях запиту).
   // 'ok' — сторінку додано; 'end' — старіших немає; 'busy' — інша сторінка в польоті; 'fail' — збій чи інша розмова.
@@ -319,6 +339,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     catching.current = { busy: false, again: false };
     typingSentAt.current = null;
     hold.current = false;
+    seenRef.current = 0;
   }, [id]);
 
   // MM-7d (Л11): дочитати зміни через since — один запит у польоті, виклик під час польоту — рівно один повтор.
@@ -599,6 +620,6 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
 
   return {
     ...state, outgoing, reload, loadOlder, reveal, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping,
-    edit, remove, react, markUnread: markUnreadAt, landing,
+    edit, remove, react, markUnread: markUnreadAt, landing, seen,
   };
 }

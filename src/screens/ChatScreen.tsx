@@ -9,7 +9,7 @@ import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View,
-  type NativeScrollEvent, type NativeSyntheticEvent,
+  type NativeScrollEvent, type ListViewToken, type NativeSyntheticEvent,
 } from 'react-native';
 
 import { useMedioraImage } from '../media/useMedioraImage';
@@ -19,7 +19,7 @@ import { useMessenger } from '../messenger/MessengerProvider';
 import { fileKind, type FileKind } from '../messenger/richText';
 import { pickFiles, pickMedia, takePhoto } from '../media/pick';
 import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
-import { fileSize, maxId, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
+import { fileSize, maxId, seenMax, threadItems, type Message, type ThreadItem } from '../messenger/threadCore';
 import { useThread } from '../messenger/useThread';
 import { membersLabel, peopleCount } from '../messenger/conversationCore';
 import { useParticipants } from '../messenger/useParticipants';
@@ -248,6 +248,14 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     const h = setTimeout(() => setHighlight(null), 2000);
     return () => clearTimeout(h);
   }, [highlight]);
+  // MM-7h4 (Л8): «прочитано» — лише побачене (≥ 50 % щонайменше 250 мс); обидва пропси сталі — FlatList не дозволяє їх міняти.
+  const seenNow = useRef(t.seen);
+  seenNow.current = t.seen;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50, minimumViewTime: 250 }).current;
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) => {
+    const max = seenMax(viewableItems.map((v) => v.item as Row).flatMap((it) => (it.kind === 'msg' ? [it.m.id] : [])));
+    if (max > 0) seenNow.current(max);
+  }).current;
   const onScrollFail = (info: { index: number; averageItemLength: number }) => {
     listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
     if (retried.current) return;
@@ -300,6 +308,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
           onScrollToIndexFailed={onScrollFail}
           onScroll={onScroll}
           onScrollBeginDrag={() => { dragged.current = true; }}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
           scrollEventThrottle={64}
           onEndReached={t.loadOlder}
           onEndReachedThreshold={0.3}

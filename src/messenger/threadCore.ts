@@ -189,6 +189,19 @@ export function needsOlder(messages: readonly Message[], lastReadAtOpen: number 
   return min > lastReadAtOpen;
 }
 
+// MM-7h4 (Л7): «прочитано» — не далі побаченого на екрані; нічого не бачили — null.
+export function readTop(messages: readonly Message[], seen: number): number | null {
+  const top = maxId(messages);
+  if (seen <= 0 || top === null) return null;
+  return Math.min(top, seen);
+}
+
+export function seenMax(ids: readonly number[]): number {
+  let max = 0;
+  for (const id of ids) if (id > max) max = id;
+  return max;
+}
+
 export function maxId(messages: readonly Message[]): number | null {
   let max: number | null = null;
   for (const m of messages) if (max === null || m.id > max) max = m.id;
