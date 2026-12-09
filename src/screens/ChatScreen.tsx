@@ -33,6 +33,7 @@ import { Screen } from '../ui/Screen';
 import { HIDDEN, Item } from './MessageBubble';
 import { AttachSheet, type AttachKind } from './AttachSheet';
 import { FileBadge } from './FileBadge';
+import { ForwardSheet } from './ForwardSheet';
 import { MessageActions } from './MessageActions';
 import { PickedStrip, type PickNote } from './PickedStrip';
 import { ReadersSheet } from './ReadersSheet';
@@ -97,6 +98,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
+  // MM-7h5 (Л3): аркуш «Переслати».
+  const [forwarding, setForwarding] = useState<Message | null>(null);
   const [note, setNote] = useState<{ text: string } | null>(null);
   const showNote = useCallback((text: string | null) => { if (text) setNote({ text }); }, []);
   useEffect(() => {
@@ -115,6 +118,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
       focusInput();
     } else if (a === 'copy' || a === 'copyCode') {
       Clipboard.setStringAsync(a === 'copy' ? copyText(m) : codeText(m)).then(() => showNote('Скопійовано'), () => {});
+    } else if (a === 'forward') {
+      setForwarding(m);
     } else if (a === 'edit') {
       setReplyTo(null);
       setEditing(m);
@@ -433,6 +438,10 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
           </View>
           {attach ? <AttachSheet onPick={onPick} onClose={() => setAttach(false)} /> : null}
           {actionsFor ? <MessageActions m={actionsFor} onAction={onAction} onReact={onReact} onClose={() => setActionsFor(null)} /> : null}
+          {forwarding && id !== null ? (
+            <ForwardSheet message={forwarding} fromId={id} onDone={(text) => { setForwarding(null); showNote(text); }}
+              onClose={() => setForwarding(null)} />
+          ) : null}
         </View>
       ) : null}
     </Screen>

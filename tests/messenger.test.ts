@@ -1,6 +1,6 @@
 // MM-7a Т1 (Л3, Л10): чисте ядро списку чатів. Запуск: node --experimental-strip-types tests/messenger.test.ts
 import {
-  avatarUri, badgeText, filterConversations, parseConversations, parseShowWaiting, previewText, readLocal, rowLabel, timeLabel, unreadChats, waitingList,
+  avatarUri, badgeText, filterConversations, forwardTargets, parseConversations, parseShowWaiting, previewText, readLocal, rowLabel, timeLabel, unreadChats, waitingList,
   type Conversation, type LastMessage,
 } from '../src/messenger/messengerCore.ts';
 
@@ -18,7 +18,7 @@ const LM = (p: Partial<LastMessage> = {}): LastMessage => ({
 });
 const C = (p: Partial<Conversation> = {}): Conversation => ({
   id: 1, type: 'direct', title: 'Олена', avatar_url: null, unread_count: 0, muted: false, pinned: false,
-  last_read_message_id: null, updated_at: null, last_message: LM(), ...p,
+  last_read_message_id: null, updated_at: null, last_message: LM(), peer_user_id: null, ...p,
 });
 
 // parseConversations
@@ -31,6 +31,7 @@ check('parse: нормальний рядок — усі поля', eq(full, [{
   id: 7, type: 'group', title: 'Відділ', avatar_url: 'https://x/a.png', unread_count: 3, muted: true, pinned: true,
   last_read_message_id: 41, updated_at: '2026-12-08T10:00:00Z',
   last_message: { body: 'Ок', deleted: false, attachment_count: 2, attachment_name: 'a.pdf', author_name: 'Іван', created_at: '2026-12-08T10:00:00Z', system_event: 'joined' },
+  peer_user_id: null,
 }]));
 const odd = parseConversations({ conversations: [
   { title: 'без id' }, { id: '5', title: 'рядковий id' }, { id: Infinity }, null,
@@ -141,6 +142,27 @@ for (const raw of ['on', null, 'x', undefined] as unknown[]) {
   const e = readLocal(C({ unread_count: 2, last_read_message_id: null }), 7, false);
   check('readLocal: null курсор → upTo', e.last_read_message_id === 7 && e.unread_count === 2);
 }
+
+// MM-7h5 (Л4): peer_user_id і цілі «Переслати»
+const peer = (v: unknown) => parseConversations({ conversations: [{ id: 1, peer_user_id: v }] })[0].peer_user_id;
+check('peer_user_id: число → число', peer(5) === 5);
+check("peer_user_id: '5' → null", peer('5') === null);
+check('peer_user_id: 0 → null', peer(0) === null);
+check('peer_user_id: немає → null', parseConversations({ conversations: [{ id: 1 }] })[0].peer_user_id === null);
+const TL = [
+  C({ id: 1, type: 'direct', title: 'Олена', peer_user_id: 10 }),
+  C({ id: 2, type: 'group', title: 'Відділ продажу' }),
+  C({ id: 3, type: 'direct', title: 'Софі', peer_user_id: 99 }),
+  C({ id: 4, type: 'subject', title: 'Угода 15' }),
+  C({ id: 5, type: 'group', title: 'ОЛЕНИНА група' }),
+];
+const ids = (l: Conversation[]) => l.map((x) => x.id);
+check('forwardTargets: без поточної', !ids(forwardTargets(TL, 2, 99, '')).includes(2));
+check('forwardTargets: без Софі', !ids(forwardTargets(TL, 2, 99, '')).includes(3));
+check('forwardTargets: лише direct / group, порядок сервера', eq(ids(forwardTargets(TL, 0, 99, '')), [1, 2, 5]));
+check('forwardTargets: фільтр без регістру кирилицею', eq(ids(forwardTargets(TL, 0, 99, '  олен ')), [1, 5]));
+check('forwardTargets: sofiId null — Софі лишається', ids(forwardTargets(TL, 0, null, '')).includes(3));
+check('forwardTargets: група з peer_user_id Софі не відсіюється', ids(forwardTargets([C({ id: 6, type: 'group', peer_user_id: 99 })], 0, 99, '')).includes(6));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

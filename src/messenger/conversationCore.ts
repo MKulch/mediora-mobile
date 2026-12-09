@@ -87,6 +87,7 @@ const FALLBACK = {
   open: 'Не вдалося відкрити розмову.',
   search: 'Не вдалося знайти людей.',
   create: 'Не вдалося створити групу.',
+  forward: 'Не вдалося переслати.',
 } as const;
 
 // MM-7h3 (Л3): відповідь POST /conversations — { id, existed }; id — ціле додатне число, інакше null.
@@ -103,4 +104,32 @@ export function convError(kind: ConvErrorKind, code: string, serverMessage: stri
   if (code === 'network') return "Немає зв'язку.";
   if (code === 'space_group') return 'Склад групи простору змінюється в просторі.';
   return FALLBACK[kind];
+}
+
+// MM-7h5 (Л2): відмови «Переслати» (§5.11.1) — текст сервера має перевагу.
+export function forwardError(
+  code: string, extra: { name?: string; limit?: number; limit_mb?: number } | null, message: string | null,
+): string {
+  if (message) return message;
+  switch (code) {
+    case 'not_forwardable': return 'Це повідомлення не можна переслати.';
+    case 'bad_target': return 'Сюди переслати не можна.';
+    case 'same_conversation': return 'Це та сама розмова.';
+    case 'too_many': return typeof extra?.limit === 'number' ? `Забагато файлів (понад ${extra.limit}).` : FALLBACK.forward;
+    case 'file_too_large':
+      return extra?.name && typeof extra.limit_mb === 'number' ? `Файл «${extra.name}» завеликий (понад ${extra.limit_mb} МБ).` : FALLBACK.forward;
+    case 'file_unavailable': return 'Файл уже недоступний.';
+    case 'space_archived': return 'Розмову заархівовано.';
+    case 'network': return "Немає зв'язку.";
+    default: return FALLBACK.forward;
+  }
+}
+
+// MM-7h5 (Л2): відповідь «Переслати» — { ok, target: { type, id }, message_id }; id — рядки (числа теж приймаємо).
+export function parseForwardResult(data: unknown): { messageId: string; targetId: string } | null {
+  if (!isObj(data) || !isObj(data.target)) return null;
+  const s = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : null);
+  const messageId = s(data.message_id);
+  const targetId = s(data.target.id);
+  return messageId !== null && targetId !== null ? { messageId, targetId } : null;
 }

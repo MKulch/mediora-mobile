@@ -22,6 +22,8 @@ export type Conversation = {
   last_read_message_id: number | null;
   updated_at: string | null;
   last_message: LastMessage | null;
+  // MM-7h5 (Л2): співрозмовник особистої розмови — щоб відсіяти чат із Софі серед цілей «Переслати».
+  peer_user_id: number | null;
 };
 
 export type ChatFilter = 'all' | 'unread' | 'groups';
@@ -65,9 +67,19 @@ export function parseConversations(data: unknown): Conversation[] {
       last_read_message_id: num(r.last_read_message_id),
       updated_at: str(r.updated_at),
       last_message: parseLastMessage(r.last_message),
+      peer_user_id: typeof r.peer_user_id === 'number' && Number.isSafeInteger(r.peer_user_id) && r.peer_user_id > 0 ? r.peer_user_id : null,
     });
   }
   return out;
+}
+
+// MM-7h5 (Л2): цілі «Переслати» — лише особисті й групи, без поточної і без чату з Софі; фільтр за назвою; порядок сервера.
+export function forwardTargets(list: readonly Conversation[], fromId: number, sofiId: number | null, q: string): Conversation[] {
+  const needle = q.trim().toLocaleLowerCase('uk');
+  return list.filter((c) => (c.type === 'direct' || c.type === 'group')
+    && c.id !== fromId
+    && !(sofiId !== null && c.type === 'direct' && c.peer_user_id === sofiId)
+    && (needle === '' || c.title.toLocaleLowerCase('uk').includes(needle)));
 }
 
 export function filterConversations(list: readonly Conversation[], f: ChatFilter): Conversation[] {

@@ -25,15 +25,24 @@ check('REACTIONS[1] — ❤️ з FE0F (2764 FE0F)', REACTIONS[1] === String.fro
 check('REACTIONS — 👍 перший, 😢 останній', REACTIONS[0] === '👍' && REACTIONS[5] === '😢');
 
 // messageActions
-check('своє з текстом → reply, copy, edit, delete', eq(messageActions(M({ author: ME })), ['reply', 'copy', 'edit', 'delete']));
-check('чуже → reply, copy, unread', eq(messageActions(M()), ['reply', 'copy', 'unread']));
-check('своє переслане → без edit', eq(messageActions(M({ author: ME, body: FWD })), ['reply', 'copy', 'delete']));
+check('своє з текстом → reply, copy, forward, edit, delete', eq(messageActions(M({ author: ME })), ['reply', 'copy', 'forward', 'edit', 'delete']));
+check('чуже → reply, copy, forward, unread', eq(messageActions(M()), ['reply', 'copy', 'forward', 'unread']));
+check('своє переслане → без edit', eq(messageActions(M({ author: ME, body: FWD })), ['reply', 'copy', 'forward', 'delete']));
 const FILE = { id: 9, mime_type: 'application/pdf', original_filename: 'звіт.pdf', byte_size: 1000 };
-check('лише файл (своє) → без copy і edit', eq(messageActions(M({ author: ME, body: '', attachments: [FILE] })), ['reply', 'delete']));
-check('лише файл (чуже, body null) → reply, unread', eq(messageActions(M({ body: null, attachments: [FILE] })), ['reply', 'unread']));
-check('з блоком коду → copyCode', eq(messageActions(M({ body: 'дивись\n```\nx = 1\n```' })), ['reply', 'copy', 'copyCode', 'unread']));
+check('лише файл (своє) → без copy і edit', eq(messageActions(M({ author: ME, body: '', attachments: [FILE] })), ['reply', 'forward', 'delete']));
+check('лише файл (чуже, body null) → reply, unread', eq(messageActions(M({ body: null, attachments: [FILE] })), ['reply', 'forward', 'unread']));
+check('з блоком коду → copyCode', eq(messageActions(M({ body: 'дивись\n```\nx = 1\n```' })), ['reply', 'copy', 'copyCode', 'forward', 'unread']));
 check('системне → []', eq(messageActions(M({ system_event: 'member_added' })), []));
 check('видалене → []', eq(messageActions(M({ author: ME, deleted: true, body: null })), []));
+// MM-7h5 (Л4): переслати
+const fw = (m: Message) => messageActions(m).includes('forward');
+check('forward: чуже з текстом → є', fw(M()));
+check('forward: своє → є', fw(M({ author: ME })));
+check('forward: лише файл → є', fw(M({ body: null, attachments: [FILE] })));
+check('forward: видалене (з текстом) → немає', !fw(M({ deleted: true })));
+check('forward: службове → немає', !fw(M({ system_event: 'member_added' })));
+check('forward: порожнє без файлів → немає', !fw(M({ body: '  ' })));
+check('forward: стоїть після copyCode', eq(messageActions(M({ body: '```\nx\n```' })).slice(1, 4), ['copy', 'copyCode', 'forward']));
 check('canReact: живе — так', canReact(M()) === true);
 check('canReact: системне — ні', canReact(M({ system_event: 'x' })) === false);
 check('canReact: видалене — ні', canReact(M({ deleted: true, body: null })) === false);

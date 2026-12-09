@@ -7,7 +7,7 @@ import { renderBody, type Message } from './threadCore.ts';
 // Набір сервера (lib/reactionTypes.js): 👍 ❤️ 😂 🎉 😮 😢 — escape-послідовностями, щоб FE0F у ❤️ не загубився.
 export const REACTIONS = ['\u{1F44D}', '\u2764\uFE0F', '\u{1F602}', '\u{1F389}', '\u{1F62E}', '\u{1F622}'] as const;
 
-export type MessageAction = 'reply' | 'copy' | 'copyCode' | 'edit' | 'delete' | 'unread';
+export type MessageAction = 'reply' | 'copy' | 'copyCode' | 'forward' | 'edit' | 'delete' | 'unread';
 
 const MENTION = /@\[id:(\d+)\]/g;
 const named = (m: Message, s: string) => s.replace(MENTION, (_, id: string) => (m.mentions[id] ? `@${m.mentions[id]}` : '@…'));
@@ -49,6 +49,8 @@ export function messageActions(m: Message): MessageAction[] {
   const mine = m.author.is_me;
   if (copyText(m) !== '') out.push('copy');
   if (parts(m).some((p) => p.type === 'block')) out.push('copyCode');
+  // MM-7h5 (Л2): переслати — живе не системне з текстом чи файлами, своє й чуже (§5.11.1).
+  if ((m.body ?? '').trim() !== '' || m.attachments.length > 0) out.push('forward');
   if (mine && (m.body ?? '').trim() !== '' && parseForwarded(m.body) === null) out.push('edit');
   if (mine) out.push('delete');
   if (!mine) out.push('unread');

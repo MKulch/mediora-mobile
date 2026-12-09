@@ -125,6 +125,26 @@ export function searchUsers(token: string, q: string): Promise<unknown> {
   return request('/api/mediora/users/search?q=' + encodeURIComponent(q.trim()), { token });
 }
 
+// MM-7h5 (Л2): переслати в іншу розмову (§5.11.1); client_key — сталий на пару (повідомлення, ціль), повтор
+// після 409 external_confirm_required — той самий ключ із confirm_external (§5.11.3; правило 402). Зовнішньому відкритий.
+export function forwardMessage(
+  token: string, convId: number, messageId: number, targetId: number, clientKey: string, confirmExternal: boolean,
+): Promise<unknown> {
+  return request('/api/mediora/conversations/' + convId + '/messages/' + messageId + '/forward', {
+    method: 'POST', token,
+    body: { target: { type: 'chat', id: targetId }, client_key: clientKey, ...(confirmExternal ? { confirm_external: true } : {}) },
+  });
+}
+
+// MM-7h5 (Л2): id Софі — щоб не показувати чат з нею серед цілей. Зовнішньому /sofi/status закритий (§5.14.3) —
+// йому /sofi/client-dm. Збій — null (тихо: сервер однаково відмовить bad_target).
+export function getSofiUserId(token: string, external: boolean): Promise<number | null> {
+  return request(external ? '/api/mediora/sofi/client-dm' : '/api/mediora/sofi/status', { token }).then((d: unknown) => {
+    const id = typeof d === 'object' && d !== null ? (d as Record<string, unknown>).sofi_user_id : null;
+    return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
+  }, () => null);
+}
+
 export function sendTyping(token: string, id: number): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/typing', { method: 'POST', token });
 }

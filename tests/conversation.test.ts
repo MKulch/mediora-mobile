@@ -1,6 +1,6 @@
 // MM-7h2 Т1 (Л7): ядро керування розмовою. Запуск: node --experimental-strip-types tests/conversation.test.ts
 import {
-  chatActions, convError, membersLabel, parseOpened, parseParticipants, parseUsers, peopleCount,
+  chatActions, convError, forwardError, membersLabel, parseForwardResult, parseOpened, parseParticipants, parseUsers, peopleCount,
 } from '../src/messenger/conversationCore.ts';
 
 let pass = 0;
@@ -110,6 +110,25 @@ check('parseOpened: { id: 1.5 } → null', parseOpened({ id: 1.5 }) === null);
 check('parseOpened: { id: -3 } → null', parseOpened({ id: -3 }) === null);
 check('parseOpened: null → null', parseOpened(null) === null);
 check('parseOpened: [] → null', parseOpened([5]) === null);
+
+// MM-7h5 (Л4): відмови й відповідь «Переслати»
+const fe = (code: string, extra: { name?: string; limit?: number; limit_mb?: number } | null = null) => forwardError(code, extra, null);
+check('forwardError: not_forwardable', fe('not_forwardable') === 'Це повідомлення не можна переслати.');
+check('forwardError: bad_target', fe('bad_target') === 'Сюди переслати не можна.');
+check('forwardError: same_conversation', fe('same_conversation') === 'Це та сама розмова.');
+check('forwardError: too_many з limit', fe('too_many', { limit: 10 }) === 'Забагато файлів (понад 10).');
+check('forwardError: file_too_large', fe('file_too_large', { name: 'звіт.pdf', limit_mb: 50 }) === 'Файл «звіт.pdf» завеликий (понад 50 МБ).');
+check('forwardError: file_unavailable', fe('file_unavailable') === 'Файл уже недоступний.');
+check('forwardError: space_archived', fe('space_archived') === 'Розмову заархівовано.');
+check('forwardError: network', fe('network') === "Немає зв'язку.");
+check('forwardError: текст сервера має перевагу', forwardError('bad_target', null, 'Від сервера') === 'Від сервера');
+check('forwardError: невідомий', fe('client_key_conflict') === 'Не вдалося переслати.');
+check('forwardError: too_many без limit → загальний', fe('too_many') === 'Не вдалося переслати.');
+check('parseForwardResult: рядки', eq(parseForwardResult({ ok: true, target: { type: 'chat', id: '12' }, message_id: '345' }), { messageId: '345', targetId: '12' }));
+check('parseForwardResult: числа → рядки', eq(parseForwardResult({ ok: true, target: { type: 'chat', id: 12 }, message_id: 345 }), { messageId: '345', targetId: '12' }));
+check('parseForwardResult: без target → null', parseForwardResult({ ok: true, message_id: '1' }) === null);
+check('parseForwardResult: без message_id → null', parseForwardResult({ target: { id: '1' } }) === null);
+check('parseForwardResult: масив → null', parseForwardResult([]) === null);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

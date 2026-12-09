@@ -637,5 +637,23 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   check('MessengerProvider.tsx: «@ тебе» — лише при all', prov.includes('if (!all) return;'));
 }
 
+// MM-7h5 А (Л3, Л4): «Переслати».
+{
+  const fwd = read('src/screens/ForwardSheet.tsx');
+  for (const x of ['Переслати', 'Пошук розмов', 'Нічого не знайдено.', 'Цю розмову бачать люди клієнта', 'Переслати повідомлення сюди?',
+    'uuidV4(', 'forwardMessage(', 'forwardTargets(', 'getSofiUserId(', 'Modal', 'onRequestClose', "onDone('Переслано')",
+    'keys.current.get(target.id)', 'void send(target, true)', 'if (busy.current) return;']) {
+    check(`ForwardSheet.tsx: містить ${x}`, fwd.includes(x));
+  }
+  check('ForwardSheet.tsx: uuidV4( — рівно 1 (ключ на ціль)', (fwd.match(/uuidV4\(/g) ?? []).length === 1);
+  check('MessageActions.tsx: «Переслати»', read('src/screens/MessageActions.tsx').includes("forward: { icon: 'arrow-redo-outline', label: 'Переслати' }"));
+  const api = read('src/messenger/messengerApi.ts');
+  for (const x of ['/forward', 'client_key: clientKey', 'confirm_external: true', '/sofi/status', '/sofi/client-dm']) {
+    check(`messengerApi.ts: містить ${x}`, api.includes(x));
+  }
+  const chat = read('src/screens/ChatScreen.tsx');
+  check('ChatScreen.tsx: <ForwardSheet', chat.includes('<ForwardSheet') && chat.includes("a === 'forward'"));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

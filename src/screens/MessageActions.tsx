@@ -11,12 +11,13 @@ import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 
-type Icon = 'arrow-undo-outline' | 'copy-outline' | 'code-slash-outline' | 'create-outline' | 'trash-outline' | 'mail-unread-outline';
+type Icon = 'arrow-undo-outline' | 'copy-outline' | 'code-slash-outline' | 'arrow-redo-outline' | 'create-outline' | 'trash-outline' | 'mail-unread-outline';
 
 const ROWS: Record<MessageAction, { icon: Icon; label: string }> = {
   reply: { icon: 'arrow-undo-outline', label: 'Відповісти' },
   copy: { icon: 'copy-outline', label: 'Копіювати' },
   copyCode: { icon: 'code-slash-outline', label: 'Копіювати код' },
+  forward: { icon: 'arrow-redo-outline', label: 'Переслати' },
   edit: { icon: 'create-outline', label: 'Редагувати' },
   delete: { icon: 'trash-outline', label: 'Видалити' },
   unread: { icon: 'mail-unread-outline', label: 'Позначити непрочитаним' },
