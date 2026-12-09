@@ -36,9 +36,10 @@ const openLink = (href: string) => {
   if (url) Linking.openURL(url).catch(() => {});
 };
 
-export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, onReact, highlight, onQuote }: {
+export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, onReact, onReactors, highlight, onQuote }: {
   item: ThreadItem; directKey: number | null; receipt: string | null; heads?: Reader[]; onHeads?(messageId: number): void;
   onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void; highlight?: boolean; onQuote?(id: number): void;
+  onReactors?(m: Message, glyph: string): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -73,7 +74,7 @@ export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, on
   return (
     <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
       colorKey={directKey ?? m.author.user_id} receipt={receipt} heads={heads} onHeads={onHeads}
-      onLongPress={onLongPress} onReact={onReact} highlight={highlight} onQuote={onQuote} />
+      onLongPress={onLongPress} onReact={onReact} onReactors={onReactors} highlight={highlight} onQuote={onQuote} />
   );
 }
 
@@ -81,10 +82,11 @@ export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, on
 // MM-7d (Л12): моє останнє в особистій — ✓ «Надіслано» / ✓✓ «Прочитано» в мітці часу.
 // MM-7h (Л12): довге натискання (бульбашка, фото, відео, файл, посилання) — аркуш дій; тап по пігулці — своя реакція.
 // MM-7h3 (Л8): highlight — тло рядка accentPressed з прозорістю (перехід до повідомлення); тап по цитаті — onQuote(id).
-function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads, onLongPress, onReact, highlight, onQuote }: {
+// MM-7h5 (Л5): довге натискання на пігулку реакції — onReactors (хто поставив); без нього — як було.
+function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads, onLongPress, onReact, onReactors, highlight, onQuote }: {
   m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null; receipt?: string | null;
   heads?: Reader[]; onHeads?(messageId: number): void; onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
-  highlight?: boolean; onQuote?(id: number): void;
+  highlight?: boolean; onQuote?(id: number): void; onReactors?(m: Message, glyph: string): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -197,10 +199,11 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
               key={r.glyph}
               accessibilityRole="button"
               accessibilityLabel={`${r.glyph} ${r.count}`}
-              accessibilityHint={r.mine ? 'Прибрати реакцію' : 'Поставити реакцію'}
+              accessibilityHint={(r.mine ? 'Прибрати реакцію' : 'Поставити реакцію') + (onReactors ? '. Довге натискання — хто поставив' : '')}
               disabled={!onReact || m.deleted}
               hitSlop={{ top: PILL_SLOP, bottom: PILL_SLOP }}
               onPress={() => onReact?.(m, r.glyph)}
+              onLongPress={onReactors ? () => onReactors(m, r.glyph) : undefined}
               style={({ pressed }) => [styles.pill, styles.reaction, {
                 backgroundColor: c.surface, borderColor: r.mine ? c.accent : c.border, paddingHorizontal: theme.space.sm,
               }, pressed ? styles.pressed : null]}

@@ -655,5 +655,25 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   check('ChatScreen.tsx: <ForwardSheet', chat.includes('<ForwardSheet') && chat.includes("a === 'forward'"));
 }
 
+// MM-7h5 Б (Л5, Л6): хто поставив реакцію.
+{
+  const rs = read('src/screens/ReactionsSheet.tsx');
+  for (const x of ['`Усі ${total}`', 'Не вдалося завантажити.', 'Нікого немає.', 'Спробувати ще', 'reactionUsers(', 'Modal', 'onRequestClose',
+    'allReactors(', 'accessibilityRole="tab"', 'useMedioraImage(u.avatar_url)']) {
+    check(`ReactionsSheet.tsx: містить ${x}`, rs.includes(x));
+  }
+  check('ReactionsSheet.tsx: запити не залежать від вкладки', !/\[[^\]]*\btab\b[^\]]*attempt\]|attempt, tab\]/.test(rs));
+  const mb = read('src/screens/MessageBubble.tsx');
+  check('MessageBubble.tsx: onReactors на довге натискання пігулки', mb.includes('onLongPress={onReactors ? () => onReactors(m, r.glyph) : undefined}'));
+  check('MessageBubble.tsx: тап по пігулці — реакція', mb.includes('onPress={() => onReact?.(m, r.glyph)}'));
+  check('MessageBubble.tsx: «Довге натискання — хто поставив» лише з onReactors', mb.includes("(onReactors ? '. Довге натискання — хто поставив' : '')"));
+  const chat = read('src/screens/ChatScreen.tsx');
+  check('ChatScreen.tsx: onReactors лише під !external', chat.includes('onReactors={!external ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}'));
+  check('ChatScreen.tsx: ReactionsSheet лише під !external', chat.includes('{reactorsFor && !external ? ('));
+  check('ChatScreen.tsx: external — isExternal(auth.user)', chat.includes("const external = auth.kind === 'signedIn' && isExternal(auth.user);"));
+  const api = read('src/messenger/messengerApi.ts');
+  check('messengerApi.ts: reactionUsers — encodeURIComponent(glyph) і /users', api.includes("encodeURIComponent(glyph) + '/users'"));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

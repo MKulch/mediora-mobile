@@ -96,6 +96,33 @@ export function toggleReaction(m: Message, glyph: string): Message {
   return { ...m, reactions };
 }
 
+// MM-7h5 (Л5): хто поставив реакцію — GET /reactions/message/:id/:glyph/users (найраніші першими).
+export type ReactionUser = { userId: number | null; name: string; avatar_url: string | null };
+
+export function parseReactionUsers(data: unknown): ReactionUser[] | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+  const users = (data as Record<string, unknown>).users;
+  if (!Array.isArray(users)) return null;
+  const out: ReactionUser[] = [];
+  for (const u of users) {
+    if (typeof u !== 'object' || u === null) continue;
+    const r = u as Record<string, unknown>;
+    if (typeof r.name !== 'string') continue;
+    const id = r.userId;
+    out.push({
+      userId: typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null,
+      name: r.name,
+      avatar_url: typeof r.avatar_url === 'string' && r.avatar_url !== '' ? r.avatar_url : null,
+    });
+  }
+  return out;
+}
+
+// Вкладка «Усі»: у порядку реакцій повідомлення, у реакції — порядок сервера; людина з двома реакціями — двома рядками.
+export function allReactors(byGlyph: ReadonlyMap<string, ReactionUser[]>, order: readonly string[]): { user: ReactionUser; glyph: string }[] {
+  return order.flatMap((glyph) => (byGlyph.get(glyph) ?? []).map((user) => ({ user, glyph })));
+}
+
 const FALLBACK = {
   edit: 'Не вдалося змінити повідомлення.',
   delete: 'Не вдалося видалити повідомлення.',

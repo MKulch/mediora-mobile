@@ -50,6 +50,11 @@ export function removeReaction(token: string, messageId: number, glyph: string):
   return request('/api/mediora/reactions/message/' + messageId + '/' + encodeURIComponent(glyph), { method: 'DELETE', token });
 }
 
+// MM-7h5 (Л5): хто поставив реакцію — за кожним гліфом окремо. Зовнішньому ЗАКРИТИЙ (§5.14.3) — не кликати (Р60).
+export function reactionUsers(token: string, messageId: number, glyph: string): Promise<unknown> {
+  return request('/api/mediora/reactions/message/' + messageId + '/' + encodeURIComponent(glyph) + '/users', { token });
+}
+
 export function markUnread(token: string, id: number, fromMessageId: number): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/unread', { method: 'POST', token, body: { from_message_id: fromMessageId } });
 }

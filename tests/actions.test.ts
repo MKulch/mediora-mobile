@@ -1,6 +1,6 @@
 // MM-7h Т1 (Л6): ядро дій з повідомленням. Запуск: node --experimental-strip-types tests/actions.test.ts
 import {
-  actionError, canReact, codeText, copyText, editText, messageActions, REACTIONS, replyPreview, restoreMentions, toggleReaction,
+  actionError, allReactors, canReact, codeText, parseReactionUsers, copyText, editText, messageActions, REACTIONS, replyPreview, restoreMentions, toggleReaction,
 } from '../src/messenger/actionsCore.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
 
@@ -99,6 +99,23 @@ check('actionError: edit', actionError('edit', 'x', null) === 'Не вдалос
 check('actionError: delete', actionError('delete', 'x', null) === 'Не вдалося видалити повідомлення.');
 check('actionError: react', actionError('react', 'x', null) === 'Не вдалося поставити реакцію.');
 check('actionError: unread', actionError('unread', 'x', null) === 'Не вдалося позначити непрочитаним.');
+
+// MM-7h5 (Л6): хто поставив реакцію
+check('parseReactionUsers: повний рядок', eq(parseReactionUsers({ users: [{ userId: 5, name: 'Олена', avatar_url: '/a.png' }] }),
+  [{ userId: 5, name: 'Олена', avatar_url: '/a.png' }]));
+check('parseReactionUsers: userId null (Telegram)', eq(parseReactionUsers({ users: [{ userId: null, name: 'Клієнт', avatar_url: null }] }),
+  [{ userId: null, name: 'Клієнт', avatar_url: null }]));
+check("parseReactionUsers: userId '5' / 0 → null", eq(parseReactionUsers({ users: [{ userId: '5', name: 'А' }, { userId: 0, name: 'Б' }] })?.map((u) => u.userId), [null, null]));
+check('parseReactionUsers: без name — пропущено', eq(parseReactionUsers({ users: [{ userId: 1 }, null, { userId: 2, name: 'Іван' }] })?.map((u) => u.userId), [2]));
+check('parseReactionUsers: кривий корінь → null', parseReactionUsers([]) === null && parseReactionUsers({ users: 'x' }) === null && parseReactionUsers(null) === null);
+check('parseReactionUsers: порожній список → []', eq(parseReactionUsers({ users: [] }), []));
+const RU = (userId: number, name: string) => ({ userId, name, avatar_url: null });
+const BY = new Map([['\u{1F44D}', [RU(1, 'Олена'), RU(2, 'Іван')]], ['\u2764\uFE0F', [RU(2, 'Іван')]]]);
+check('allReactors: порядок гліфів повідомлення', eq(allReactors(BY, ['\u2764\uFE0F', '\u{1F44D}']).map((x) => x.user.userId), [2, 1, 2]));
+check('allReactors: у гліфі — порядок сервера', eq(allReactors(BY, ['\u{1F44D}']).map((x) => x.user.name), ['Олена', 'Іван']));
+check('allReactors: людина з двома реакціями — двома рядками', allReactors(BY, ['\u{1F44D}', '\u2764\uFE0F']).filter((x) => x.user.userId === 2).length === 2);
+check('allReactors: гліф без даних — пропущено', eq(allReactors(BY, ['\u{1F602}']), []));
+check('allReactors: порожня мапа → []', eq(allReactors(new Map(), ['\u{1F44D}']), []));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

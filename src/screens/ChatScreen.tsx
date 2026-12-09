@@ -12,6 +12,8 @@ import {
   type NativeScrollEvent, type ListViewToken, type NativeSyntheticEvent,
 } from 'react-native';
 
+import { isExternal } from '../auth/session';
+import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { codeText, copyText, editText, replyPreview, type MessageAction } from '../messenger/actionsCore';
 import { liftToSeriesEnd, newCount, showJump, type Reader } from '../messenger/liveCore';
@@ -36,6 +38,7 @@ import { FileBadge } from './FileBadge';
 import { ForwardSheet } from './ForwardSheet';
 import { MessageActions } from './MessageActions';
 import { PickedStrip, type PickNote } from './PickedStrip';
+import { ReactionsSheet } from './ReactionsSheet';
 import { ReadersSheet } from './ReadersSheet';
 
 const UNKNOWN = (uid: number): Reader => ({ user_id: uid, name: 'Невідомий', avatar_url: null });
@@ -51,6 +54,9 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const theme = useTheme();
   const c = theme.colors;
   const { conversations } = useMessenger();
+  // MM-7h5 (Л5): зовнішньому «хто поставив реакцію» закритий (§5.14.3, Р60).
+  const { state: auth } = useSession();
+  const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const chat = id === null ? undefined : conversations?.find((x) => x.id === id);
   const title = chat?.title || 'Розмова';
   const isGroup = chat ? chat.type !== 'direct' : false;
@@ -100,6 +106,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const [editing, setEditing] = useState<Message | null>(null);
   // MM-7h5 (Л3): аркуш «Переслати».
   const [forwarding, setForwarding] = useState<Message | null>(null);
+  const [reactorsFor, setReactorsFor] = useState<{ m: Message; glyph: string } | null>(null);
   const [note, setNote] = useState<{ text: string } | null>(null);
   const showNote = useCallback((text: string | null) => { if (text) setNote({ text }); }, []);
   useEffect(() => {
@@ -308,6 +315,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
               heads={item.kind === 'msg' ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
               onHeads={(mid) => setSheet(anchor.get(mid) ?? mid)}
               onLongPress={(m) => setActionsFor(m)} onReact={onReact}
+              onReactors={!external ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}
               highlight={item.kind === 'msg' && item.m.id === highlight} onQuote={jumpTo} />)}
           extraData={extra}
           onScrollToIndexFailed={onScrollFail}
@@ -342,6 +350,9 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
         ) : null}
         {sheet !== null && t.reads ? (
           <ReadersSheet messageId={sheet} reads={t.reads} readers={t.readers} onClose={() => setSheet(null)} />
+        ) : null}
+        {reactorsFor && !external ? (
+          <ReactionsSheet message={reactorsFor.m} initial={reactorsFor.glyph} onClose={() => setReactorsFor(null)} />
         ) : null}
       </View>
     );
