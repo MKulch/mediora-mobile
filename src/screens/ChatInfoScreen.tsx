@@ -136,6 +136,11 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
           {other?.position ? <AppText variant="body" color="textMuted" style={styles.textCenter}>{other.position}</AppText> : null}
         </View>
 
+        <Pressable accessibilityRole="button" accessibilityLabel="Пошук у розмові" onPress={() => router.push('/search?c=' + cid)}
+          style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
+          <Ionicons name="search-outline" size={24} color={c.accentText} />
+          <AppText variant="body" color="accentText" style={styles.fill}>Пошук у розмові</AppText>
+        </Pressable>
         <View style={[styles.row, styles.touch, { gap: theme.space.md }]}>
           <AppText variant="body" style={styles.fill}>Сповіщення</AppText>
           <Switch value={!muted} onValueChange={(v) => toggle('muted', !v)} accessibilityLabel="Сповіщення" {...switchProps} />

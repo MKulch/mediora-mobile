@@ -111,6 +111,16 @@ export function createGroup(token: string, title: string, userIds: readonly numb
   });
 }
 
+// MM-7h3 (Л6): пошук повідомлень (від 3 знаків; limit 1–50; новіші першими; далі — before=next_before).
+export function searchMessages(
+  token: string, q: string, opts: { conversationId?: number | null; before?: number | null; limit?: number },
+): Promise<unknown> {
+  return request('/api/mediora/messages/search?q=' + encodeURIComponent(q.trim())
+    + (opts.conversationId ? '&conversation_id=' + opts.conversationId : '')
+    + (opts.before ? '&before=' + opts.before : '')
+    + (opts.limit ? '&limit=' + opts.limit : ''), { token });
+}
+
 export function searchUsers(token: string, q: string): Promise<unknown> {
   return request('/api/mediora/users/search?q=' + encodeURIComponent(q.trim()), { token });
 }

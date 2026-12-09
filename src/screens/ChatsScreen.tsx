@@ -185,7 +185,8 @@ export function ChatsScreen() {
   return (
     <Screen insets="top">
       <TabHeader title="Чати">
-        <View accessibilityRole="radiogroup" accessibilityLabel="Фільтр чатів" style={[styles.wrap, { gap: theme.space.sm }]}>
+        <View style={[styles.row, { gap: theme.space.sm }]}>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Фільтр чатів" style={[styles.wrap, styles.fill, { gap: theme.space.sm }]}>
           {FILTERS.map((f) => {
             const checked = f.value === filter;
             return (
@@ -204,6 +205,16 @@ export function ChatsScreen() {
               </Pressable>
             );
           })}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Пошук повідомлень"
+          onPress={() => router.push('/search')}
+          hitSlop={theme.space.xs}
+          style={({ pressed }) => [styles.icon, pressed ? styles.pressed : null]}
+        >
+          <Ionicons name="search" size={22} color={c.accentText} />
+        </Pressable>
         </View>
       </TabHeader>
       <View style={styles.fill}>
@@ -326,6 +337,7 @@ const styles = StyleSheet.create({
   sep: { height: StyleSheet.hairlineWidth },
   empty: { alignItems: 'center', justifyContent: 'center' },
   touch: { minHeight: minTouch },
+  icon: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
   fab: { position: 'absolute', width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

@@ -227,9 +227,9 @@ for (const s of ['markRead(', 'markReadLocal(', 'session.authed(', 'mergeMessage
   check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
 }
 has('ChatsScreen.tsx', ["router.push('/chat/'", 'accessibilityRole="button"', 'styles.pressed']);
-// MM-7h3: + кнопка «Нова розмова» і рядок «Нова група» (було 2).
-check('ChatsScreen.tsx: рядок, картка, «Нова розмова», «Нова група» — Pressable з accessibilityRole="button" (4)',
-  (src['ChatsScreen.tsx'].match(/accessibilityRole="button"/g) ?? []).length === 4);
+// MM-7h3: + кнопки «Нова розмова», «Пошук повідомлень» і рядок «Нова група» (було 2).
+check('ChatsScreen.tsx: рядок, картка, «Нова розмова», «Нова група», лупа — Pressable з accessibilityRole="button" (5)',
+  (src['ChatsScreen.tsx'].match(/accessibilityRole="button"/g) ?? []).length === 5);
 // MM-7c (А): компактний заголовок вкладок (Л7), фото й кольори аватарів (Л3, Л4), перемикач (Л6).
 has('TabHeader.tsx', ['children', 'accessibilityRole="header"', 'accessibilityLabel={title}', 'useMedioraImage(', 'colorKey={']);
 check('TabHeader.tsx: без великої видимої назви (variant="title")', !src['TabHeader.tsx'].includes('variant="title"'));
@@ -528,6 +528,28 @@ check('messengerApi.ts: createGroup — type group, client_key', /type: 'group',
   .test(read('src/messenger/messengerApi.ts')));
 has('PeoplePicker.tsx', ['single', 'lead', '{lead}', 'onConfirm([u.user_id], [u])', '[...picked.values()]', 'if (busy) return;', '<ActivityIndicator color={c.accent} />']);
 has('ChatInfoScreen.tsx', ['parseOpened(raw)', 'await reloadQuiet();']);
+
+// MM-7h3 Б (Л7): пошук повідомлень.
+check('маршрут search.tsx на місці', ROUTES.includes('search.tsx'));
+hasRoute('search.tsx', ['<SearchScreen', 'useLocalSearchParams', 'Number.isSafeInteger(n) && n > 0']);
+hasRoute('_layout.tsx', ['name="search"', "title: 'Пошук'"]);
+check('app/search.tsx: без console.', !route['search.tsx'].includes('console.'));
+has('SearchScreen.tsx', ['placeholder="Пошук повідомлень"', 'accessibilityLabel="Пошук повідомлень"', 'returnKeyType="search"', 'autoFocus',
+  '>Введи щонайменше 3 знаки.<', '>Нічого не знайдено.<', "'Не вдалося знайти повідомлення.'", '"Немає зв\'язку."', 'label="Спробувати ще"',
+  "'Пошук: '", "'Пошук'", 'resultTitle(', 'searchMessages(', 'snippet(', 'searchText(', 'mergeResults(', 'onEndReached', "'?m='",
+  'MIN_QUERY', 'PAUSE = 400', 'LIMIT = 30', 'seq.current', 'paging.current', 'color="accentText"', 'numberOfLines={2}', 'size={40}',
+  'timeLabel(', '<Stack.Screen options={{ title }} />', 'minHeight: minTouch', "join('. ')"]);
+check('SearchScreen.tsx: без console.', !src['SearchScreen.tsx'].includes('console.'));
+check('SearchScreen.tsx: без запису на диск', !/expo-file-system|AsyncStorage|SecureStore|threadCache/.test(src['SearchScreen.tsx']));
+has('ChatsScreen.tsx', ['accessibilityLabel="Пошук повідомлень"', "router.push('/search')", '"search"', 'size={22}']);
+has('ChatInfoScreen.tsx', ['accessibilityLabel="Пошук у розмові"', '>Пошук у розмові<', "'/search?c='", '"search-outline"']);
+const searchCore = read('src/messenger/searchCore.ts');
+check('searchCore.ts: без react-native', !searchCore.includes('react-native'));
+check('searchCore.ts: без expo', !/['"]@?expo/.test(searchCore));
+check('searchCore.ts: імпорти — лише richText / threadCore / messengerCore',
+  (searchCore.match(/from '[^']+'/g) ?? []).every((s) => /^from '\.\/(richText|threadCore|messengerCore)\.ts'$/.test(s)));
+check('messengerApi.ts: searchMessages — encodeURIComponent(q.trim())',
+  /messages\/search\?q=' \+ encodeURIComponent\(q\.trim\(\)\)/.test(read('src/messenger/messengerApi.ts')));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
