@@ -71,6 +71,7 @@ type ThreadApi = {
   outgoing: Outgoing[];
   reload(): void;
   loadOlder(): void;
+  reveal(messageId: number): Promise<'shown' | 'far' | 'gone'>;
   send(text: string, files?: Picked[], reply?: Outgoing['reply']): void;
   retry(key: string): void;
   discard(key: string): void;
@@ -86,6 +87,9 @@ type ThreadApi = {
   react(messageId: number, glyph: string): Promise<string | null>;
   markUnread(messageId: number): Promise<string | null>;
 };
+
+const REVEAL_PAGES = 10;
+const REVEAL_LIMIT = 100;
 
 export function useThread(id: number | null, isGroup = false): ThreadState & ThreadApi {
   const { session, state: auth } = useSession();
@@ -199,26 +203,63 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   }, [state, save]);
   useEffect(() => () => save(), [save]);
 
-  const loadOlder = useCallback(() => {
+  // MM-7h3 (Л8): одна сторінка старіших — спільна для loadOlder і reveal (один шлях запиту).
+  // 'ok' — сторінку додано; 'end' — старіших немає; 'busy' — інша сторінка в польоті; 'fail' — збій чи інша розмова.
+  const olderPage = useCallback((limit?: number): Promise<'ok' | 'end' | 'busy' | 'fail'> => {
     const cur = stateRef.current;
-    if (id === null || !fresh.current || cur.status !== 'ready' || !cur.hasMore || older.current || cur.messages.length === 0) return;
+    if (id === null || !fresh.current || cur.status !== 'ready' || cur.messages.length === 0) return Promise.resolve('fail');
+    if (!cur.hasMore) return Promise.resolve('end');
+    if (older.current) return Promise.resolve('busy');
     older.current = true;
     const g = gen.current;
     const before = cur.messages[0].id;
     setState((s) => ({ ...s, loadingOlder: true }));
-    session.authed((t) => getMessages(t, id, before)).then((data) => {
-      if (g !== gen.current) return;
+    return session.authed((t) => getMessages(t, id, before, limit)).then((data) => {
+      if (g !== gen.current) return 'fail' as const;
       older.current = false;
       const p = parsePage(data);
       const messages = mergeMessages(stateRef.current.messages, p.messages);
+      // Наступна сторінка reveal читає stateRef до перемальовки — оновити його одразу.
+      stateRef.current = { ...stateRef.current, messages, hasMore: p.hasMore };
       setState((s) => ({ ...s, messages: mergeMessages(s.messages, p.messages), hasMore: p.hasMore, loadingOlder: false }));
       mark(id, messages, stateRef.current.lastReadAtOpen);
+      return 'ok' as const;
     }, () => {
-      if (g !== gen.current) return;
+      if (g !== gen.current) return 'fail' as const;
       older.current = false;
       setState((s) => ({ ...s, loadingOlder: false }));
+      return 'fail' as const;
     });
   }, [id, session, mark]);
+
+  const loadOlder = useCallback(() => { void olderPage(); }, [olderPage]);
+
+  // MM-7h3 (Л8): довантажити старіші до повідомлення — до 10 сторінок по 100; повторний виклик — той самий проміс.
+  const revealing = useRef<{ id: number; p: Promise<'shown' | 'far' | 'gone'> } | null>(null);
+  const reveal = useCallback((messageId: number): Promise<'shown' | 'far' | 'gone'> => {
+    if (revealing.current && revealing.current.id === messageId) return revealing.current.p;
+    const p = (async (): Promise<'shown' | 'far' | 'gone'> => {
+      const has = () => stateRef.current.messages.some((m) => m.id === messageId);
+      let pages = 0;
+      let waits = 0;
+      while (!has()) {
+        if (pages >= REVEAL_PAGES) return 'far';
+        const r = await olderPage(REVEAL_LIMIT);
+        if (r === 'end') return 'gone';
+        if (r === 'fail') return 'far';
+        if (r === 'busy') {
+          if (++waits > 50) return 'far';
+          await new Promise((res) => setTimeout(res, 200));
+          continue;
+        }
+        pages += 1;
+      }
+      return 'shown';
+    })();
+    revealing.current = { id: messageId, p };
+    void p.finally(() => { if (revealing.current?.p === p) revealing.current = null; });
+    return p;
+  }, [olderPage]);
 
   // Інша розмова — черга попередньої зникає (відповіді відкидає gen).
   useEffect(() => {
@@ -499,7 +540,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   }, [id, session, reloadQuiet]);
 
   return {
-    ...state, outgoing, reload, loadOlder, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping,
+    ...state, outgoing, reload, loadOlder, reveal, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping,
     edit, remove, react, markUnread: markUnreadAt,
   };
 }

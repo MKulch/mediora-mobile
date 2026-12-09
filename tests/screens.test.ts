@@ -548,6 +548,21 @@ check('searchCore.ts: без react-native', !searchCore.includes('react-native')
 check('searchCore.ts: без expo', !/['"]@?expo/.test(searchCore));
 check('searchCore.ts: імпорти — лише richText / threadCore / messengerCore',
   (searchCore.match(/from '[^']+'/g) ?? []).every((s) => /^from '\.\/(richText|threadCore|messengerCore)\.ts'$/.test(s)));
+// MM-7h3 В (Л9): перехід до повідомлення (src['ChatScreen.tsx'] містить і MessageBubble.tsx).
+hasRoute('chat/[id].tsx', ['<ChatScreen', 'useLocalSearchParams', 'm?: string', 'focusId', 'Number.isSafeInteger(n) && n > 0']);
+const chatOnly = read('src/screens/ChatScreen.tsx');
+for (const s of ['reveal(', 'scrollToIndex(', 'onScrollToIndexFailed', 'viewPosition: 0.5', 'averageItemLength * info.index', '300', '2000',
+  "'Повідомлення далеко в історії — прокрути вгору, щоб його знайти.'", "'Повідомлення недоступне.'", 'onQuote={jumpTo}', 'focused.current === focusId',
+  'highlight={']) check(`ChatScreen.tsx: містить ${s}`, chatOnly.includes(s));
+for (const s of ['reveal(messageId: number)', 'REVEAL_PAGES = 10', 'REVEAL_LIMIT = 100', 'olderPage(REVEAL_LIMIT)', 'revealing.current', "return 'gone'", "return 'far'"]) {
+  check(`useThread.ts: містить ${s}`, useThreadSrc.includes(s));
+}
+check('useThread.ts: getMessages( — не більше, ніж на 822ed81 (3)', (useThreadSrc.match(/getMessages\(/g) ?? []).length <= 3);
+check('useThread.ts: loadOlder — через olderPage', /const loadOlder = useCallback\(\(\) => \{ void olderPage\(\); \}/.test(useThreadSrc));
+const bubble = read('src/screens/MessageBubble.tsx');
+for (const s of ['onQuote', 'accessibilityHint="Перейти до повідомлення"', "label: 'Перейти до повідомлення'", '`Відповідь на ${m.reply.author', 'highlight',
+  'c.accentPressed', 'onLongPress={hold}']) check(`MessageBubble.tsx: містить ${s}`, bubble.includes(s));
+check('MessageBubble.tsx: цитата — Pressable без HIDDEN', /\{m\.reply \? \(\s*<Pressable/.test(bubble));
 check('messengerApi.ts: searchMessages — encodeURIComponent(q.trim())',
   /messages\/search\?q=' \+ encodeURIComponent\(q\.trim\(\)\)/.test(read('src/messenger/messengerApi.ts')));
 

@@ -41,7 +41,7 @@ const UNKNOWN = (uid: number): Reader => ({ user_id: uid, name: 'Невідом�
 
 type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 
-export function ChatScreen({ id }: { id: number | null }) {
+export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?: number | null }) {
   const theme = useTheme();
   const c = theme.colors;
   const { conversations } = useMessenger();
@@ -193,7 +193,44 @@ export function ChatScreen({ id }: { id: number | null }) {
   };
   // MM-7f (Л5): читачі в групі — мініаватари під повідомленням, тап — список «Прочитали».
   const [sheet, setSheet] = useState<number | null>(null);
-  const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers }), [t.receipt, heads, t.readers]);
+  // MM-7h3 (Л8): перехід до повідомлення — зі знайденого (?m= → focusId, раз на значення) і з цитати (без зміни адреси).
+  // reveal догружає старіші (межа — у useThread); прокрутка — коли повідомлення вже в items; підсвітка — 2 с.
+  const [highlight, setHighlight] = useState<number | null>(null);
+  const [scrollTo, setScrollTo] = useState<number | null>(null);
+  const retried = useRef(false);
+  const { reveal } = t;
+  const jumpTo = useCallback((mid: number) => {
+    void reveal(mid).then((r) => {
+      if (r === 'shown') { retried.current = false; setScrollTo(mid); }
+      else showNote(r === 'far' ? 'Повідомлення далеко в історії — прокрути вгору, щоб його знайти.' : 'Повідомлення недоступне.');
+    });
+  }, [reveal, showNote]);
+  const focused = useRef<number | null>(null);
+  useEffect(() => {
+    if (t.status !== 'ready' || focusId === null || focused.current === focusId) return;
+    focused.current = focusId;
+    jumpTo(focusId);
+  }, [t.status, focusId, jumpTo]);
+  useEffect(() => {
+    if (scrollTo === null) return;
+    const index = items.findIndex((it) => it.kind === 'msg' && it.m.id === scrollTo);
+    if (index < 0) return;
+    setScrollTo(null);
+    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    setHighlight(scrollTo);
+  }, [scrollTo, items]);
+  useEffect(() => {
+    if (highlight === null) return undefined;
+    const h = setTimeout(() => setHighlight(null), 2000);
+    return () => clearTimeout(h);
+  }, [highlight]);
+  const onScrollFail = (info: { index: number; averageItemLength: number }) => {
+    listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+    if (retried.current) return;
+    retried.current = true;
+    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: true, viewPosition: 0.5 }), 300);
+  };
+  const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers, highlight }), [t.receipt, heads, t.readers, highlight]);
 
   let body;
   if (t.status === 'loading') {
@@ -232,8 +269,10 @@ export function ChatScreen({ id }: { id: number | null }) {
               receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null}
               heads={item.kind === 'msg' ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
               onHeads={(mid) => setSheet(anchor.get(mid) ?? mid)}
-              onLongPress={(m) => setActionsFor(m)} onReact={onReact} />)}
+              onLongPress={(m) => setActionsFor(m)} onReact={onReact}
+              highlight={item.kind === 'msg' && item.m.id === highlight} onQuote={jumpTo} />)}
           extraData={extra}
+          onScrollToIndexFailed={onScrollFail}
           onScroll={onScroll}
           scrollEventThrottle={64}
           onEndReached={t.loadOlder}

@@ -36,9 +36,9 @@ const openLink = (href: string) => {
   if (url) Linking.openURL(url).catch(() => {});
 };
 
-export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, onReact }: {
+export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, onReact, highlight, onQuote }: {
   item: ThreadItem; directKey: number | null; receipt: string | null; heads?: Reader[]; onHeads?(messageId: number): void;
-  onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
+  onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void; highlight?: boolean; onQuote?(id: number): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -73,16 +73,18 @@ export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, on
   return (
     <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
       colorKey={directKey ?? m.author.user_id} receipt={receipt} heads={heads} onHeads={onHeads}
-      onLongPress={onLongPress} onReact={onReact} />
+      onLongPress={onLongPress} onReact={onReact} highlight={highlight} onQuote={onQuote} />
   );
 }
 
 // MM-7c2 (Л6): серія — щільно; час — в останньої (змінене — завжди); аватар — біля останньої вхідної.
 // MM-7d (Л12): моє останнє в особистій — ✓ «Надіслано» / ✓✓ «Прочитано» в мітці часу.
 // MM-7h (Л12): довге натискання (бульбашка, фото, відео, файл, посилання) — аркуш дій; тап по пігулці — своя реакція.
-function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads, onLongPress, onReact }: {
+// MM-7h3 (Л8): highlight — тло рядка accentPressed з прозорістю (перехід до повідомлення); тап по цитаті — onQuote(id).
+function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads, onLongPress, onReact, highlight, onQuote }: {
   m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null; receipt?: string | null;
   heads?: Reader[]; onHeads?(messageId: number): void; onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
+  highlight?: boolean; onQuote?(id: number): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -104,8 +106,10 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
   const open = (f: Attachment) => setViewer(media.indexOf(f));
   const photoW = Math.min(240, Math.round(win.width * 0.8) - (mine ? 0 : AVATAR + theme.space.sm) - 2 * theme.space.md);
   const hold = onLongPress && !m.deleted ? () => onLongPress(m) : undefined;
+  const quote = m.reply && onQuote ? m.reply : null;
   const actions = [
     ...(hold ? [{ name: 'actions', label: 'Дії з повідомленням' }] : []),
+    ...(quote ? [{ name: 'quote', label: 'Перейти до повідомлення' }] : []),
     ...links.map((l, i) => ({ name: `link${i}`, label: `Відкрити посилання ${l.value}` })),
     ...photos.map((f, i) => ({ name: `photo${i}`, label: `Фото: ${f.original_filename || 'Файл без назви'}` })),
     ...videos.map((f, i) => ({ name: `video${i}`, label: `Відео: ${f.original_filename || 'Файл без назви'}` })),
@@ -119,6 +123,9 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
   const tick = receipt === 'Прочитано' ? 'checkmark-done' : receipt === 'Надіслано' ? 'checkmark' : null;
   return (
     <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? theme.space.sm : 2, gap: theme.space.xs }}>
+      {highlight ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.glow, { backgroundColor: c.accentPressed, borderRadius: theme.radius.sm }]} {...HIDDEN} />
+      ) : null}
       {showAuthor ? <AppText variant="caption" color="accentText" style={indent} {...HIDDEN}>{m.author.name ?? 'Невідомий'}</AppText> : null}
       <View style={[styles.row, styles.bubbleRow, { alignItems: 'flex-end', gap: theme.space.sm }]}>
       {mine ? null : last ? (
@@ -135,6 +142,7 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
         onAccessibilityAction={actions.length ? (e) => {
           const name = e.nativeEvent.actionName;
           if (name === 'actions') { hold?.(); return; }
+          if (name === 'quote') { if (quote) onQuote?.(quote.id); return; }
           if (name.startsWith('link')) { const l = links[Number(name.slice(4))]; if (l) openLink(l.href); }
           if (name.startsWith('photo') && photos[Number(name.slice(5))]) open(photos[Number(name.slice(5))]);
           if (name.startsWith('video') && videos[Number(name.slice(5))]) open(videos[Number(name.slice(5))]);
@@ -149,10 +157,19 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
         }]}
       >
         {m.reply ? (
-          <View style={{ backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm, padding: theme.space.sm }} {...HIDDEN}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Відповідь на ${m.reply.author ?? 'Невідомий'}${m.reply.text ? `: ${m.reply.text}` : ''}`}
+            accessibilityHint="Перейти до повідомлення"
+            onPress={quote ? () => onQuote?.(quote.id) : undefined}
+            onLongPress={hold}
+            delayLongPress={350}
+            style={({ pressed }) => [{ backgroundColor: mine ? c.accentPressed : c.surface, borderRadius: theme.radius.sm, padding: theme.space.sm },
+              pressed && quote ? styles.dim : null]}
+          >
             <AppText variant="caption" color={mine ? 'onAccent' : 'accentText'}>{m.reply.author ?? 'Невідомий'}</AppText>
             {m.reply.text ? <AppText variant="caption" color={fg} numberOfLines={2}>{m.reply.text}</AppText> : null}
-          </View>
+          </Pressable>
         ) : null}
         {m.deleted ? (
           <AppText variant="body" color={muted} {...HIDDEN}>Повідомлення видалено</AppText>
@@ -422,4 +439,6 @@ const styles = StyleSheet.create({
   badgeSlot: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   share: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
+  dim: { opacity: 0.7 },
+  glow: { opacity: 0.25 },
 });

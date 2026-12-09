@@ -13,7 +13,7 @@ export type Message = {
   edited: boolean;
   created_at: string;
   system_event?: string;
-  reply?: { author: string | null; text: string | null };
+  reply?: { id: number; author: string | null; text: string | null };
   reactions: { glyph: string; count: number; mine: boolean }[];
   mentions: Record<string, string>;
   attachments: Attachment[];
@@ -68,7 +68,8 @@ export function parseMessage(v: unknown): Message | null {
     attachments,
   };
   if (typeof v.system_event === 'string') m.system_event = v.system_event;
-  if (num(v.reply_to_message_id) !== null) m.reply = { author: str(v.reply_to_author_name), text: str(v.reply_to_preview) };
+  const replyId = num(v.reply_to_message_id);
+  if (replyId !== null) m.reply = { id: replyId, author: str(v.reply_to_author_name), text: str(v.reply_to_preview) };
   return m;
 }
 

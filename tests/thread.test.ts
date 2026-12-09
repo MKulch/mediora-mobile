@@ -35,7 +35,10 @@ check('parseMessage: повне — автор', eq(full?.author, { user_id: 2, 
 check('parseMessage: повне — реакції з mine', eq(full?.reactions, [{ glyph: '👍', count: 2, mine: false }, { glyph: '❤', count: 1, mine: true }]));
 check('parseMessage: згадки — лише рядкові', eq(full?.mentions, { 5: 'Іван' }));
 check('parseMessage: файли — лише з числовим id', eq(full?.attachments, [{ id: 3, mime_type: 'application/pdf', original_filename: 'Звіт.pdf', byte_size: 2048 }]));
-check('parseMessage: reply', eq(full?.reply, { author: 'Іван', text: 'Що там?' }));
+check('parseMessage: reply', eq(full?.reply, { id: 9, author: 'Іван', text: 'Що там?' }));
+// MM-7h3 (Л9): id цитати — для переходу до оригіналу.
+check('parseMessage: reply.id = reply_to_message_id', full?.reply?.id === 9);
+check('parseMessage: reply.id без автора й уривка', parseMessage({ id: 2, created_at: 'x', reply_to_message_id: 77 })?.reply?.id === 77);
 const del = parseMessage({ id: 11, created_at: '2026-12-08T09:30:00Z', deleted: true, body: 'старе', attachments: [{ id: 1 }] });
 check('parseMessage: видалене — body null, attachments []', del !== null && del.body === null && del.deleted && eq(del.attachments, []));
 check('parseMessage: без id → null', parseMessage({ created_at: '2026-12-08T09:30:00Z' }) === null);
@@ -142,7 +145,7 @@ check('messageLabel: відео', messageLabel(M({ attachments: [
   { id: 4, mime_type: 'video/mp4', original_filename: 'clip.mp4', byte_size: 5 * 1048576 },
   { id: 5, mime_type: 'video/webm', original_filename: 'w.webm', byte_size: 2048 },
 ] })) === `Олена: Привіт. Відео: clip.mp4. Файл: w.webm, 2 КБ. ${t}`);
-check('messageLabel: чуже з відповіддю і змінено', messageLabel(M({ edited: true, reply: { author: 'Іван', text: 'Що там?' } }))
+check('messageLabel: чуже з відповіддю і змінено', messageLabel(M({ edited: true, reply: { id: 9, author: 'Іван', text: 'Що там?' } }))
   === `Олена: Привіт. Відповідь на Іван: Що там?. ${t}, змінено`);
 check('messageLabel: видалене (без «змінено»)', messageLabel(M({ deleted: true, body: null, edited: true })) === `Олена: Повідомлення видалено. ${t}`);
 check('messageLabel: службове — тіло і час', messageLabel(M({ system_event: 'joined', body: 'Іван приєднався' })) === `Іван приєднався. ${t}`);
