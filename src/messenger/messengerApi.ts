@@ -150,6 +150,18 @@ export function getSofiUserId(token: string, external: boolean): Promise<number 
   }, () => null);
 }
 
+// MM-7h5 (Л7): медіа, файли й посилання розмови — новіші першими, далі before=next_before; q — до 100 знаків.
+// Зовнішньому відкритий (§5.14.3).
+export function getShared(
+  token: string, convId: number, kind: 'media' | 'files' | 'links', opts: { q?: string; before?: number | null; limit?: number },
+): Promise<unknown> {
+  const q = (opts.q ?? '').trim();
+  return request('/api/mediora/conversations/' + convId + '/shared?kind=' + kind
+    + (q ? '&q=' + encodeURIComponent(q) : '')
+    + (opts.before ? '&before=' + opts.before : '')
+    + (opts.limit ? '&limit=' + opts.limit : ''), { token });
+}
+
 export function sendTyping(token: string, id: number): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/typing', { method: 'POST', token });
 }

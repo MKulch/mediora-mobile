@@ -146,6 +146,16 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
             <AppText variant="body" color="accentText" style={styles.fill}>Пошук у розмові</AppText>
           </Pressable>
         ) : null}
+        {/* MM-7h5 (Л8): медіа, файли, посилання — зовнішньому теж (маршрут відкритий, §5.14.3). */}
+        {([
+          ['media', 'images-outline', 'Медіа'], ['files', 'document-outline', 'Файли'], ['links', 'link-outline', 'Посилання'],
+        ] as const).map(([k, icon, label]) => (
+          <Pressable key={k} accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push('/chat-shared/' + cid + '?k=' + k)}
+            style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
+            <Ionicons name={icon} size={24} color={c.accentText} />
+            <AppText variant="body" color="accentText" style={styles.fill}>{label}</AppText>
+          </Pressable>
+        ))}
         <View style={[styles.row, styles.touch, { gap: theme.space.md }]}>
           <AppText variant="body" style={styles.fill}>Сповіщення</AppText>
           <Switch value={!muted} onValueChange={(v) => toggle('muted', !v)} accessibilityLabel="Сповіщення" {...switchProps} />

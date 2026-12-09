@@ -675,5 +675,28 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   check('messengerApi.ts: reactionUsers — encodeURIComponent(glyph) і /users', api.includes("encodeURIComponent(glyph) + '/users'"));
 }
 
+// MM-7h5 В (Л7–Л9): медіа, файли й посилання розмови.
+{
+  const r = read('app/chat-shared/[id].tsx');
+  check('app/chat-shared/[id].tsx: SharedScreen, useLocalSearchParams', r.includes('SharedScreen') && r.includes('useLocalSearchParams'));
+  const lay = read('app/_layout.tsx');
+  check('app/_layout.tsx: chat-shared/[id] з заголовком «Медіа й файли»', lay.includes('name="chat-shared/[id]"') && lay.includes("title: 'Медіа й файли'"));
+  const sh = read('src/screens/SharedScreen.tsx');
+  for (const x of ["'Медіа'", "'Файли'", "'Посилання'", 'Пошук за назвою файлу', 'Пошук у посиланнях', 'Картинок тут ще немає.',
+    'Файлів тут ще немає.', 'Посилань тут ще немає.', 'Нічого не знайдено.', 'До повідомлення', 'Поділитись', 'Не вдалося відкрити файл.',
+    'getShared(', 'numColumns={3}', 'PhotoViewer', 'openAttachment(', "'?m='", 'onEndReached', 'maxLength={100}', 'accessibilityRole="tab"',
+    'my !== gen.current', 'loadingMore.current', 'useMedioraImage(attachmentPath(f.id, true))', 'linkRows(', 'groupByMonth(']) {
+    check(`SharedScreen.tsx: містить ${x}`, sh.includes(x));
+  }
+  check('SharedScreen.tsx: без AsyncStorage / SecureStore / expo-file-system', !/AsyncStorage|SecureStore|expo-file-system/.test(sh));
+  const info = read('src/screens/ChatInfoScreen.tsx');
+  for (const x of ["'Медіа'", "'Файли'", "'Посилання'", "'/chat-shared/'", 'images-outline', 'document-outline', 'link-outline']) {
+    check(`ChatInfoScreen.tsx: містить ${x}`, info.includes(x));
+  }
+  const core = read('src/messenger/sharedCore.ts');
+  check('sharedCore.ts: без react-native, expo', !/from '(react-native|expo)/.test(core) && (core.match(/^import /gm) ?? []).length === 3);
+  check('messengerApi.ts: /shared?kind=', read('src/messenger/messengerApi.ts').includes("'/shared?kind=' + kind"));
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
