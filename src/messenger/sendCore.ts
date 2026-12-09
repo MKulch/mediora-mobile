@@ -70,6 +70,8 @@ export type Outgoing = {
   // MM-7g: файли (порожній — лише текст) і прогрес відправки 0…1 (null — без файлів чи невідомо).
   files: Picked[];
   progress: number | null;
+  // MM-7h (Л5): цитата (id — на сервер; автор і уривок — для показу в черзі); повтор — та сама.
+  reply: { id: number; author: string; text: string } | null;
 };
 
 export function progressLabel(p: number | null): string {

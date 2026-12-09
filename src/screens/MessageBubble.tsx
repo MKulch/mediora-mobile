@@ -11,7 +11,7 @@ import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { useVideoPoster } from '../media/videoPoster';
 import { headsLabel, type Reader } from '../messenger/liveCore';
-import { attachmentPath, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
+import { attachmentPath, fileKind, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import {
   clockLabel, fileSize, messageLabel, renderBody, type Attachment, type Message, type ThreadItem,
 } from '../messenger/threadCore';
@@ -19,6 +19,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { codeFont, minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
+import { FileBadge } from './FileBadge';
 import { PhotoViewer } from './PhotoViewer';
 
 export const HIDDEN = { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
@@ -249,7 +250,9 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
   const [failed, setFailed] = useState(false);
   const name = f.original_filename || 'Файл без назви';
   const size = fileSize(f.byte_size);
-  const run = (act: (from: NonNullable<typeof src>) => Promise<'ok' | 'failed'>) => {
+  // MM-7h (Л2): тип файлу — плиткою і в мітці для читача екрана.
+  const k = fileKind(f);
+  const run =(act: (from: NonNullable<typeof src>) => Promise<'ok' | 'failed'>) => {
     if (going.current || !src) return;
     going.current = true;
     setBusy(true);
@@ -266,13 +269,15 @@ function FileRow({ f, mine }: { f: Attachment; mine: boolean }) {
         <Pressable
           accessible
           accessibilityRole="button"
-          accessibilityLabel={`Файл: ${name}${size ? `, ${size}` : ''}`}
+          accessibilityLabel={`Файл${k.name ? ` ${k.name}` : ''}: ${name}${size ? `, ${size}` : ''}`}
           accessibilityHint="Відкрити"
           accessibilityState={{ busy }}
           onPress={() => run((from) => openAttachment(from, f))}
           style={({ pressed }) => [styles.row, styles.shrink, { gap: theme.space.xs, minHeight: minTouch }, pressed ? styles.pressed : null]}
         >
-          {busy ? <ActivityIndicator size="small" color={c[fg]} /> : <Ionicons name="document-outline" size={16} color={c[fg]} />}
+          {busy ? (
+            <View style={styles.badgeSlot}><ActivityIndicator size="small" color={c[fg]} /></View>
+          ) : <FileBadge kind={k.kind} label={k.label} />}
           <AppText variant="caption" color={fg} numberOfLines={1} style={styles.shrink}>
             {`${name}${size ? ` · ${size}` : ''}`}
           </AppText>
@@ -390,6 +395,7 @@ const styles = StyleSheet.create({
   videoPlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   playDisc: { borderRadius: 999 },
   videoCaption: { alignSelf: 'flex-start', maxWidth: '100%' },
+  badgeSlot: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   share: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

@@ -207,3 +207,71 @@ export function posterEligible(a: Attachment): boolean {
 export function attachmentPath(id: number, inline: boolean): string {
   return '/api/mediora/attachments/' + id + '/download' + (inline ? '?inline=1' : '');
 }
+
+// MM-7h (Л2): тип файлу в рядку — спершу MIME, невпізнаний (зокрема octet-stream і null) — за розширенням назви.
+export type FileKind = 'pdf' | 'word' | 'excel' | 'slides' | 'archive' | 'audio' | 'video' | 'image' | 'text' | 'other';
+
+const KIND_MIME: Record<string, FileKind> = {
+  'application/pdf': 'pdf',
+  'application/msword': 'word',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'word',
+  'application/vnd.oasis.opendocument.text': 'word',
+  'application/rtf': 'word',
+  'text/rtf': 'word',
+  'application/vnd.ms-excel': 'excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'excel',
+  'application/vnd.oasis.opendocument.spreadsheet': 'excel',
+  'text/csv': 'excel',
+  'application/vnd.ms-powerpoint': 'slides',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'slides',
+  'application/vnd.oasis.opendocument.presentation': 'slides',
+  'application/zip': 'archive',
+  'application/x-zip-compressed': 'archive',
+  'application/vnd.rar': 'archive',
+  'application/x-rar-compressed': 'archive',
+  'application/x-7z-compressed': 'archive',
+  'application/gzip': 'archive',
+  'application/x-gzip': 'archive',
+  'application/x-tar': 'archive',
+  'text/plain': 'text',
+};
+const KIND_EXT: [FileKind, string[]][] = [
+  ['pdf', ['pdf']],
+  ['word', ['doc', 'docx', 'odt', 'rtf']],
+  ['excel', ['xls', 'xlsx', 'ods', 'csv']],
+  ['slides', ['ppt', 'pptx', 'odp']],
+  ['archive', ['zip', 'rar', '7z', 'gz', 'tar']],
+  ['audio', ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'flac', 'amr']],
+  ['video', ['mp4', 'mov', 'avi', 'mkv', 'webm', '3gp']],
+  ['image', ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp', 'svg']],
+  ['text', ['txt', 'log', 'md']],
+];
+const KIND_NAME: Record<FileKind, string> = {
+  pdf: 'PDF', word: 'Word', excel: 'Excel', slides: 'PowerPoint', archive: 'архів',
+  audio: 'аудіо', video: 'відео', image: 'зображення', text: 'текст', other: '',
+};
+
+function kindByMime(mime: string): FileKind | null {
+  if (KIND_MIME[mime]) return KIND_MIME[mime];
+  const top = mime.split('/')[0];
+  return top === 'audio' || top === 'video' || top === 'image' ? top : null;
+}
+
+export function fileKind(a: { mime_type: string | null; original_filename: string | null }): { kind: FileKind; label: string; name: string } {
+  const mime = (a.mime_type ?? '').split(';')[0].trim().toLowerCase();
+  const fname = a.original_filename ?? '';
+  const dot = fname.lastIndexOf('.');
+  const rawExt = dot > 0 || (dot === 0 && fname.length > 1) ? fname.slice(dot + 1) : '';
+  const ext = rawExt.toLowerCase();
+  const kind = kindByMime(mime) ?? KIND_EXT.find(([, xs]) => xs.includes(ext))?.[0] ?? 'other';
+  let label = '';
+  if (kind === 'pdf') label = 'PDF';
+  else if (kind === 'word') label = 'DOC';
+  else if (kind === 'excel') label = mime === 'text/csv' || ext === 'csv' ? 'CSV' : 'XLS';
+  else if (kind === 'slides') label = 'PPT';
+  else if (kind === 'archive') {
+    label = ext === 'rar' || mime.includes('rar') ? 'RAR' : ext === '7z' || mime.includes('7z') ? '7Z' : 'ZIP';
+  } else if (kind === 'text') label = 'TXT';
+  else if (kind === 'other') label = /^[A-Za-z0-9]{1,4}$/.test(rawExt) ? rawExt.toUpperCase() : '';
+  return { kind, label, name: KIND_NAME[kind] };
+}

@@ -16,7 +16,11 @@ import {
   seenHeads, type Reader,
   typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, type LiveKind, type Typing,
 } from './liveCore';
-import { getMessages, getReadState, getSince, markRead, sendMessage, sendMessageFiles, sendTyping } from './messengerApi';
+import { actionError, restoreMentions, toggleReaction } from './actionsCore';
+import {
+  addReaction, deleteMessage, editMessage, getMessages, getReadState, getSince, markRead, markUnread, removeReaction,
+  sendMessage, sendMessageFiles, sendTyping,
+} from './messengerApi';
 import { useMessenger } from './MessengerProvider';
 import { failReason, retryWait, uuidV4, type Outgoing, type Picked } from './sendCore';
 import { getThread, putThread, threadEpoch } from './threadCache';
@@ -67,7 +71,7 @@ type ThreadApi = {
   outgoing: Outgoing[];
   reload(): void;
   loadOlder(): void;
-  send(text: string, files?: Picked[]): void;
+  send(text: string, files?: Picked[], reply?: Outgoing['reply']): void;
   retry(key: string): void;
   discard(key: string): void;
   typingText: string | null;
@@ -76,6 +80,11 @@ type ThreadApi = {
   readers: ReadonlyMap<number, Reader>;
   reads: ReadonlyMap<number, number> | null;
   notifyTyping(draft: string): void;
+  // MM-7h (Л5)
+  edit(messageId: number, text: string): Promise<string | null>;
+  remove(messageId: number): Promise<string | null>;
+  react(messageId: number, glyph: string): Promise<string | null>;
+  markUnread(messageId: number): Promise<string | null>;
 };
 
 export function useThread(id: number | null, isGroup = false): ThreadState & ThreadApi {
@@ -358,15 +367,15 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     setOutgoing((list) => list.map((o) => (o.key === key && o.status === 'sending' ? { ...o, progress: p } : o)));
   }, []);
 
-  const attempt = useCallback((key: string, body: string, files: readonly Picked[]) => {
+  const attempt = useCallback((key: string, body: string, files: readonly Picked[], replyTo: number | null) => {
     if (id === null) return;
     const g = gen.current;
     inflight.current.add(key);
     progShown.current.set(key, { at: 0, p: 0 });
-    // Той самий key і ті самі файли при повторі — сервер віддасть перше повідомлення (§5.11.3, правило 402).
+    // Той самий key, ті самі файли й та сама цитата при повторі — сервер віддасть перше повідомлення (§5.11.3, правило 402).
     session.authed((t) => (files.length > 0
-      ? sendMessageFiles(t, id, body, key, files, (p) => onProgress(key, g, p))
-      : sendMessage(t, id, body, key))).then((data) => {
+      ? sendMessageFiles(t, id, body, key, files, (p) => onProgress(key, g, p), replyTo)
+      : sendMessage(t, id, body, key, replyTo))).then((data) => {
       inflight.current.delete(key);
       progShown.current.delete(key);
       if (g !== gen.current) return;
@@ -392,15 +401,15 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     });
   }, [id, session, markReadLocal, reloadQuiet, onProgress]);
 
-  const send = useCallback((text: string, files: Picked[] = []) => {
+  const send = useCallback((text: string, files: Picked[] = [], reply: Outgoing['reply'] = null) => {
     const body = text.trim();
     if ((!body && files.length === 0) || id === null || stateRef.current.status !== 'ready') return;
     const key = uuidV4();
     const list = [...files];
     setOutgoing((l) => [...l, {
-      key, body, status: 'sending', reason: null, lastAttemptAt: Date.now(), files: list, progress: list.length ? 0 : null,
+      key, body, status: 'sending', reason: null, lastAttemptAt: Date.now(), files: list, progress: list.length ? 0 : null, reply,
     }]);
-    attempt(key, body, list);
+    attempt(key, body, list, reply?.id ?? null);
   }, [id, attempt]);
 
   const retry = useCallback((key: string) => {
@@ -413,7 +422,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     setTimeout(() => {
       if (g !== gen.current) { inflight.current.delete(key); return; }
       setOutgoing((list) => list.map((x) => (x.key === key ? { ...x, lastAttemptAt: Date.now() } : x)));
-      attempt(key, o.body, o.files);
+      attempt(key, o.body, o.files, o.reply?.id ?? null);
     }, retryWait(o.lastAttemptAt, Date.now()));
   }, [attempt]);
 
@@ -422,5 +431,75 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     setOutgoing((list) => list.filter((x) => !(x.key === key && x.status === 'failed')));
   }, []);
 
-  return { ...state, outgoing, reload, loadOlder, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping };
+  // MM-7h (Л5): дії з повідомленням — null успіх, інакше текст помилки; 401 / 426 обробляє authed.
+  const fail = (kind: 'edit' | 'delete' | 'react' | 'unread', e: unknown) => actionError(
+    kind, e instanceof ApiError ? e.code : 'unknown', e instanceof ApiError && e.message !== e.code ? e.message : null,
+  );
+  const find = (messageId: number) => stateRef.current.messages.find((x) => x.id === messageId);
+
+  const edit = useCallback(async (messageId: number, text: string): Promise<string | null> => {
+    const m = find(messageId);
+    const trimmed = text.trim();
+    if (id === null || !m || !trimmed) return null;
+    const body = restoreMentions(trimmed, m.mentions);
+    if (body === m.body) return null;
+    const g = gen.current;
+    try {
+      const parsed = parseMessage(await session.authed((t) => editMessage(t, id, messageId, body)));
+      if (g === gen.current && parsed) setState((s) => ({ ...s, messages: applyLive(s.messages, parsed, 'message_edited') }));
+      return null;
+    } catch (e) {
+      return fail('edit', e);
+    }
+  }, [id, session]);
+
+  const remove = useCallback(async (messageId: number): Promise<string | null> => {
+    const m = find(messageId);
+    if (id === null || !m) return null;
+    const g = gen.current;
+    try {
+      await session.authed((t) => deleteMessage(t, id, messageId));
+      if (g === gen.current) setState((s) => ({ ...s, messages: applyLive(s.messages, m, 'message_deleted') }));
+      return null;
+    } catch (e) {
+      return fail('delete', e);
+    }
+  }, [id, session]);
+
+  const reacting = useRef(new Set<string>());
+  const react = useCallback(async (messageId: number, glyph: string): Promise<string | null> => {
+    const m = find(messageId);
+    const k = messageId + ':' + glyph;
+    if (!m || reacting.current.has(k)) return null;
+    const had = m.reactions.some((r) => r.glyph === glyph && r.mine);
+    reacting.current.add(k);
+    const g = gen.current;
+    // Одразу на екрані; збій — дочитування since поверне справжній стан.
+    setState((s) => ({ ...s, messages: s.messages.map((x) => (x.id === messageId ? toggleReaction(x, glyph) : x)) }));
+    try {
+      await session.authed((t) => (had ? removeReaction(t, messageId, glyph) : addReaction(t, messageId, glyph)));
+      return null;
+    } catch (e) {
+      if (g === gen.current) catchUpRef.current();
+      return fail('react', e);
+    } finally {
+      reacting.current.delete(k);
+    }
+  }, [session]);
+
+  const markUnreadAt = useCallback(async (messageId: number): Promise<string | null> => {
+    if (id === null) return null;
+    try {
+      await session.authed((t) => markUnread(t, id, messageId));
+      void reloadQuiet();
+      return null;
+    } catch (e) {
+      return fail('unread', e);
+    }
+  }, [id, session, reloadQuiet]);
+
+  return {
+    ...state, outgoing, reload, loadOlder, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping,
+    edit, remove, react, markUnread: markUnreadAt,
+  };
 }

@@ -13,6 +13,7 @@ import {
 import { useMedioraImage } from '../media/useMedioraImage';
 import { liftToSeriesEnd, newCount, showJump, type Reader } from '../messenger/liveCore';
 import { useMessenger } from '../messenger/MessengerProvider';
+import { fileKind, type FileKind } from '../messenger/richText';
 import { pickFiles, pickMedia, takePhoto } from '../media/pick';
 import { addPicked, MAX_PICKED, outgoingLabel, progressLabel, quickReplies, type Outgoing, type Picked } from '../messenger/sendCore';
 import { fileSize, maxId, threadItems, type ThreadItem } from '../messenger/threadCore';
@@ -26,6 +27,7 @@ import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 import { HIDDEN, Item } from './MessageBubble';
 import { AttachSheet, type AttachKind } from './AttachSheet';
+import { FileBadge } from './FileBadge';
 import { PickedStrip, type PickNote } from './PickedStrip';
 import { ReadersSheet } from './ReadersSheet';
 
@@ -290,7 +292,7 @@ function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string
       >
         {o.files.map((f) => (
           <View key={f.uri} style={[styles.row, { gap: theme.space.xs }]} {...HIDDEN}>
-            <Ionicons name={fileIcon(f.mime)} size={16} color={c.onAccent} />
+            <FileBadge {...badge(f)} size={28} />
             <AppText variant="caption" color="onAccent" numberOfLines={1} style={styles.shrink}>
               {f.name}{f.size !== null ? ` · ${fileSize(f.size)}` : ''}
             </AppText>
@@ -325,10 +327,10 @@ function OutBubble({ o, onRetry, onDiscard }: { o: Outgoing; onRetry(key: string
   );
 }
 
-function fileIcon(mime: string): 'image-outline' | 'videocam-outline' | 'document-outline' {
-  if (mime.startsWith('image/')) return 'image-outline';
-  if (mime.startsWith('video/')) return 'videocam-outline';
-  return 'document-outline';
+// MM-7h (Л2): плитка типу вибраного файлу — та сама, що в бульбашці.
+function badge(f: Picked): { kind: FileKind; label: string } {
+  const k = fileKind({ mime_type: f.mime, original_filename: f.name });
+  return { kind: k.kind, label: k.label };
 }
 
 // MM-7c2 (Л7): заголовок розмови — аватар і назва; для читача екрана — лише назва як заголовок.

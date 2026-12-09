@@ -1,0 +1,95 @@
+// MM-7h Т1 (Л6): ядро дій з повідомленням. Запуск: node --experimental-strip-types tests/actions.test.ts
+import {
+  actionError, canReact, codeText, copyText, editText, messageActions, REACTIONS, replyPreview, restoreMentions, toggleReaction,
+} from '../src/messenger/actionsCore.ts';
+import type { Message } from '../src/messenger/threadCore.ts';
+
+let pass = 0;
+let fail = 0;
+function check(name: string, ok: boolean): void {
+  if (ok) pass++;
+  else { fail++; console.log('FAIL: ' + name); }
+}
+const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const M = (p: Partial<Message> = {}): Message => ({
+  id: 1, conversation_id: 7, author: { user_id: 2, name: 'Олена', is_me: false, avatar_url: null },
+  body: 'Привіт', deleted: false, edited: false, created_at: '2026-12-09T10:00:00Z',
+  reactions: [], mentions: {}, attachments: [], ...p,
+});
+const ME = { user_id: 1, name: 'Я', is_me: true, avatar_url: null };
+const FWD = '↪ Переслано · Іван · 01.12.2026 10:00\nтекст пересланого';
+
+// REACTIONS
+check('REACTIONS — рівно 6', REACTIONS.length === 6);
+check('REACTIONS[1] — ❤️ з FE0F (2764 FE0F)', REACTIONS[1] === String.fromCharCode(0x2764, 0xfe0f));
+check('REACTIONS — 👍 перший, 😢 останній', REACTIONS[0] === '👍' && REACTIONS[5] === '😢');
+
+// messageActions
+check('своє з текстом → reply, copy, edit, delete', eq(messageActions(M({ author: ME })), ['reply', 'copy', 'edit', 'delete']));
+check('чуже → reply, copy, unread', eq(messageActions(M()), ['reply', 'copy', 'unread']));
+check('своє переслане → без edit', eq(messageActions(M({ author: ME, body: FWD })), ['reply', 'copy', 'delete']));
+const FILE = { id: 9, mime_type: 'application/pdf', original_filename: 'звіт.pdf', byte_size: 1000 };
+check('лише файл (своє) → без copy і edit', eq(messageActions(M({ author: ME, body: '', attachments: [FILE] })), ['reply', 'delete']));
+check('лише файл (чуже, body null) → reply, unread', eq(messageActions(M({ body: null, attachments: [FILE] })), ['reply', 'unread']));
+check('з блоком коду → copyCode', eq(messageActions(M({ body: 'дивись\n```\nx = 1\n```' })), ['reply', 'copy', 'copyCode', 'unread']));
+check('системне → []', eq(messageActions(M({ system_event: 'member_added' })), []));
+check('видалене → []', eq(messageActions(M({ author: ME, deleted: true, body: null })), []));
+check('canReact: живе — так', canReact(M()) === true);
+check('canReact: системне — ні', canReact(M({ system_event: 'x' })) === false);
+check('canReact: видалене — ні', canReact(M({ deleted: true, body: null })) === false);
+
+// copyText / codeText
+check('copyText: згадки іменами', copyText(M({ body: 'Привіт, @[id:5]!', mentions: { 5: 'Іван' } })) === 'Привіт, @Іван!');
+check('copyText: код у рядку без лапок', copyText(M({ body: 'запусти `npm ci` тут' })) === 'запусти npm ci тут');
+check('copyText: блок коду без лапок', copyText(M({ body: 'до\n```\nx = 1\n```\nпісля' })) === 'до\nx = 1\nпісля');
+check('copyText: переслане — без заголовка', copyText(M({ body: FWD })) === 'текст пересланого');
+check('copyText: пробіли по краях обрізано', copyText(M({ body: '  текст  \n' })) === 'текст');
+check('copyText: токенів @[id:N] немає', !copyText(M({ body: '@[id:5] і @[id:6]', mentions: { 5: 'А', 6: 'Б' } })).includes('@[id:'));
+check('codeText: два блоки через порожній рядок', codeText(M({ body: '```\na\n```\nміж\n```\nb\n```' })) === 'a\n\nb');
+check('codeText: без коду — порожньо', codeText(M({ body: 'просто `inline`' })) === '');
+
+// restoreMentions / editText
+check('restoreMentions: одне ім\'я', restoreMentions('Привіт, @Іван!', { 5: 'Іван' }) === 'Привіт, @[id:5]!');
+check('restoreMentions: «Іван» і «Іван Петренко» — обидва правильні',
+  restoreMentions('@Іван Петренко і @Іван', { 5: 'Іван', 6: 'Іван Петренко' }) === '@[id:6] і @[id:5]');
+check('restoreMentions: ім\'я з . і (', restoreMentions('@О.П. (бух) ок', { 3: 'О.П. (бух)' }) === '@[id:3] ок');
+check('restoreMentions: без згадок — без змін', restoreMentions('просто текст', {}) === 'просто текст');
+check('restoreMentions: ім\'я, якого в тексті немає, — нічого', restoreMentions('текст', { 5: 'Іван' }) === 'текст');
+const MM = M({ author: ME, body: '@[id:6] і @[id:5], глянь', mentions: { 5: 'Іван', 6: 'Іван Петренко' } });
+check('editText: згадки іменами', editText(MM) === '@Іван Петренко і @Іван, глянь');
+check('коло restoreMentions(editText(m)) === body', restoreMentions(editText(MM), MM.mentions) === MM.body);
+
+// replyPreview
+check('replyPreview: своє → «Ти»', replyPreview(M({ author: ME })).author === 'Ти');
+check('replyPreview: чуже → ім\'я', eq(replyPreview(M()), { author: 'Олена', text: 'Привіт' }));
+check('replyPreview: без імені → «Невідомий»', replyPreview(M({ author: { user_id: 2, name: null, is_me: false, avatar_url: null } })).author === 'Невідомий');
+const LONG = 'а'.repeat(150);
+check('replyPreview: довгий → 100 знаків і «…»', replyPreview(M({ body: LONG })).text === 'а'.repeat(100) + '…');
+check('replyPreview: перший непорожній рядок', replyPreview(M({ body: '\n\n  другий \nтретій' })).text === 'другий');
+const PHOTO = { id: 10, mime_type: 'image/jpeg', original_filename: 'a.jpg', byte_size: 1000 };
+const VIDEO = { id: 11, mime_type: 'video/mp4', original_filename: 'v.mp4', byte_size: 1000 };
+check('replyPreview: фото → «Фото»', replyPreview(M({ body: '', attachments: [PHOTO] })).text === 'Фото');
+check('replyPreview: відео → «Відео»', replyPreview(M({ body: null, attachments: [VIDEO] })).text === 'Відео');
+check('replyPreview: файл → назва', replyPreview(M({ body: '', attachments: [FILE] })).text === 'звіт.pdf');
+check('replyPreview: нічого → «Повідомлення»', replyPreview(M({ body: '' })).text === 'Повідомлення');
+
+// toggleReaction
+const R = M({ reactions: [{ glyph: '👍', count: 2, mine: false }, { glyph: '😂', count: 1, mine: true }, { glyph: '🎉', count: 3, mine: true }] });
+const snapshot = JSON.stringify(R);
+check('toggle: нова — в кінці', eq(toggleReaction(M(), '❤️').reactions, [{ glyph: '❤️', count: 1, mine: true }]));
+check('toggle: наявна чужа → count + 1, mine', eq(toggleReaction(R, '👍').reactions[0], { glyph: '👍', count: 3, mine: true }));
+check('toggle: зняти свою з count 1 → пігулки немає', eq(toggleReaction(R, '😂').reactions.map((r) => r.glyph), ['👍', '🎉']));
+check('toggle: зняти свою з count 3 → 2', eq(toggleReaction(R, '🎉').reactions[2], { glyph: '🎉', count: 2, mine: false }));
+check('toggle: порядок інших не змінено', eq(toggleReaction(R, '❤️').reactions.map((r) => r.glyph), ['👍', '😂', '🎉', '❤️']));
+check('toggle: вхід не змінено', JSON.stringify(R) === snapshot);
+
+// actionError
+check('actionError: текст сервера', actionError('edit', 'forbidden', 'Не можна') === 'Не можна');
+check('actionError: network', actionError('react', 'network', null) === "Немає зв'язку.");
+check('actionError: edit', actionError('edit', 'x', null) === 'Не вдалося змінити повідомлення.');
+check('actionError: delete', actionError('delete', 'x', null) === 'Не вдалося видалити повідомлення.');
+check('actionError: react', actionError('react', 'x', null) === 'Не вдалося поставити реакцію.');
+check('actionError: unread', actionError('unread', 'x', null) === 'Не вдалося позначити непрочитаним.');
+
+console.log(`${pass} PASS / ${fail} FAIL`);
+if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

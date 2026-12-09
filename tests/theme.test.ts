@@ -1,5 +1,5 @@
 // MM-5a Т1 (Л5): токени теми й контраст WCAG AA. Запуск: node --experimental-strip-types tests/theme.test.ts
-import { avatarColor, avatarColors, codeFont, colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
+import { avatarColor, avatarColors, codeFont, fileColors, colors, resolveScheme, type, type Palette } from '../src/theme/tokens.ts';
 
 let pass = 0;
 let fail = 0;
@@ -75,6 +75,13 @@ for (const bg of avatarColors) {
 }
 const AV: [number | null | undefined, number][] = [[0, 0], [9, 1], [-3, 3], [2.7, 2], [NaN, 0], [null, 0], [undefined, 0], [Infinity, 0]];
 for (const [k, i] of AV) check(`avatarColor(${k}) → [${i}]`, avatarColor(k) === avatarColors[i]);
+
+// MM-7h (Л2): плитка типу файлу — 10 видів, білий текст ≥ 4,5 : 1 на кожному.
+check('fileColors — 10 ключів', Object.keys(fileColors).length === 10);
+for (const [k, bg] of Object.entries(fileColors)) {
+  const r = contrast('#ffffff', bg);
+  check(`fileColors.${k}: білий на ${bg} ≥ 4,5 (є ${r.toFixed(2)})`, r >= 4.5);
+}
 
 // MM-7e (Л4): шрифт коду.
 check("codeFont('ios') → Menlo", codeFont('ios') === 'Menlo');

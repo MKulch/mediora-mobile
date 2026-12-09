@@ -57,7 +57,7 @@ check('failReason: forbidden без тексту → null', failReason('forbidde
 
 // outgoingLabel.
 const O = (p: Partial<Outgoing> = {}): Outgoing => ({
-  key: 'k', body: 'Беру', status: 'sending', reason: null, lastAttemptAt: 0, files: [], progress: null, ...p,
+  key: 'k', body: 'Беру', status: 'sending', reason: null, lastAttemptAt: 0, files: [], progress: null, reply: null, ...p,
 });
 check('outgoingLabel: sending', outgoingLabel(O()) === 'Ти: Беру. Надсилається…');
 check('outgoingLabel: failed без причини', outgoingLabel(O({ status: 'failed' })) === 'Ти: Беру. Не надіслано');

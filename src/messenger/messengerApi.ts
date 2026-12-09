@@ -13,19 +13,45 @@ export function getMessages(token: string, id: number, before?: number | null, l
 }
 
 // MM-7c (Л9): надсилання з ключем ідемпотентності (§5.11.2, §5.11.3; правило 402).
-export function sendMessage(token: string, id: number, body: string, clientKey: string): Promise<unknown> {
-  return request('/api/mediora/conversations/' + id + '/messages', { method: 'POST', token, body: { body, client_key: clientKey } });
+// MM-7h (Л4): цитата — лише reply_to_message_id (уривок цитати сервер бере сам, поле уривка не шлемо).
+export function sendMessage(token: string, id: number, body: string, clientKey: string, replyTo?: number | null): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/messages', {
+    method: 'POST', token, body: { body, client_key: clientKey, ...(typeof replyTo === 'number' ? { reply_to_message_id: replyTo } : {}) },
+  });
 }
 
 // MM-7g (Л4): повідомлення з файлами — один запит multipart з тим самим client_key (повтор без дубля, §5.11.3).
 export function sendMessageFiles(
   token: string, id: number, body: string, clientKey: string, files: readonly Picked[], onProgress?: (p: number) => void,
+  replyTo?: number | null,
 ): Promise<unknown> {
   return requestForm('/api/mediora/conversations/' + id + '/messages', [
     { name: 'body', value: body },
     { name: 'client_key', value: clientKey },
+    ...(typeof replyTo === 'number' ? [{ name: 'reply_to_message_id', value: String(replyTo) }] : []),
     ...files.map((f) => ({ name: 'files', file: f })),
   ], { token, onProgress });
+}
+
+// MM-7h (Л4): правка, видалення (надгробок), реакції, «позначити непрочитаним» (§5.11.2).
+export function editMessage(token: string, id: number, messageId: number, body: string): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/messages/' + messageId, { method: 'PATCH', token, body: { body } });
+}
+
+export function deleteMessage(token: string, id: number, messageId: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/messages/' + messageId, { method: 'DELETE', token });
+}
+
+export function addReaction(token: string, messageId: number, glyph: string): Promise<unknown> {
+  return request('/api/mediora/reactions/message/' + messageId, { method: 'POST', token, body: { reaction_type: glyph } });
+}
+
+export function removeReaction(token: string, messageId: number, glyph: string): Promise<unknown> {
+  return request('/api/mediora/reactions/message/' + messageId + '/' + encodeURIComponent(glyph), { method: 'DELETE', token });
+}
+
+export function markUnread(token: string, id: number, fromMessageId: number): Promise<unknown> {
+  return request('/api/mediora/conversations/' + id + '/unread', { method: 'POST', token, body: { from_message_id: fromMessageId } });
 }
 
 export function markRead(token: string, id: number, upTo: number): Promise<unknown> {

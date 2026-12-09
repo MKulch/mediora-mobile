@@ -205,7 +205,7 @@ has('ChatScreen.tsx', [
   "'Розмова'", '>Нові повідомлення<', '>Повідомлення видалено<', "'змінено · '", "'Файл без назви'", "'Невідомий'",
   '>Повідомлень ще немає.<', `"Немає зв'язку з Медіорою."`, "'Розмова недоступна.'", "'Не вдалося завантажити розмову.'",
   'label="Спробувати ще"', 'accessibilityLabel="Завантаження…"', 'inverted', 'onEndReached', 'threadItems(', 'messageLabel(',
-  'useThread(', '<Stack.Screen options={{ title, headerTitle: () => <ChatTitle', 'accessibilityRole="header"', '"document-outline"', 'numberOfLines={2}',
+  'useThread(', '<Stack.Screen options={{ title, headerTitle: () => <ChatTitle', 'accessibilityRole="header"', '<FileBadge', 'numberOfLines={2}',
   '<Screen insets="bottom" keyboard background="chatBg">',
 ]);
 // MM-7c (Б): надсилання (Л9, Л10).
@@ -319,7 +319,8 @@ check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'
 for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(src[f]));
 // MM-7f2 А (Л6): файли — відкрити чи поділитись.
 has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Не вдалося завантажити файл. Спробуй ще раз.',
-  'attachmentPath(f.id, false)', '`Файл: ${name}', 'accessibilityState={{ busy }}', 'minHeight: minTouch', '<ActivityIndicator', '"document-outline"']);
+  'attachmentPath(f.id, false)', "`Файл${k.name ? ` ${k.name}` : ''}: ${name}", 'accessibilityState={{ busy }}', 'minHeight: minTouch',
+  '<ActivityIndicator', '<FileBadge']);
 has('PhotoViewer.tsx', ['"Поділитись"', '"share-outline"', 'shareAttachment(', 'attachmentPath(cur.id, false)', 'accessibilityState={{ busy }}',
   'Не вдалося завантажити файл. Спробуй ще раз.']);
 const fileShare = read('src/media/fileShare.ts');
@@ -360,7 +361,7 @@ for (const s of ['sendMessageFiles', "'files'", 'client_key', 'requestForm(']) {
 for (const s of ['sendMessageFiles(', 'o.files', 'progress:']) {
   check(`src/messenger/useThread.ts: містить ${s}`, (msgSrc['useThread.ts'] ?? '').includes(s));
 }
-has('ChatScreen.tsx', ['progressLabel(', 'videocam-outline', 'image-outline', 'fileSize(', 'o.files.map(']);
+has('ChatScreen.tsx', ['progressLabel(', '<FileBadge {...badge(f)} size={28} />', 'fileKind({ mime_type: f.mime, original_filename: f.name })', 'fileSize(', 'o.files.map(']);
 // MM-7g Б (Л12): вибір фото, знімка й файлу.
 const pickSrc = read('src/media/pick.ts');
 for (const s of ['launchImageLibraryAsync', 'allowsMultipleSelection: true', 'selectionLimit', 'Compatible', 'requestCameraPermissionsAsync',
@@ -407,6 +408,25 @@ check('package.json: expo-image ~58.0.19', deps['expo-image'] === '~58.0.19');
 check('package.json: expo-intent-launcher ~58.0.3', deps['expo-intent-launcher'] === '~58.0.3');
 const SRC_ALL = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
 check('src: «Відкрити або поділитись» — 0', SRC_ALL.length > 10 && SRC_ALL.every((f) => !read('src/' + f.replace(/\\/g, '/')).includes('Відкрити або поділитись')));
+
+// MM-7h А (Л6): тип файлу плиткою; маршрути дій; ядро дій без RN.
+const bubble7h = read('src/screens/MessageBubble.tsx');
+const chat7h = read('src/screens/ChatScreen.tsx');
+check('MessageBubble.tsx: FileBadge', bubble7h.includes('<FileBadge'));
+check('MessageBubble.tsx: «document-outline» — 0', !bubble7h.includes('document-outline'));
+check('ChatScreen.tsx: function fileIcon — 0', !chat7h.includes('function fileIcon'));
+check('ChatScreen.tsx: FileBadge', chat7h.includes('<FileBadge'));
+has('FileBadge.tsx', ['fileColors[kind]', 'importantForAccessibility="no-hide-descendants"', 'color="onAccent"', 'numberOfLines={1}',
+  "'musical-notes'", "'document-text'"]);
+const api7h = read('src/messenger/messengerApi.ts');
+for (const s of ["'PATCH'", "'DELETE'", 'reaction_type', 'encodeURIComponent(', 'from_message_id', 'reply_to_message_id']) {
+  check(`messengerApi.ts: містить ${s}`, api7h.includes(s));
+}
+check('src: reply_excerpt — 0', SRC_ALL.every((f) => !read('src/' + f.replace(/\\/g, '/')).includes('reply_excerpt')));
+const core7h = read('src/messenger/actionsCore.ts');
+check('actionsCore.ts: без react-native', !core7h.includes('react-native'));
+check('actionsCore.ts: без expo', !/['"]expo/.test(core7h));
+check('actionsCore.ts: ❤️ escape-послідовністю', core7h.includes("'\\u2764\\uFE0F'"));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

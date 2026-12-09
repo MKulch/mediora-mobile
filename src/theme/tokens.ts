@@ -1,5 +1,6 @@
 // MM-5a (Л5): токени теми — чистий модуль без RN / expo (тест: tests/theme.test.ts).
 // Палітра — токени вебу Медіори з поправками на контраст WCAG AA (Р31).
+import type { FileKind } from '../messenger/richText.ts';
 
 export type Scheme = 'light' | 'dark';
 export type SchemePreference = 'system' | Scheme;
@@ -109,6 +110,12 @@ export function avatarColor(key: number | null | undefined): string {
   if (typeof key !== 'number' || !Number.isFinite(key)) return avatarColors[0];
   return avatarColors[Math.abs(Math.trunc(key)) % avatarColors.length];
 }
+
+// MM-7h (Л2): плитка типу файлу — сталі кольори поза палітрою (як avatarColors), однакові в обох темах; білий ≥ 4,5 : 1.
+export const fileColors: Record<FileKind, string> = {
+  pdf: '#c62f2f', word: '#2b579a', excel: '#1d6f42', slides: '#c43e1c', archive: '#8a6508',
+  audio: '#7c3aed', video: '#0369a1', image: '#047857', text: '#5f6672', other: '#5f6672',
+};
 
 // MM-5d (Л3): збережений вибір теми — лише відомі значення, решта (зіпсоване, старе) → 'system'.
 export function parsePreference(raw: unknown): SchemePreference {

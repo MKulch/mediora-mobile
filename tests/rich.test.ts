@@ -1,6 +1,6 @@
 // MM-7e Т1 (Л5): розмітка тіла як у вебі Медіори. Запуск: node --experimental-strip-types tests/rich.test.ts
 import {
-  attachmentPath, INLINE_IMAGE_MAX, isInlineImage, isPlayableVideo, parseForwarded, POSTER_MAX, posterEligible, plainText, richBody, safeHref, splitCode, splitLinks,
+  attachmentPath, fileKind, INLINE_IMAGE_MAX, isInlineImage, isPlayableVideo, parseForwarded, POSTER_MAX, posterEligible, plainText, richBody, safeHref, splitCode, splitLinks,
 } from '../src/messenger/richText.ts';
 import { messageLabel, type Message } from '../src/messenger/threadCore.ts';
 
@@ -113,6 +113,27 @@ check('posterEligible: mp4 рівно 50 МБ — так', posterEligible(A('vid
 check('posterEligible: mp4 51 МБ — ні', posterEligible(A('video/mp4', 51 * MB)) === false);
 check('posterEligible: byte_size null — ні', posterEligible(A('video/mp4', null)) === false);
 check('posterEligible: webm — ні', posterEligible(A('video/webm', 1 * MB)) === false);
+
+
+// MM-7h (Л2): тип файлу — за MIME, невпізнаний — за розширенням.
+const K = (mime_type: string | null, original_filename: string | null) => fileKind({ mime_type, original_filename });
+check('fileKind: PDF за MIME', eq(K('application/pdf', 'x'), { kind: 'pdf', label: 'PDF', name: 'PDF' }));
+check('fileKind: docx за MIME → word DOC', eq(K('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'a.docx'), { kind: 'word', label: 'DOC', name: 'Word' }));
+check('fileKind: MIME з параметром і регістром', K('Application/PDF; charset=binary', null).kind === 'pdf');
+check('fileKind: octet-stream + звіт.XLSX → excel XLS', eq(K('application/octet-stream', 'звіт.XLSX'), { kind: 'excel', label: 'XLS', name: 'Excel' }));
+check('fileKind: text/csv → CSV', eq(K('text/csv', 'a'), { kind: 'excel', label: 'CSV', name: 'Excel' }));
+check('fileKind: x-rar-compressed → RAR', eq(K('application/x-rar-compressed', 'a'), { kind: 'archive', label: 'RAR', name: 'архів' }));
+check('fileKind: zip → ZIP', K('application/zip', 'a.zip').label === 'ZIP');
+check('fileKind: null + a.7z → 7Z', K(null, 'a.7z').label === '7Z');
+check('fileKind: pptx за розширенням → PPT', eq(K(null, 'a.pptx'), { kind: 'slides', label: 'PPT', name: 'PowerPoint' }));
+check('fileKind: text/plain → TXT', eq(K('text/plain', 'a'), { kind: 'text', label: 'TXT', name: 'текст' }));
+check('fileKind: audio/mpeg → audio без мітки', eq(K('audio/mpeg', 'a.mp3'), { kind: 'audio', label: '', name: 'аудіо' }));
+check('fileKind: video/x-msvideo → video', eq(K('video/x-msvideo', 'a'), { kind: 'video', label: '', name: 'відео' }));
+check('fileKind: image/heic → image', eq(K('image/heic', 'a'), { kind: 'image', label: '', name: 'зображення' }));
+check('fileKind: null + a.cf → other CF', eq(K(null, 'a.cf'), { kind: 'other', label: 'CF', name: '' }));
+check('fileKind: null + архів (без розширення) → other без мітки', eq(K(null, 'архів'), { kind: 'other', label: '', name: '' }));
+check('fileKind: null + x.abcdef → other без мітки', eq(K(null, 'x.abcdef'), { kind: 'other', label: '', name: '' }));
+check('fileKind: null + null → other', eq(K(null, null), { kind: 'other', label: '', name: '' }));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) process.exitCode = 1;
