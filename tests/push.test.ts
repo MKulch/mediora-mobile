@@ -1,5 +1,5 @@
 // MM-6 Т1 (Л3, Л9): чисте ядро пушів. Запуск: node --experimental-strip-types tests/push.test.ts
-import { bannerFor, chatPush, hideForOpenChat, isExpoPushToken, isSilentPush, pushRoute, readPush, staleIds, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
+import { attentionDismiss, attentionReadPush, bannerFor, chatPush, hideForOpenChat, isExpoPushToken, isSilentPush, pushRoute, pushTap, readPush, staleIds, taskAttentionRead, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
 
 let pass = 0;
 let fail = 0;
@@ -110,6 +110,49 @@ check('hide: task з тим самим conversation_id → false', hideForOpenCh
 check('hide: notification з тим самим conversation_id → false', hideForOpenChat({ ...pm, type: 'notification' }, 5) === false);
 check('hide: кривий data → false', [null, undefined, 'x', 5, [], { type: 'message' }, { type: 'message', conversation_id: '5', message_id: 9 }]
   .every((d) => hideForOpenChat(d, 5) === false));
+
+// MM-8a (Л2, Л11): тихий «розібрано» (§5.12.9) і тап по пушу (§5.12.6).
+const ar = { type: 'attention_read', attention_item_ids: [7, 8] };
+check('8a: isSilentPush attention_read — так', isSilentPush(ar) === true);
+check('8a: isSilentPush notification — ні', isSilentPush({ type: 'notification' }) === false);
+check('8a: pushRoute attention_read → null', pushRoute(ar) === null);
+check('8a: attentionReadPush числа → рядки', JSON.stringify(attentionReadPush(ar)) === '["7","8"]');
+check("8a: attentionReadPush [1,'x',-2,3] → ['1','3']", JSON.stringify(attentionReadPush({ type: 'attention_read', attention_item_ids: [1, 'x', -2, 3] })) === '["1","3"]');
+check('8a: attentionReadPush 1.5 і 0 — пропуск', JSON.stringify(attentionReadPush({ type: 'attention_read', attention_item_ids: [1.5, 0, 4] })) === '["4"]');
+check('8a: attentionReadPush не той тип → null', attentionReadPush({ type: 'read', attention_item_ids: [1] }) === null);
+check('8a: attentionReadPush порожньо → null', attentionReadPush({ type: 'attention_read', attention_item_ids: [] }) === null);
+check('8a: attentionReadPush без масиву → null', attentionReadPush({ type: 'attention_read', attention_item_ids: 5 }) === null);
+check('8a: attentionReadPush кривий data → null', [null, undefined, 'x', 5, []].every((d) => attentionReadPush(d) === null));
+check('8a: taskAttentionRead Android dataString', JSON.stringify(taskAttentionRead({ data: { dataString: JSON.stringify(ar) } })) === '["7","8"]');
+check('8a: taskAttentionRead iOS body', JSON.stringify(taskAttentionRead({ data: { body: ar } })) === '["7","8"]');
+check('8a: taskAttentionRead iOS data', JSON.stringify(taskAttentionRead({ data: ar })) === '["7","8"]');
+check('8a: taskAttentionRead кривий рядок → null', taskAttentionRead({ data: { dataString: '{кривий' } }) === null);
+check('8a: taskAttentionRead тап → null', taskAttentionRead({ actionIdentifier: 'x', data: ar }) === null);
+let threw8a = false;
+try { for (const v of [null, undefined, 5, 'x', { data: null }, { data: { dataString: 5 } }]) taskAttentionRead(v); } catch { threw8a = true; }
+check('8a: taskAttentionRead не кидає', threw8a === false);
+check('8a: taskReadPush і далі працює', JSON.stringify(taskReadPush({ data: { dataString: JSON.stringify({ type: 'read', conversation_id: 1, up_to_message_id: 2 }) } })) === '{"conversationId":1,"upTo":2}');
+const shown8a = [
+  { id: 'a', data: { type: 'notification', attention_item_id: 7 } },
+  { id: 'b', data: { type: 'task', attention_item_id: '8' } },
+  { id: 'c', data: { type: 'notification', attention_item_id: 9 } },
+  { id: 'd', data: { type: 'message', conversation_id: 7, message_id: 7 } },
+  { id: 'e', data: null },
+];
+check('8a: attentionDismiss число і рядок; чужі — ні', JSON.stringify(attentionDismiss(shown8a, ['7', '8'])) === '["a","b"]');
+check('8a: attentionDismiss порожній список → []', attentionDismiss(shown8a, []).length === 0);
+check('8a: pushTap notification зі згадкою',
+  JSON.stringify(pushTap({ type: 'notification', notification_id: 5, url: '/mediora/?n=5&e=message_mention&sid=12&mid=9' })) === '{"readId":"5","route":"/chat/12"}');
+check('8a: pushTap notification без згадки → /notifications',
+  JSON.stringify(pushTap({ type: 'notification', notification_id: 5, url: '/mediora/?n=5&e=task_assigned&sid=12' })) === '{"readId":"5","route":"/notifications"}');
+check('8a: pushTap notification sid не число → /notifications',
+  pushTap({ type: 'notification', url: '/mediora/?e=message_mention&sid=x' }).route === '/notifications');
+check('8a: pushTap task з notification_id', JSON.stringify(pushTap({ type: 'task', notification_id: 6, work_item_id: 3 })) === '{"readId":"6","route":"/tasks"}');
+check('8a: pushTap message без notification_id', JSON.stringify(pushTap({ type: 'message', conversation_id: 4, message_id: 1 })) === '{"readId":null,"route":"/chat/4"}');
+check('8a: pushTap attention_read → обидва null', JSON.stringify(pushTap(ar)) === '{"readId":null,"route":null}');
+check('8a: pushTap read → обидва null', JSON.stringify(pushTap({ type: 'read', notification_id: 5 })) === '{"readId":null,"route":null}');
+check("8a: pushTap notification_id '5' рядком → readId null", pushTap({ type: 'notification', notification_id: '5' }).readId === null);
+check('8a: pushTap null → обидва null', JSON.stringify(pushTap(null)) === '{"readId":null,"route":null}');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

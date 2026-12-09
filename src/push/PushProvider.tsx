@@ -5,12 +5,18 @@ import { router, useRootNavigationState } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 
+import { request } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { purgeFileCache } from '../media/fileShare';
 import { registerDevice } from './devicesApi';
 import { emitLive } from '../messenger/liveBus';
-import { bannerFor, hideForOpenChat, isExpoPushToken, isSilentPush, pushRoute, readPush, type PushBannerKind, type PushPermission } from './pushCore';
-import { PUSH_AVAILABLE, dismissChat, getOpenChat } from './tray';
+import { attentionReadPush, bannerFor, hideForOpenChat, isExpoPushToken, isSilentPush, pushTap, readPush, type PushBannerKind, type PushPermission } from './pushCore';
+import { PUSH_AVAILABLE, dismissAttention, dismissChat, getOpenChat } from './tray';
+
+// MM-8a (Л3): POST /notifications/:id/read (§5.12.7) — тап по пушу сповіщення.
+function readNotification(token: string, id: string): Promise<unknown> {
+  return request('/api/mediora/notifications/' + encodeURIComponent(id) + '/read', { method: 'POST', token });
+}
 
 // (б) Expo Go і web — пуші недоступні (PUSH_AVAILABLE — у tray.ts, MM-7d): жодних викликів дозволу, каналу, токена.
 
@@ -62,6 +68,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
   const [dismissed, setDismissed] = useState(false);
   const [loginEpoch, setLoginEpoch] = useState(0);
   const [pendingRoute, setPendingRoute] = useState<string | null>(null);
+  const [pendingRead, setPendingRead] = useState<string | null>(null);
   const signedInRef = useRef(signedIn);
   const epochRef = useRef(0);
   const registeredRef = useRef<string | null>(null);
@@ -122,10 +129,18 @@ export function PushProvider({ children }: { children: ReactNode }) {
   }, [register]);
 
   // MM-7d (Л10): тихий «прочитано» на передньому плані — прибрати сповіщення розмови зі шторки; повтор безпечний.
+  // MM-8a (Л3): тихий «розібрано» (§5.12.9) — прибрати сповіщення цих рядків «Для мене» і дати знати провайдеру сповіщень.
   useEffect(() => {
     if (!PUSH_AVAILABLE) return;
     const sub = Notifications.addNotificationReceivedListener((n) => {
-      const r = readPush(n.request.content.data);
+      const data = n.request.content.data;
+      const a = attentionReadPush(data);
+      if (a) {
+        void dismissAttention(a);
+        emitLive({ type: 'push_attention_read', data: { attention_item_ids: a } });
+        return;
+      }
+      const r = readPush(data);
       if (!r) return;
       void dismissChat(r.conversationId, r.upTo);
       emitLive({ type: 'push_read', data: { conversation_id: r.conversationId, up_to_message_id: r.upTo } });
@@ -134,12 +149,14 @@ export function PushProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // (е) Тап: холодний старт і слухач; перехід — у PushRouteHandler, коли стек змонтовано.
+  // MM-8a (Л3): notification_id — спершу прочитати (після входу, best-effort), далі маршрут.
   useEffect(() => {
     if (!PUSH_AVAILABLE) return;
     const take = (r: Notifications.NotificationResponse | null) => {
       if (!r || r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
-      const route = pushRoute(r.notification.request.content.data);
-      if (route) setPendingRoute(route);
+      const tap = pushTap(r.notification.request.content.data);
+      if (tap.readId) setPendingRead(tap.readId);
+      if (tap.route) setPendingRoute(tap.route);
     };
     take(Notifications.getLastNotificationResponse());
     const sub = Notifications.addNotificationResponseReceivedListener(take);
@@ -148,11 +165,20 @@ export function PushProvider({ children }: { children: ReactNode }) {
 
   // Тап без входу — нічого: людина бачить вхід.
   useEffect(() => {
-    if (state.kind === 'signedOut' && pendingRoute !== null) {
+    if (state.kind === 'signedOut' && (pendingRoute !== null || pendingRead !== null)) {
       setPendingRoute(null);
+      setPendingRead(null);
       if (PUSH_AVAILABLE) Notifications.clearLastNotificationResponse();
     }
-  }, [state.kind, pendingRoute]);
+  }, [state.kind, pendingRoute, pendingRead]);
+
+  // MM-8a (Л3): прочитати сповіщення тапнутого пушу — лише зі входом; збій — тихо, без повтору.
+  useEffect(() => {
+    if (!signedIn || pendingRead === null) return;
+    const id = pendingRead;
+    setPendingRead(null);
+    session.authed((t) => readNotification(t, id)).catch(() => {});
+  }, [signedIn, pendingRead, session]);
 
   const consumeRoute = useCallback(() => {
     setPendingRoute(null);

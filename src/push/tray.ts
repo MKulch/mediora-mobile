@@ -4,7 +4,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
 
-import { staleIds, toDismiss, type Presented } from './pushCore';
+import { attentionDismiss, staleIds, toDismiss, type Presented } from './pushCore';
 
 // Expo Go і web — пуші недоступні: жодних викликів дозволу, каналу, токена, шторки.
 export const PUSH_AVAILABLE = Platform.OS !== 'web' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
@@ -35,6 +35,12 @@ export function getOpenChat(): number | null {
 
 export function dismissChat(conversationId: number, upTo: number): Promise<void> {
   return dismissWith((p) => toDismiss(p, conversationId, upTo));
+}
+
+// MM-8a (Л3): тихий «розібрано» (§5.12.9) — прибрати сповіщення цих рядків «Для мене».
+export function dismissAttention(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return Promise.resolve();
+  return dismissWith((p) => attentionDismiss(p, ids));
 }
 
 export function clearStale(lastRead: ReadonlyMap<number, number>): Promise<void> {

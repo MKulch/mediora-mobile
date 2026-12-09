@@ -5,15 +5,18 @@
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 
-import { taskReadPush } from './pushCore';
-import { PUSH_AVAILABLE, dismissChat } from './tray';
+import { taskAttentionRead, taskReadPush } from './pushCore';
+import { PUSH_AVAILABLE, dismissAttention, dismissChat } from './tray';
 
 export const READ_TASK = 'mediora-read-push';
 
+// MM-8a (Л3): та сама задача прибирає й сповіщення рядків «Для мене» за тихим «розібрано» (§5.12.9).
 TaskManager.defineTask(READ_TASK, async ({ data }) => {
   try {
     const r = taskReadPush(data);
     if (r) await dismissChat(r.conversationId, r.upTo);
+    const a = taskAttentionRead(data);
+    if (a) await dismissAttention(a);
   } catch { /* тихо */ }
   return Notifications.BackgroundNotificationTaskResult.NoData;
 });
