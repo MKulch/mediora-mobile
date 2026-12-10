@@ -332,3 +332,178 @@ export function markSeen(a: Attention, ids: ReadonlySet<string>): Attention {
 export function markFeedRead(items: readonly FeedItem[], ids: ReadonlySet<string> | 'all', at: string): FeedItem[] {
   return items.map((it) => (it.read_at === null && (ids === 'all' || ids.has(it.id)) ? { ...it, read_at: at } : it));
 }
+
+// MM-8b (Л2): дії рядка «Для мене» (§5.12.4) — лише за дією людини; тексти — як у вебі (meta.ts).
+export type ActionKey = 'open' | 'done' | 'ack' | 'snooze' | 'unsnooze' | 'resnooze' | 'mute' | 'unmute';
+export const ACTION_LABELS: Record<ActionKey, string> = {
+  open: 'Відкрити',
+  done: 'Готово',
+  ack: 'Зрозуміло',
+  snooze: 'Відкласти',
+  unsnooze: 'Повернути зараз',
+  resnooze: 'Змінити час',
+  mute: 'Не стежити',
+  unmute: 'Стежити знову',
+};
+
+export function rowActions(row: AttnRow, section: Section): ActionKey[] {
+  const snoozed = section === 'snoozed';
+  // Без доступу до предмета — лише прибрати рядок.
+  if (!row.access) return snoozed ? [] : ['done'];
+  const out: ActionKey[] = [];
+  if (rowTarget(row.subject_type, row.subject_id)) out.push('open');
+  if (!snoozed) out.push('done');
+  if (row.subject_type === 'notification' && !snoozed) out.push('ack');
+  if (snoozed) out.push('unsnooze', 'resnooze');
+  else out.push('snooze');
+  const subject = row.subject_type !== 'notification' && row.subject_id !== null;
+  if (row.can_mute && !row.muted && subject) out.push('mute');
+  if (row.muted) out.push('unmute');
+  return out;
+}
+
+// «Відкласти»: межа — зараз + 30 днів (§5.12.4; сервер ще обрізає до терміну зобов'язання).
+const DAY_MS = 86400000;
+export const SNOOZE_MAX_MS = 30 * DAY_MS;
+export type SnoozeOption = { label: string; until: string | null; hint: string };
+
+export function whenHint(d: Date): string {
+  return `${WEEKDAYS[d.getDay()]}, ${d.getHours()}:${two(d.getMinutes())}`;
+}
+
+const at9 = (now: Date, addDays: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + addDays, 9, 0, 0, 0);
+
+export function snoozeOptions(now: Date): SnoozeOption[] {
+  const out: SnoozeOption[] = [];
+  const in3 = new Date(now.getTime() + 3 * 3600000);
+  out.push({ label: 'Через 3 години', until: in3.toISOString(), hint: whenHint(in3) });
+  // Найближчий наступний понеділок; у неділю «Завтра» збігається з ним — лишається понеділок.
+  const toMonday = ((1 - now.getDay() + 7) % 7) || 7;
+  if (toMonday !== 1) {
+    const tomorrow = at9(now, 1);
+    out.push({ label: 'Завтра о 9:00', until: tomorrow.toISOString(), hint: whenHint(tomorrow) });
+  }
+  const monday = at9(now, toMonday);
+  out.push({ label: 'У понеділок о 9:00', until: monday.toISOString(), hint: whenHint(monday) });
+  out.push({ label: 'Обрати дату й час…', until: null, hint: '' });
+  return out;
+}
+
+// Своя дата й час: пізніше за зараз і не далі +30 днів, інакше null (кнопка неактивна).
+export function customUntil(day: Date, hour: number, now: Date): string | null {
+  const d = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, 0, 0, 0);
+  const diff = d.getTime() - now.getTime();
+  if (!(diff > 0) || diff > SNOOZE_MAX_MS) return null;
+  return d.toISOString();
+}
+
+export function customDays(now: Date): Date[] {
+  const out: Date[] = [];
+  for (let i = 0; i <= 30; i++) out.push(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
+  return out;
+}
+
+export const customHours: readonly number[] = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+
+const MONTHS = ['січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.', 'лип.', 'серп.', 'вер.', 'жовт.', 'лист.', 'груд.'];
+
+// «Сьогодні», «Завтра», далі «пн, 15 груд.».
+export function dayLabel(day: Date, now: Date): string {
+  const d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const d1 = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const n = Math.round((d1 - d0) / DAY_MS);
+  if (n === 0) return 'Сьогодні';
+  if (n === 1) return 'Завтра';
+  return `${WEEKDAYS[day.getDay()]}, ${day.getDate()} ${MONTHS[day.getMonth()]}`;
+}
+
+// Відмова сервера на дію — зрозумілим текстом (правило 403; тексти вебу).
+const ACTION_ERRORS: Record<string, string> = {
+  has_obligations: 'Тут ще є справа для тебе. Відкрий і заверши її — тоді рядок закриється.',
+  cannot_mute: 'Від цього не відписатися: воно стосується тебе напряму.',
+  not_objectless: 'Ця дія лише для сповіщень без предмета. Відкрий предмет і розберися там.',
+  bad_until: 'Цей час не підходить. Обери момент у майбутньому, не далі ніж за 30 днів.',
+};
+
+export function actionError(code: string | null, status: number | null): string {
+  if (code && ACTION_ERRORS[code]) return ACTION_ERRORS[code];
+  if (status === 404) return 'Цього рядка вже немає. Онови список.';
+  if (status === null || status === 0) return "Немає зв'язку із сервером. Перевір інтернет і спробуй ще раз.";
+  return 'Не вдалося виконати дію. Спробуй ще раз трохи згодом.';
+}
+
+// «Розібране» й «Активність» — сторінки за next (§5.12.2), лише в пам'яті.
+export type View = 'active' | 'done' | 'activity';
+export type DoneRow = AttnRow & { done_at: string | null };
+export type ActivityItem = {
+  key: string;
+  item_id: string;
+  subject_type: string;
+  subject_id: string | null;
+  actor_user_id: number | null;
+  actor_name: string;
+  title: string;
+  text: string;
+  created_at: string | null;
+  reason: string | null;
+  event: string;
+};
+export type Page<T> = { items: T[]; next: string | null };
+
+export function parsePage(data: unknown, view: 'done'): Page<DoneRow>;
+export function parsePage(data: unknown, view: 'activity'): Page<ActivityItem>;
+export function parsePage(data: unknown, view: 'done' | 'activity'): Page<DoneRow> | Page<ActivityItem> {
+  const d = obj(data) ?? {};
+  const list = Array.isArray(d.items) ? d.items : [];
+  const next = strOrNull(d.next);
+  if (view === 'done') {
+    const items: DoneRow[] = [];
+    for (const v of list) {
+      // Секція розібраного рядка ні на що не впливає (побачене — лише «Чекають» і «Нове»).
+      const row = parseRow(v, 'seen_today');
+      if (row) items.push({ ...row, done_at: strOrNull((v as Record<string, unknown>).done_at) });
+    }
+    return { items, next };
+  }
+  const items: ActivityItem[] = [];
+  for (const v of list) {
+    const r = obj(v);
+    const itemId = r ? idStr(r.item_id) : null;
+    if (!r || itemId === null) continue;
+    // Поля події — у last або на самому елементі.
+    const l = obj(r.last) ?? r;
+    const created = strOrNull(l.created_at);
+    items.push({
+      key: idStr(l.notification_id) ?? `${itemId}|${created ?? ''}`,
+      item_id: itemId,
+      subject_type: str(r.subject_type),
+      subject_id: idStr(r.subject_id),
+      actor_user_id: intOrNull(l.actor_user_id),
+      actor_name: str(l.actor_name),
+      title: str(l.title),
+      text: str(l.text),
+      created_at: created,
+      reason: strOrNull(l.reason),
+      event: str(l.event),
+    });
+  }
+  return { items, next };
+}
+
+export function removeRow(a: Attention, id: string): Attention {
+  let out: Attention | null = null;
+  for (const s of SECTIONS) {
+    if (a[s].some((r) => r.id === id)) {
+      out = out ?? { ...a };
+      out[s] = a[s].filter((r) => r.id !== id);
+    }
+  }
+  return out ?? a;
+}
+
+// Подія потоку (§5.12.9): notification — лічильник (і секції, якщо вкладка відкрита); attention_changed — секції.
+export function liveKind(ev: { type: string }): 'counts' | 'sections' | null {
+  if (ev.type === 'notification') return 'counts';
+  if (ev.type === 'attention_changed') return 'sections';
+  return null;
+}

@@ -1,17 +1,20 @@
 // MM-8a (Л7): вкладка «Сповіщення». Співробітник — «Для мене» секціями (як у вебі); зовнішній і запасний режим
 // сервера — стрічка сповіщень. Побачене — лише видиме (≥ 50 % щонайменше 250 мс, як у розмові), на передньому плані
-// і коли вкладка у фокусі (гард — у NotificationsProvider). Дії рядка — MM-8b, браузер — MM-8c.
+// і коли вкладка у фокусі (гард — у NotificationsProvider). Браузер — MM-8c.
+// MM-8b (Л5): лише в режимі attention — перемикач «Актуальне · Розібране · Активність», «Позначити все прочитаним»,
+// дії рядка довгим натисканням (аркуш AttentionActions) і свайпами; у feed (зовнішній) — нічого з цього.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useRef, type ComponentProps } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, SectionList, StyleSheet, View, type ListViewToken } from 'react-native';
+import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { useMedioraImage } from '../media/useMedioraImage';
 import { timeLabel } from '../messenger/messengerCore';
 import { useNotifications } from '../notifications/NotificationsProvider';
 import {
-  SECTIONS, SECTION_TITLES, feedAuthor, reasonText, rowHead, rowLine, rowTarget, snoozeText, topReason, typeName,
-  type AttnRow, type FeedItem,
+  SECTIONS, SECTION_TITLES, feedAuthor, reasonText, rowActions, rowHead, rowLine, rowTarget, snoozeText, topReason, typeName,
+  type ActivityItem, type AttnRow, type DoneRow, type FeedItem, type View as AttnView,
 } from '../notifications/notifyCore';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -19,7 +22,15 @@ import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { AttentionActions, type SheetStep } from './AttentionActions';
 import { TabHeader } from './TabHeader';
+
+const VIEWS: { key: AttnView; label: string }[] = [
+  { key: 'active', label: 'Актуальне' },
+  { key: 'done', label: 'Розібране' },
+  { key: 'activity', label: 'Активність' },
+];
+type OnSheet = (row: AttnRow, start: SheetStep) => void;
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 const TYPE_ICONS: Record<string, IconName> = {
@@ -37,7 +48,10 @@ export function NotificationsScreen() {
   const theme = useTheme();
   const c = theme.colors;
   const n = useNotifications();
-  const { mode, attention, feed, loading, error, refresh, setFocused } = n;
+  const { mode, attention, feed, loading, error, refresh, setFocused, view, done, activity } = n;
+  const [sheet, setSheet] = useState<{ row: AttnRow; start: SheetStep } | null>(null);
+  const onSheet = useCallback<OnSheet>((row, start) => setSheet({ row, start }), []);
+  const pageScrolled = useRef(false);
 
   useFocusEffect(useCallback(() => {
     setFocused(true);
@@ -55,7 +69,9 @@ export function NotificationsScreen() {
   }).current;
   const scrolled = useRef(false);
 
-  const data = mode === 'attention' ? attention : feed;
+  const attnMode = mode === 'attention';
+  const pageView = attnMode && view !== 'active' ? view : null;
+  const data = pageView === 'done' ? done : pageView === 'activity' ? activity : attnMode ? attention : feed;
   const refreshControl = (
     <RefreshControl
       refreshing={loading}
@@ -78,6 +94,7 @@ export function NotificationsScreen() {
     [attention],
   );
   const hasUnread = (feed ?? []).some((it) => it.read_at === null);
+  const hasUnseen = attnMode && view === 'active' && !!attention && [...attention.waiting, ...attention.fresh].some((r) => !r.seen);
   const now = new Date();
 
   let body;
@@ -94,6 +111,22 @@ export function NotificationsScreen() {
         <Button label="Спробувати ще" onPress={() => void refresh()} />
       </View>
     );
+  } else if (pageView) {
+    body = (
+      <FlatList<DoneRow | ActivityItem>
+        data={(pageView === 'done' ? done : activity) ?? []}
+        keyExtractor={(item) => ('key' in item ? item.key : item.id)}
+        ListHeaderComponent={failLine ?? undefined}
+        renderItem={({ item }) => ('key' in item ? <ActivityRowView item={item} now={now} /> : <DoneRowView row={item} now={now} />)}
+        ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border }]} />}
+        ListEmptyComponent={<Empty text={pageView === 'done' ? 'Розібраного за 90 днів немає' : 'Активності за 90 днів немає'} />}
+        onScrollBeginDrag={() => { pageScrolled.current = true; }}
+        onEndReached={() => { if (pageScrolled.current) n.loadMorePage(); }}
+        onEndReachedThreshold={0.5}
+        contentContainerStyle={{ paddingBottom: theme.space.lg }}
+        refreshControl={refreshControl}
+      />
+    );
   } else if (mode === 'attention') {
     body = (
       <SectionList
@@ -106,7 +139,7 @@ export function NotificationsScreen() {
             {section.title}
           </AppText>
         )}
-        renderItem={({ item }) => <AttnRowView row={item} now={now} />}
+        renderItem={({ item }) => <AttnRowView row={item} now={now} onSheet={onSheet} />}
         ListEmptyComponent={<Empty text="Усе розібрано. Ніщо на тебе не чекає" />}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -150,18 +183,78 @@ export function NotificationsScreen() {
     );
   }
 
+  const pickView = (v: AttnView) => {
+    pageScrolled.current = false;
+    n.setView(v);
+  };
+
   return (
     <Screen insets="top">
-      <TabHeader title="Сповіщення" />
+      <TabHeader title="Сповіщення">
+        {hasUnseen ? (
+          <View style={styles.right}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => n.markAllSeen()}
+              hitSlop={theme.space.xs}
+              style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}
+            >
+              <AppText variant="label" color="accentText" numberOfLines={1}>Позначити все прочитаним</AppText>
+            </Pressable>
+          </View>
+        ) : null}
+      </TabHeader>
+      {attnMode ? (
+        <View accessibilityRole="tablist" style={[styles.row, { gap: theme.space.xs, paddingBottom: theme.space.sm }]}>
+          {VIEWS.map((v) => {
+            const on = v.key === view;
+            return (
+              <Pressable
+                key={v.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                onPress={() => pickView(v.key)}
+                style={({ pressed }) => [styles.fill, styles.touch, styles.segment, {
+                  borderRadius: theme.radius.md, backgroundColor: on ? c.accent : c.bubbleOther,
+                }, pressed ? styles.pressed : null]}
+              >
+                <AppText variant="label" color={on ? 'onAccent' : 'text'} numberOfLines={1}>{v.label}</AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      {attnMode && n.actionMsg ? (
+        <AppText variant="caption" color="danger" accessibilityLiveRegion="polite" style={{ paddingBottom: theme.space.sm }}>
+          {n.actionMsg}
+        </AppText>
+      ) : null}
       <View style={styles.fill}>{body}</View>
+      {attnMode && sheet ? (
+        <AttentionActions
+          row={sheet.row}
+          start={sheet.start}
+          onOpen={(row) => openRow(row, n.opened)}
+          onAct={n.act}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
     </Screen>
   );
 }
 
-function AttnRowView({ row, now }: { row: AttnRow; now: Date }) {
+// Тап по рядку «Для мене» чи «Розібране» (і «Відкрити» з аркуша): opened (§5.12.4) і перехід, якщо є куди.
+function openRow(row: AttnRow, opened: (row: AttnRow) => void): void {
+  const target = row.access ? rowTarget(row.subject_type, row.subject_id) : null;
+  if (!target) return;
+  opened(row);
+  router.push(target as never);
+}
+
+function AttnRowView({ row, now, onSheet }: { row: AttnRow; now: Date; onSheet: OnSheet }) {
   const theme = useTheme();
   const c = theme.colors;
-  const { opened } = useNotifications();
+  const { opened, act } = useNotifications();
   const target = row.access ? rowTarget(row.subject_type, row.subject_id) : null;
   const head = rowHead(row);
   const line = rowLine(row);
@@ -171,18 +264,40 @@ function AttnRowView({ row, now }: { row: AttnRow; now: Date }) {
   const snoozed = row.section === 'snoozed' ? snoozeText(row.snoozed_until, now) : '';
   const time = timeLabel(row.last_event_at, now);
   const label = [loud ? 'потрібна дія' : '', head, line, reason, snoozed, time].filter(Boolean).join('. ');
-  const onPress = () => {
-    if (!target) return;
-    opened(row);
-    router.push(target as never);
+  const actions = rowActions(row, row.section);
+  const canDone = actions.includes('done');
+  const canSnooze = actions.includes('snooze') || actions.includes('resnooze');
+  const swipe = useRef<SwipeableMethods>(null);
+  const onPress = () => openRow(row, opened);
+  // Свайп — лише доведений до кінця (onSwipeableOpen); вправо — «Готово», вліво — вибір часу «Відкласти».
+  const onSwipe = (d: SwipeDirection) => {
+    swipe.current?.close();
+    if (d === SwipeDirection.RIGHT && canDone) act(row, 'done');
+    else if (d === SwipeDirection.LEFT && canSnooze) onSheet(row, 'snooze');
   };
   return (
+    <ReanimatedSwipeable
+      ref={swipe}
+      enabled={canDone || canSnooze}
+      overshootLeft={false}
+      overshootRight={false}
+      renderLeftActions={canDone ? () => <SwipeAction text="Готово" color={c.success} /> : undefined}
+      renderRightActions={canSnooze ? () => <SwipeAction text="Відкласти" color={c.accent} /> : undefined}
+      onSwipeableOpen={onSwipe}
+    >
     <Pressable
-      accessibilityRole={target ? 'button' : undefined}
+      accessibilityRole={target || actions.length > 0 ? 'button' : undefined}
       accessibilityLabel={label}
-      disabled={!target}
+      accessibilityActions={actions.length > 0 ? [{ name: 'activate' }, { name: 'actions', label: 'Дії' }] : undefined}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'actions') onSheet(row, 'menu');
+        else if (e.nativeEvent.actionName === 'activate') onPress();
+      }}
+      disabled={!target && actions.length === 0}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, styles.touch, pressed ? styles.pressed : null, row.access ? null : styles.dim, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
+      onLongPress={actions.length > 0 ? () => onSheet(row, 'menu') : undefined}
+      style={({ pressed }) => [styles.row, styles.touch, pressed ? styles.pressed : null, row.access ? null : styles.dim,
+        { gap: theme.space.md, paddingVertical: theme.space.sm, backgroundColor: c.bg }]}
     >
       {loud ? <View style={[styles.loud, { backgroundColor: c.danger }]} /> : null}
       <RowAvatar row={row} />
@@ -195,6 +310,68 @@ function AttnRowView({ row, now }: { row: AttnRow; now: Date }) {
         {reason || snoozed ? (
           <AppText variant="caption" color="textMuted" numberOfLines={1}>{[reason, snoozed].filter(Boolean).join(' · ')}</AppText>
         ) : null}
+      </View>
+    </Pressable>
+    </ReanimatedSwipeable>
+  );
+}
+
+function SwipeAction({ text, color }: { text: string; color: string }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.swipe, { backgroundColor: color, paddingHorizontal: theme.space.md }]}>
+      <AppText variant="label" color="onAccent">{text}</AppText>
+    </View>
+  );
+}
+
+// «Розібране»: тап — як в «Актуальному» (opened + перехід); без дій.
+function DoneRowView({ row, now }: { row: DoneRow; now: Date }) {
+  const theme = useTheme();
+  const { opened } = useNotifications();
+  const target = row.access ? rowTarget(row.subject_type, row.subject_id) : null;
+  const head = rowHead(row);
+  const line = rowLine(row);
+  const doneAt = timeLabel(row.done_at, now);
+  return (
+    <Pressable
+      accessibilityRole={target ? 'button' : undefined}
+      accessibilityLabel={[head, line, doneAt ? `Розібрано: ${doneAt}` : ''].filter(Boolean).join('. ')}
+      disabled={!target}
+      onPress={() => openRow(row, opened)}
+      style={({ pressed }) => [styles.row, styles.touch, pressed ? styles.pressed : null, row.access ? null : styles.dim, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
+    >
+      <RowAvatar row={row} />
+      <View style={[styles.fill, { gap: 2 }]}>
+        <AppText variant="body" numberOfLines={1}>{head}</AppText>
+        {line ? <AppText variant="body" color="textMuted" numberOfLines={2}>{line}</AppText> : null}
+        {doneAt ? <AppText variant="caption" color="textMuted" numberOfLines={1}>{`Розібрано: ${doneAt}`}</AppText> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+// «Активність»: автор, текст, час; тап — перехід (без opened).
+function ActivityRowView({ item, now }: { item: ActivityItem; now: Date }) {
+  const theme = useTheme();
+  const target = rowTarget(item.subject_type, item.subject_id);
+  const time = timeLabel(item.created_at, now);
+  const text = item.text || item.title;
+  return (
+    <Pressable
+      accessibilityRole={target ? 'button' : undefined}
+      accessibilityLabel={[item.actor_name, item.title, item.text, time].filter(Boolean).join('. ')}
+      disabled={!target}
+      onPress={() => { if (target) router.push(target as never); }}
+      style={({ pressed }) => [styles.row, styles.touch, pressed ? styles.pressed : null, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
+    >
+      <Avatar name={item.actor_name || typeName(item.subject_type)} pictureUrl={null} colorKey={item.actor_user_id ?? 0} size={AVATAR} />
+      <View style={[styles.fill, { gap: 2 }]}>
+        <View style={[styles.row, { gap: theme.space.xs }]}>
+          <AppText variant="body" numberOfLines={1} style={styles.fill}>{item.actor_name || typeName(item.subject_type)}</AppText>
+          <AppText variant="caption" color="textMuted">{time}</AppText>
+        </View>
+        {text ? <AppText variant="body" color="textMuted" numberOfLines={2}>{text}</AppText> : null}
       </View>
     </Pressable>
   );
@@ -289,6 +466,8 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   sep: { height: StyleSheet.hairlineWidth },
   dim: { opacity: 0.5 },
+  segment: { alignItems: 'center' },
+  swipe: { justifyContent: 'center', minWidth: 96, alignItems: 'center' },
   pressed: { opacity: 0.6 },
 });
 

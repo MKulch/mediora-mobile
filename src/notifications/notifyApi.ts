@@ -20,6 +20,36 @@ export function postOpened(token: string, subjectType: string, subjectId: string
   return request(BASE + '/attention/opened', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
 }
 
+// MM-8b (Л3): «Розібране» й «Активність» сторінками; дії рядка (§5.12.4) — лише за дією людини.
+export function getAttentionPage(token: string, view: 'done' | 'activity', before?: string): Promise<unknown> {
+  const q = before ? `&before=${encodeURIComponent(before)}` : '';
+  return request(`${BASE}/attention?view=${view}${q}`, { token });
+}
+
+export function postDone(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/attention/${encodeURIComponent(id)}/done`, { method: 'POST', token, body: {} });
+}
+
+export function postAck(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/attention/${encodeURIComponent(id)}/ack`, { method: 'POST', token, body: {} });
+}
+
+export function postSnooze(token: string, id: string, until: string): Promise<unknown> {
+  return request(`${BASE}/attention/${encodeURIComponent(id)}/snooze`, { method: 'POST', token, body: { until } });
+}
+
+export function postUnsnooze(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/attention/${encodeURIComponent(id)}/unsnooze`, { method: 'POST', token, body: {} });
+}
+
+export function postMute(token: string, subjectType: string, subjectId: string): Promise<unknown> {
+  return request(BASE + '/attention/mute', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
+}
+
+export function postUnmute(token: string, subjectType: string, subjectId: string): Promise<unknown> {
+  return request(BASE + '/attention/unmute', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
+}
+
 export const FEED_LIMIT = 30;
 
 export function getFeed(token: string, before?: string): Promise<unknown> {

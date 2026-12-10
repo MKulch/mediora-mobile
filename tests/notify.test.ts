@@ -2,6 +2,7 @@
 import {
   badgeOf, feedAuthor, feedSeen, markFeedRead, markSeen, mode, parseAttention, parseCounts, parseFeed, parseUnread, reasonText,
   rowHead, rowLine, rowTarget, seenBatch, snoozeText, topReason, typeName, type AttnRow,
+  ACTION_LABELS, actionError, customDays, customHours, customUntil, dayLabel, liveKind, parsePage, removeRow, rowActions, snoozeOptions,
 } from '../src/notifications/notifyCore.ts';
 
 let pass = 0;
@@ -143,6 +144,74 @@ check('markSeen: fresh 2 → seen', ms.fresh[0].seen === true && a.fresh[0].seen
 check('markSeen: інші без змін', ms.waiting[0] === a.waiting[0]);
 const fr = markFeedRead(f.items, 'all', 'T');
 check('markFeedRead all', fr.every((x) => x.read_at !== null) && fr[1].read_at === f.items[1].read_at);
+
+// MM-8b (Л9): дії рядка, «Відкласти», відмови, сторінки, реальний час.
+const base: AttnRow = {
+  id: '10', section: 'waiting', subject_type: 'work_item', subject_id: '5', title: 'Звіт', missing: false, access: true, reasons: [],
+  last_event_at: null, loudness: 'quiet', seen: false, changes: 0, snoozed_until: null, muted: false, can_mute: true, last: null,
+};
+const eq = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+check('rowActions: waiting з предметом', eq(rowActions(base, 'waiting'), ['open', 'done', 'snooze', 'mute']));
+check('rowActions: fresh', eq(rowActions({ ...base, section: 'fresh' }, 'fresh'), ['open', 'done', 'snooze', 'mute']));
+check('rowActions: seen_today', eq(rowActions({ ...base, section: 'seen_today' }, 'seen_today'), ['open', 'done', 'snooze', 'mute']));
+check('rowActions: snoozed', eq(rowActions({ ...base, section: 'snoozed' }, 'snoozed'), ['open', 'unsnooze', 'resnooze', 'mute']));
+const objless = { ...base, subject_type: 'notification', subject_id: null };
+check('rowActions: сповіщення без предмета → «Зрозуміло», без «Не стежити»', eq(rowActions(objless, 'fresh'), ['done', 'ack', 'snooze']));
+check('rowActions: з предметом — без «Зрозуміло»', !rowActions(base, 'fresh').includes('ack'));
+check('rowActions: snoozed сповіщення — без «Зрозуміло»', !rowActions({ ...objless, section: 'snoozed' }, 'snoozed').includes('ack'));
+check('rowActions: muted → «Стежити знову» без «Не стежити»', eq(rowActions({ ...base, muted: true }, 'waiting'), ['open', 'done', 'snooze', 'unmute']));
+check('rowActions: can_mute false → без «Не стежити»', !rowActions({ ...base, can_mute: false }, 'waiting').includes('mute'));
+check('rowActions: access false → лише «Готово»', eq(rowActions({ ...base, access: false }, 'waiting'), ['done']));
+check('rowActions: без rowTarget — без «Відкрити»', !rowActions({ ...base, subject_type: 'event' }, 'waiting').includes('open'));
+check('ACTION_LABELS: тексти вебу', ACTION_LABELS.done === 'Готово' && ACTION_LABELS.ack === 'Зрозуміло' && ACTION_LABELS.resnooze === 'Змінити час'
+  && ACTION_LABELS.unsnooze === 'Повернути зараз' && ACTION_LABELS.mute === 'Не стежити' && ACTION_LABELS.unmute === 'Стежити знову' && ACTION_LABELS.open === 'Відкрити');
+
+const wed = new Date(2026, 11, 9, 12, 0); // ср
+const so = snoozeOptions(wed);
+check('snoozeOptions: звичайний день — 4 варіанти', eq(so.map((o) => o.label), ['Через 3 години', 'Завтра о 9:00', 'У понеділок о 9:00', 'Обрати дату й час…']));
+check('snoozeOptions: +3 год', so[0].until === new Date(2026, 11, 9, 15, 0).toISOString() && so[0].hint === 'ср, 15:00');
+check('snoozeOptions: завтра 9:00', so[1].until === new Date(2026, 11, 10, 9, 0).toISOString() && so[1].hint === 'чт, 9:00');
+check('snoozeOptions: понеділок 9:00, підказка «пн, 9:00»', so[2].until === new Date(2026, 11, 14, 9, 0).toISOString() && so[2].hint === 'пн, 9:00');
+check('snoozeOptions: «Обрати…» без часу', so[3].until === null);
+const sun = snoozeOptions(new Date(2026, 11, 13, 20, 0)); // нд
+check('snoozeOptions: неділя — без «Завтра», понеділок лишається', eq(sun.map((o) => o.label), ['Через 3 години', 'У понеділок о 9:00', 'Обрати дату й час…'])
+  && sun[1].until === new Date(2026, 11, 14, 9, 0).toISOString());
+const mon = snoozeOptions(new Date(2026, 11, 14, 8, 0)); // пн
+check('snoozeOptions: понеділок → наступний понеділок через 7 днів', mon[2].until === new Date(2026, 11, 21, 9, 0).toISOString());
+
+check('customUntil: минуле → null', customUntil(wed, 9, wed) === null && customUntil(wed, 12, wed) === null);
+check('customUntil: +31 день → null', customUntil(new Date(2026, 11, 9 + 31), 9, wed) === null);
+check('customUntil: +30 днів пізніше межі → null', customUntil(new Date(2026, 11, 9 + 30), 13, wed) === null);
+check('customUntil: завтра 9:00 → ISO', customUntil(new Date(2026, 11, 10), 9, wed) === new Date(2026, 11, 10, 9, 0).toISOString());
+check('customDays: 31 день від сьогодні', customDays(wed).length === 31 && customDays(wed)[0].getDate() === 9 && customDays(wed)[30].getDate() === 8);
+check('customHours: 8…20', customHours.length === 13 && customHours[0] === 8 && customHours[12] === 20);
+check('dayLabel', dayLabel(wed, wed) === 'Сьогодні' && dayLabel(new Date(2026, 11, 10), wed) === 'Завтра' && dayLabel(new Date(2026, 11, 15), wed) === 'вт, 15 груд.');
+
+check('actionError: has_obligations', actionError('has_obligations', 409) === 'Тут ще є справа для тебе. Відкрий і заверши її — тоді рядок закриється.');
+check('actionError: cannot_mute', actionError('cannot_mute', 403) === 'Від цього не відписатися: воно стосується тебе напряму.');
+check('actionError: not_objectless', actionError('not_objectless', 400) === 'Ця дія лише для сповіщень без предмета. Відкрий предмет і розберися там.');
+check('actionError: bad_until', actionError('bad_until', 400) === 'Цей час не підходить. Обери момент у майбутньому, не далі ніж за 30 днів.');
+check('actionError: 404', actionError('not_found', 404) === 'Цього рядка вже немає. Онови список.');
+check('actionError: без статусу', actionError('network', 0) === "Немає зв'язку із сервером. Перевір інтернет і спробуй ще раз." && actionError(null, null) === actionError('network', 0));
+check('actionError: інше', actionError('server_error', 500) === 'Не вдалося виконати дію. Спробуй ще раз трохи згодом.');
+
+const pd = parsePage({ items: [{ id: 7, subject_type: 'work_item', subject_id: 3, title: 'Т', done_at: '2026-12-08T10:00:00Z' }, { title: 'без id' }], next: '2026-12-08T10:00:00Z|7' }, 'done');
+check('parsePage done: рядок + done_at, без id — пропуск', pd.items.length === 1 && pd.items[0].id === '7' && pd.items[0].done_at === '2026-12-08T10:00:00Z');
+check('parsePage done: next', pd.next === '2026-12-08T10:00:00Z|7');
+const pa = parsePage({ items: [
+  { item_id: 4, subject_type: 'conversation', subject_id: '12', last: { notification_id: 99, event: 'message', actor_user_id: 2, actor_name: 'Оля', title: 'Т', text: 'Привіт', created_at: 'C', reason: 'member' } },
+  { item_id: '5', subject_type: 'event', subject_id: null, actor_name: 'Ігор', text: 'Плаский', created_at: 'D' },
+  { subject_type: 'event', last: { text: 'без item_id' } },
+], next: null }, 'activity');
+check('parsePage activity: без ключа — пропуск', pa.items.length === 2);
+check('parsePage activity: поля last', pa.items[0].item_id === '4' && pa.items[0].actor_name === 'Оля' && pa.items[0].text === 'Привіт' && pa.items[0].key === '99' && pa.items[0].reason === 'member');
+check('parsePage activity: плаский елемент', pa.items[1].actor_name === 'Ігор' && pa.items[1].key === '5|D');
+check('parsePage: next null', pa.next === null && parsePage(null, 'done').next === null && parsePage(null, 'done').items.length === 0);
+
+const rr = removeRow(a, '2');
+check('removeRow: прибрано', rr.fresh.length === 0 && a.fresh.length === 1 && rr.waiting === a.waiting);
+check('removeRow: немає — те саме', removeRow(a, 'zz') === a);
+check('liveKind', liveKind({ type: 'notification' }) === 'counts' && liveKind({ type: 'attention_changed' }) === 'sections' && liveKind({ type: 'message' }) === null);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

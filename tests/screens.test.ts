@@ -803,7 +803,7 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   for (const s of ['Усе розібрано. Ніщо на тебе не чекає', 'Поки що немає сповіщень.', '>Прочитати все<', 'accessibilityLabel="Позначити переглянутим"',
     "'потрібна дія'", 'Не вдалося завантажити сповіщення.', "\"Немає зв'язку. Показуємо те, що вже завантажено.\"",
     "'Не вдалося оновити. Показуємо те, що вже завантажено.'", 'onViewableItemsChanged={onViewableItemsChanged}',
-    'itemVisiblePercentThreshold: 50, minimumViewTime: 250', 'useFocusEffect(', '<TabHeader title="Сповіщення" />', 'useMedioraImage(',
+    'itemVisiblePercentThreshold: 50, minimumViewTime: 250', 'useFocusEffect(', '<TabHeader title="Сповіщення">', 'useMedioraImage(',
     'onScrollBeginDrag=', 'if (scrolled.current) n.loadMore();', 'c.danger', 'minHeight: minTouch']) {
     check(`NotificationsScreen.tsx: містить ${s}`, ns.includes(s));
   }
@@ -820,8 +820,64 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
     route['_layout.tsx'].indexOf('</NotificationsProvider>') < route['_layout.tsx'].indexOf('</MessengerProvider>'));
   const api = read('src/notifications/notifyApi.ts');
   const paths = api.match(/BASE \+ '[^']*'|\$\{BASE\}\/[^`?$]*/g) ?? [];
-  check('notifyApi.ts: лише маршрути контракту', paths.length === 9 && paths.every((p) => /\/(attention|attention\/counts|attention\/seen-batch|attention\/opened|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all)$/.test(p.replace(/'$/, ''))));
+  // MM-8b: +7 маршрутів (сторінки й дії; id у шляху — encodeURIComponent).
+  check(`notifyApi.ts: лише маршрути контракту (${paths.length})`, paths.length === 16 && paths.every((p) => /\/(attention|attention\/|attention\/counts|attention\/seen-batch|attention\/opened|attention\/mute|attention\/unmute|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all)$/.test(p.replace(/'$/, ''))));
   check('notifyApi.ts: id у шляху — encodeURIComponent', api.includes('/notifications/${encodeURIComponent(id)}/read'));
+  for (const s of ['done', 'ack', 'snooze', 'unsnooze']) {
+    check(`notifyApi.ts: /attention/:id/${s} — encodeURIComponent`, api.includes('`${BASE}/attention/${encodeURIComponent(id)}/' + s + '`'));
+  }
+  check('notifyApi.ts: сторінки view=done|activity з before', api.includes('`${BASE}/attention?view=${view}${q}`') && api.includes("view: 'done' | 'activity'"));
+}
+
+// MM-8b (Л4, Л5, Л6, Л9): дії рядка, «Розібране» / «Активність», реальний час.
+{
+  const np = read('src/notifications/NotificationsProvider.tsx');
+  const body = np.slice(np.indexOf('export function NotificationsProvider'));
+  for (const fn of ['getAttentionPage', 'postDone', 'postAck', 'postSnooze', 'postUnsnooze', 'postMute', 'postUnmute']) {
+    const calls = body.split(fn + '(').length - 1;
+    const guarded = body.split('attn((t) => ' + fn + '(').length - 1;
+    check(`NotificationsProvider.tsx: ${fn} — є виклик`, calls > 0);
+    check(`NotificationsProvider.tsx: ${fn} — кожен виклик через attn (!external) (${guarded}/${calls})`, calls > 0 && calls === guarded);
+  }
+  const actAt = body.indexOf('const act = useCallback(');
+  const actBody = body.slice(actAt, body.indexOf('}, [attn, loadList, loadCounts, showActionMsg]);', actAt));
+  check('NotificationsProvider.tsx: act — гард зовнішнього першим', actAt > 0 && actBody.indexOf("if (externalRef.current || modeRef.current !== 'attention'") > 0
+    && actBody.indexOf('if (externalRef.current') < actBody.indexOf('attn('));
+  check('NotificationsProvider.tsx: act — retry409 і повернення при відмові', actBody.includes('retry409(call)') && actBody.includes('(cur === optimistic ? before : cur)') && actBody.includes('actionError('));
+  check('NotificationsProvider.tsx: act — повтор лише без дубля (actBusy)', actBody.includes('if (actBusy.current.has(row.id)) return;'));
+  check('NotificationsProvider.tsx: retry409 — лише concurrent_update', np.includes("e.status === 409 && e.code === 'concurrent_update'"));
+  check('NotificationsProvider.tsx: реальний час 500 мс / 2 с', np.includes('const LIVE_COUNTS_MS = 500;') && np.includes('const LIVE_LIST_MS = 2000;'));
+  check('NotificationsProvider.tsx: смужка 3 с', np.includes('const ACTION_MSG_MS = 3000;'));
+  check('NotificationsProvider.tsx: attention_changed — лише не зовнішньому', np.includes("kind === 'sections' && !externalRef.current && modeRef.current === 'attention'"));
+  check('NotificationsProvider.tsx: markAllSeen — гард зовнішнього і черга seen', /const markAllSeen = useCallback\(\(\) => \{[^]*?if \(externalRef\.current \|\|[^]*?q\.pending\.add\(/.test(np));
+  check('NotificationsProvider.tsx: setView / loadPage — гард зовнішнього', /const loadPage = useCallback\([^]*?externalRef\.current/.test(np) && /const setView = useCallback\([^]*?if \(externalRef\.current/.test(np));
+  check('NotificationsProvider.tsx: сторінки без AsyncStorage / диска', !/AsyncStorage|FileSystem|SecureStore/.test(np));
+  const ns = src['NotificationsScreen.tsx'] ?? '';
+  const aa = src['AttentionActions.tsx'] ?? '';
+  const core = read('src/notifications/notifyCore.ts');
+  const all = ns + aa + core;
+  for (const s of ['Актуальне', 'Розібране', 'Активність', 'Відкрити', 'Готово', 'Зрозуміло', 'Відкласти', 'Повернути зараз', 'Змінити час', 'Не стежити',
+    'Стежити знову', 'Позначити все прочитаним', 'Через 3 години', 'Завтра о 9:00', 'У понеділок о 9:00', 'Обрати дату й час…', 'Сьогодні', 'Завтра',
+    "label: 'Дії'", 'Розібрано: ${doneAt}', 'Розібраного за 90 днів немає', 'Активності за 90 днів немає']) {
+    check(`Сповіщення MM-8b: текст ${s}`, all.includes(s));
+  }
+  check('NotificationsScreen.tsx: ReanimatedSwipeable з gesture-handler', ns.includes("from 'react-native-gesture-handler/ReanimatedSwipeable'") && ns.includes('<ReanimatedSwipeable'));
+  check('NotificationsScreen.tsx: свайп — лише доведений до кінця', ns.includes('onSwipeableOpen={onSwipe}') && !ns.includes('onSwipeableWillOpen') && !ns.includes('onSwipeableOpenStartDrag'));
+  check('NotificationsScreen.tsx: перемикач лише в режимі attention', ns.includes("const attnMode = mode === 'attention';") && ns.includes('{attnMode ? (\n        <View accessibilityRole="tablist"'));
+  check('NotificationsScreen.tsx: аркуш лише в режимі attention', ns.includes('{attnMode && sheet ? ('));
+  check('NotificationsScreen.tsx: «Позначити все…» лише з непобаченим на «Актуальному»', ns.includes("const hasUnseen = attnMode && view === 'active'") && ns.includes('{hasUnseen ? ('));
+  check('NotificationsScreen.tsx: довге натискання — аркуш', ns.includes("onLongPress={actions.length > 0 ? () => onSheet(row, 'menu') : undefined}"));
+  check('NotificationsScreen.tsx: догрузка лише після прокрутки', ns.includes('if (pageScrolled.current) n.loadMorePage();'));
+  check('AttentionActions.tsx: «Відкласти» неактивна без часу', aa.includes('disabled={until === null}'));
+  check('AttentionActions.tsx / NotificationsScreen.tsx: без прямих викликів API', !/notifyApi|session\.authed/.test(ns + aa));
+  for (const [f, t] of [['NotificationsScreen.tsx', ns], ['AttentionActions.tsx', aa]] as const) {
+    check(`${f}: без 'white' / 'black' / rgb(`, !/'white'|'black'|rgb\(/.test(t));
+    check(`${f}: minTouch`, t.includes('minTouch'));
+  }
+  // ⛔ morning-brief: форма в контракті не описана.
+  const srcFiles = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx)$/.test(f));
+  const mb = srcFiles.filter((f) => read('src/' + f.replace(/\\/g, '/')).includes('morning-brief'));
+  check(`src: немає morning-brief (${mb.length})`, mb.length === 0);
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

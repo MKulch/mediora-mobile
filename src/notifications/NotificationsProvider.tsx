@@ -9,12 +9,14 @@ import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { onLive } from '../messenger/liveBus';
 import {
-  getAttention, getAttentionCounts, getFeed, getFeedUnread, postOpened, postRead, postReadAll, postReadBatch, postSeenBatch,
+  getAttention, getAttentionCounts, getAttentionPage, getFeed, getFeedUnread, postAck, postDone, postMute, postOpened, postRead,
+  postReadAll, postReadBatch, postSeenBatch, postSnooze, postUnmute, postUnsnooze,
   FEED_LIMIT,
 } from './notifyApi';
 import {
-  badgeOf, feedSeen, markFeedRead, markSeen, mode as pickMode, parseAttention, parseCounts, parseFeed, parseUnread, seenBatch,
-  type Attention, type AttnRow, type Counts, type FeedItem, type Mode, type Unread,
+  actionError, badgeOf, feedSeen, liveKind, markFeedRead, markSeen, mode as pickMode, parseAttention, parseCounts, parseFeed, parsePage,
+  parseUnread, removeRow, seenBatch,
+  type ActionKey, type ActivityItem, type Attention, type AttnRow, type Counts, type DoneRow, type FeedItem, type Mode, type Unread, type View,
 } from './notifyCore';
 
 // §5.12.2: GET /attention змінює стан на сервері — не частіше раз на 30 с, крім жесту; лічильник — так само.
@@ -22,6 +24,11 @@ const LIST_MS = 30000;
 const COUNTS_MS = 30000;
 // §5.12.4: пакет побаченого — не частіше раз на секунду.
 const BATCH_MS = 1000;
+// MM-8b (Л4): реальний час — лічильник за 500 мс, список — не частіше раз на 2 с (серія подій — один запит).
+const LIVE_COUNTS_MS = 500;
+const LIVE_LIST_MS = 2000;
+// Смужка помилки дії — 3 с.
+const ACTION_MSG_MS = 3000;
 
 type Ctx = {
   mode: Mode;
@@ -39,18 +46,28 @@ type Ctx = {
   readOne(id: string): void;
   readAll(): void;
   loadMore(): void;
+  // MM-8b: вигляд «Актуальне · Розібране · Активність», дії рядка, «Позначити все прочитаним».
+  view: View;
+  setView(v: View): void;
+  done: DoneRow[] | null;
+  activity: ActivityItem[] | null;
+  pageEnd: boolean;
+  loadMorePage(): void;
+  act(row: AttnRow, key: ActionKey, until?: string): void;
+  markAllSeen(): void;
+  actionMsg: string | null;
 };
 
 const NotificationsContext = createContext<Ctx | null>(null);
 
 type Batch = { pending: Set<string>; sent: Set<string>; last: number; timer: ReturnType<typeof setTimeout> | null };
 
-// 409 concurrent_update — повторити раз (§5.12.1).
+// 409 concurrent_update — повторити раз (§5.12.1); інший 409 (has_obligations) — не повторювати.
 async function retry409<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) return fn();
+    if (e instanceof ApiError && e.status === 409 && e.code === 'concurrent_update') return fn();
     throw e;
   }
 }
@@ -80,6 +97,25 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const moreBusy = useRef(false);
   const seen = useRef<Batch>({ pending: new Set(), sent: new Set(), last: 0, timer: null });
   const feedRead = useRef<Batch>({ pending: new Set(), sent: new Set(), last: 0, timer: null });
+  // MM-8b: вигляд і сторінки «Розібране» / «Активність» — лише в пам'яті.
+  const [view, setViewState] = useState<View>('active');
+  const viewRef = useRef<View>('active');
+  const [done, setDone] = useState<DoneRow[] | null>(null);
+  const [activity, setActivity] = useState<ActivityItem[] | null>(null);
+  const [pageEnd, setPageEnd] = useState(false);
+  const pageNext = useRef<string | null>(null);
+  const pageRun = useRef(0);
+  const pageBusy = useRef(false);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const actionMsgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const actBusy = useRef(new Set<string>());
+  const attentionRef = useRef<Attention | null>(null);
+  attentionRef.current = attention;
+  // Реальний час: згортання серій і «застаріло» для наступного фокусу.
+  const liveCountsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveListTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveListLast = useRef(0);
+  const stale = useRef(false);
 
   const m: Mode = forbidden ? 'feed' : pickMode(external, write);
   const modeRef = useRef(m);
@@ -126,14 +162,16 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
   }, [attn, session]);
 
-  const loadList = useCallback(async (force: boolean) => {
+  // quiet — тихе перечитування (після власної дії чи з реального часу), без індикатора жесту.
+  const loadList = useCallback(async (force: boolean, quiet = false) => {
     if (!signedInRef.current) return;
     if (!force && Date.now() - lastList.current < LIST_MS) return;
     lastList.current = Date.now();
+    if (modeRef.current === 'attention') stale.current = false;
     const run = ++listRun.current;
     const ep = epoch.current;
     const fresh = () => run === listRun.current && ep === epoch.current && signedInRef.current;
-    if (force) setLoading(true);
+    if (force && !quiet) setLoading(true);
     try {
       if (modeRef.current === 'attention') {
         const a = parseAttention(await attn((t) => getAttention(t)));
@@ -178,12 +216,23 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     seen.current.pending.clear();
     feedRead.current.sent.clear();
     feedRead.current.pending.clear();
+    viewRef.current = 'active';
+    setViewState('active');
+    setDone(null);
+    setActivity(null);
+    setPageEnd(false);
+    pageNext.current = null;
+    actBusy.current.clear();
+    stale.current = false;
+    setActionMsg(null);
   }, [signedIn, loadCounts]);
 
-  // Режим змінився (write: false чи 403) — список у новому режимі, якщо вкладка відкрита.
+  // Режим змінився (write: false чи 403) — список у новому режимі, якщо вкладка відкрита; вигляд — «Актуальне».
   useEffect(() => {
     if (!signedIn) return;
     lastList.current = 0;
+    viewRef.current = 'active';
+    setViewState('active');
     if (focusedRef.current) void loadList(false);
   }, [m, signedIn, loadList]);
 
@@ -192,28 +241,151 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active' || !signedInRef.current) return;
       void loadCounts(false);
-      if (focusedRef.current) void loadList(false);
+      if (focusedRef.current && viewRef.current === 'active') void loadList(stale.current, stale.current);
     });
     return () => sub.remove();
   }, [loadCounts, loadList]);
 
+  // Реальний час: лічильник — один запит на серію за 500 мс.
+  const liveCounts = useCallback(() => {
+    if (liveCountsTimer.current) return;
+    liveCountsTimer.current = setTimeout(() => {
+      liveCountsTimer.current = null;
+      void loadCounts(true);
+    }, LIVE_COUNTS_MS);
+  }, [loadCounts]);
+
+  // Реальний час: список (секції «Для мене» чи перша сторінка стрічки) — не частіше раз на 2 с, серія — один запит.
+  const liveList = useCallback(() => {
+    if (liveListTimer.current) return;
+    liveListTimer.current = setTimeout(() => {
+      liveListTimer.current = null;
+      liveListLast.current = Date.now();
+      if (!focusedRef.current) {
+        if (modeRef.current === 'attention') stale.current = true;
+        return;
+      }
+      if (modeRef.current === 'attention' && viewRef.current !== 'active') {
+        stale.current = true;
+        return;
+      }
+      void loadList(true, true);
+    }, Math.max(0, liveListLast.current + LIVE_LIST_MS - Date.now()));
+  }, [loadList]);
+
   // Тихий «розібрано» (§5.12.9) — лічильник (≤ раз на 30 с); прочитане тапом по пушу — одразу.
+  // MM-8b: потік /events — notification → лічильник і список у фокусі; attention_changed → секції (зовнішньому не приходить).
   useEffect(() => {
     if (!signedIn) return;
     return onLive((ev) => {
       if (ev.type === 'push_attention_read') void loadCounts(false);
       if (ev.type === 'notification_read_local') void loadCounts(true);
+      const kind = liveKind(ev);
+      if (kind === 'counts') {
+        liveCounts();
+        if (focusedRef.current && (modeRef.current === 'feed' || viewRef.current === 'active')) liveList();
+        else if (modeRef.current === 'attention') stale.current = true;
+      } else if (kind === 'sections' && !externalRef.current && modeRef.current === 'attention') {
+        liveCounts();
+        if (focusedRef.current && viewRef.current === 'active') liveList();
+        else stale.current = true;
+      }
     });
-  }, [signedIn, loadCounts]);
+  }, [signedIn, loadCounts, liveCounts, liveList]);
 
+  useEffect(() => () => {
+    if (liveCountsTimer.current) clearTimeout(liveCountsTimer.current);
+    if (liveListTimer.current) clearTimeout(liveListTimer.current);
+    if (actionMsgTimer.current) clearTimeout(actionMsgTimer.current);
+  }, []);
+
+  // «Застаріло» (подія, поки вкладка закрита чи інший вигляд) — при фокусі перечитати одразу, тихо.
   const setFocused = useCallback((focused: boolean) => {
     focusedRef.current = focused;
-    if (focused && signedInRef.current) void loadList(false);
+    if (focused && signedInRef.current && viewRef.current === 'active') void loadList(stale.current, stale.current);
   }, [loadList]);
 
+  // «Розібране» / «Активність»: перша сторінка (before не задано) чи наступна за next; без 30-секундної межі — стан не міняють.
+  const loadPage = useCallback((v: 'done' | 'activity', more: boolean) => {
+    if (!signedInRef.current || externalRef.current || modeRef.current !== 'attention') return Promise.resolve();
+    if (more && (pageBusy.current || pageNext.current === null)) return Promise.resolve();
+    const before = more ? pageNext.current ?? undefined : undefined;
+    const run = ++pageRun.current;
+    const ep = epoch.current;
+    pageBusy.current = true;
+    return attn((t) => getAttentionPage(t, v, before)).then((raw) => {
+      if (run !== pageRun.current || ep !== epoch.current || viewRef.current !== v) return;
+      if (v === 'done') {
+        const p = parsePage(raw, 'done');
+        pageNext.current = p.next;
+        setDone((cur) => {
+          if (!more || !cur) return p.items;
+          const have = new Set(cur.map((r) => r.id));
+          return [...cur, ...p.items.filter((r) => !have.has(r.id))];
+        });
+      } else {
+        const p = parsePage(raw, 'activity');
+        pageNext.current = p.next;
+        setActivity((cur) => {
+          if (!more || !cur) return p.items;
+          const have = new Set(cur.map((r) => r.key));
+          return [...cur, ...p.items.filter((r) => !have.has(r.key))];
+        });
+      }
+      setPageEnd(pageNext.current === null);
+      setError(null);
+    }, (e: unknown) => {
+      if (run !== pageRun.current || ep !== epoch.current) return;
+      setError(e instanceof ApiError ? e.code : 'unknown');
+      if (!more) {
+        if (v === 'done') setDone((cur) => cur ?? []);
+        else setActivity((cur) => cur ?? []);
+      }
+    }).finally(() => {
+      if (run === pageRun.current) pageBusy.current = false;
+    });
+  }, [attn]);
+
+  const setView = useCallback((v: View) => {
+    if (externalRef.current || modeRef.current !== 'attention' || v === viewRef.current) return;
+    viewRef.current = v;
+    setViewState(v);
+    setError(null);
+    pageNext.current = null;
+    setPageEnd(false);
+    if (v === 'active') {
+      setDone(null);
+      setActivity(null);
+      pageRun.current += 1;
+      pageBusy.current = false;
+      void loadList(stale.current, stale.current);
+      return;
+    }
+    setDone(null);
+    setActivity(null);
+    pageBusy.current = false;
+    void loadPage(v, false);
+  }, [loadList, loadPage]);
+
+  const loadMorePage = useCallback(() => {
+    const v = viewRef.current;
+    if (v === 'active') return;
+    void loadPage(v, true);
+  }, [loadPage]);
+
   const refresh = useCallback(async () => {
+    const v = viewRef.current;
+    if (modeRef.current === 'attention' && v !== 'active') {
+      setLoading(true);
+      try {
+        await Promise.all([loadPage(v, false), loadCounts(true)]);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     await Promise.all([loadList(true), loadCounts(true)]);
-  }, [loadList, loadCounts]);
+  }, [loadList, loadCounts, loadPage]);
 
   // Пакети «побачено» (§5.12.4) і «прочитано» стрічки: ≤ 200, не частіше раз на секунду; лише на передньому плані.
   const flushSeen = useCallback(() => {
@@ -290,6 +462,61 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     retry409(() => attn((t) => postOpened(t, row.subject_type, sid))).then(() => { void loadCounts(true); }, () => {});
   }, [attn, loadCounts]);
 
+  const showActionMsg = useCallback((text: string) => {
+    if (actionMsgTimer.current) clearTimeout(actionMsgTimer.current);
+    setActionMsg(text);
+    actionMsgTimer.current = setTimeout(() => {
+      actionMsgTimer.current = null;
+      setActionMsg(null);
+    }, ACTION_MSG_MS);
+  }, []);
+
+  // MM-8b (Л4): дія рядка — лише за дією людини (аркуш, свайп), лише через attn (гард !external) і retry409.
+  // «Готово» / «Зрозуміло» — рядок зникає одразу; відмова — повернути як було й показати текст.
+  const act = useCallback((row: AttnRow, key: ActionKey, until?: string) => {
+    if (externalRef.current || modeRef.current !== 'attention' || key === 'open') return;
+    if (actBusy.current.has(row.id)) return;
+    const id = row.id;
+    const sid = row.subject_id;
+    let call: (() => Promise<unknown>) | null = null;
+    if (key === 'done') call = () => attn((t) => postDone(t, id));
+    else if (key === 'ack') call = () => attn((t) => postAck(t, id));
+    else if ((key === 'snooze' || key === 'resnooze') && until) call = () => attn((t) => postSnooze(t, id, until));
+    else if (key === 'unsnooze') call = () => attn((t) => postUnsnooze(t, id));
+    else if (key === 'mute' && sid !== null) call = () => attn((t) => postMute(t, row.subject_type, sid));
+    else if (key === 'unmute' && sid !== null) call = () => attn((t) => postUnmute(t, row.subject_type, sid));
+    if (!call) return;
+    actBusy.current.add(id);
+    const ep = epoch.current;
+    const before = attentionRef.current;
+    const optimistic = (key === 'done' || key === 'ack') && before ? removeRow(before, id) : null;
+    if (optimistic) setAttention(optimistic);
+    retry409(call).then(() => {
+      if (ep !== epoch.current) return;
+      void loadList(true, true);
+      void loadCounts(true);
+    }, (e: unknown) => {
+      if (ep !== epoch.current) return;
+      if (optimistic) setAttention((cur) => (cur === optimistic ? before : cur));
+      showActionMsg(e instanceof ApiError ? actionError(e.code, e.status) : actionError(null, null));
+    }).finally(() => { actBusy.current.delete(id); });
+  }, [attn, loadList, loadCounts, showActionMsg]);
+
+  // «Позначити все прочитаним» — непобачене «Чекають» і «Нове» тим самим seen-batch (≤ 200, ≥ 1 с).
+  const markAllSeen = useCallback(() => {
+    const a = attentionRef.current;
+    if (externalRef.current || modeRef.current !== 'attention' || !a) return;
+    const q = seen.current;
+    let added = 0;
+    for (const r of [...a.waiting, ...a.fresh]) {
+      if (r.seen !== false || q.sent.has(r.id) || q.pending.has(r.id)) continue;
+      q.pending.add(r.id);
+      added++;
+    }
+    if (added === 0 || q.timer) return;
+    q.timer = setTimeout(flushSeen, Math.max(0, q.last + BATCH_MS - Date.now()));
+  }, [flushSeen]);
+
   const readOne = useCallback((id: string) => {
     const ep = epoch.current;
     retry409(() => session.authed((t) => postRead(t, id))).then(() => {
@@ -331,7 +558,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(() => ({
     mode: m, badge, attention, feed, feedEnd, loading, error,
     refresh, setFocused, noteVisible, noteFeedVisible, opened, readOne, readAll, loadMore,
-  }), [m, badge, attention, feed, feedEnd, loading, error, refresh, setFocused, noteVisible, noteFeedVisible, opened, readOne, readAll, loadMore]);
+    view, setView, done, activity, pageEnd, loadMorePage, act, markAllSeen, actionMsg,
+  }), [m, badge, attention, feed, feedEnd, loading, error, refresh, setFocused, noteVisible, noteFeedVisible, opened, readOne, readAll, loadMore,
+    view, setView, done, activity, pageEnd, loadMorePage, act, markAllSeen, actionMsg]);
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }
 
