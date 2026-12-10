@@ -1,4 +1,5 @@
 // MM-6 (Л3): чисте ядро пушів — без react-native і expo, щоб тести ганяли його в Node.
+import { discussionRoute } from '../tasks/discussion.ts';
 
 export type PushPermission = { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean };
 export type PushBannerKind = 'none' | 'ask' | 'settings';
@@ -41,7 +42,11 @@ export function pushTap(data: unknown): { readId: string | null; route: string |
     }
     case 'task': {
       // MM-9b (Л9): картка work_item_id (§5.13.7); без цілого id — вкладка «Мої завдання».
-      const id = posInt((data as { work_item_id?: unknown }).work_item_id);
+      // MM-9c (Л12): пуш про повідомлення обговорення (є ціле message_id) — на це повідомлення в обговоренні.
+      const td = data as { work_item_id?: unknown; message_id?: unknown };
+      const id = posInt(td.work_item_id);
+      const mid = posInt(td.message_id);
+      if (id !== null && mid !== null) return { readId, route: discussionRoute(id, mid) };
       return { readId, route: id !== null ? '/task/' + id : '/tasks' };
     }
     case 'notification': {
@@ -144,6 +149,14 @@ export function hideForOpenChat(data: unknown, openId: number | null): boolean {
   if (openId === null) return false;
   const c = chatPush(data);
   return c !== null && c.conversationId === openId;
+}
+
+// MM-9c (Л12): пуш про повідомлення в обговоренні завдання, відкритому на екрані, не показується.
+export function hideForOpenTask(data: unknown, openTaskId: string | null): boolean {
+  if (openTaskId === null || pushType(data) !== 'task') return false;
+  const d = data as { work_item_id?: unknown; message_id?: unknown };
+  const id = posInt(d.work_item_id);
+  return id !== null && posInt(d.message_id) !== null && String(id) === openTaskId;
 }
 
 export type Presented = { id: string; data: unknown };

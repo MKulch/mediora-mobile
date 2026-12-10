@@ -295,7 +295,8 @@ check('PhotoViewer.tsx на місці', SCREENS.includes('PhotoViewer.tsx'));
 // MM-7f: збільшення й завантаження — у ZoomableImage.tsx / VideoPage.tsx (перевірки нижче).
 has('PhotoViewer.tsx', ['Modal', 'pagingEnabled', 'onRequestClose', 'accessibilityLabel="Закрити"',
   'statusBarTranslucent', 'Фото: ', 'viewerBg', 'onViewer']);
-has('ChatScreen.tsx', ['isInlineImage(', 'attachmentPath(', 'PhotoViewer', 'onError=']);
+// MM-9c: адреса файлу — useAttachmentPath() (Л8).
+has('ChatScreen.tsx', ['isInlineImage(', 'useAttachmentPath()(', 'PhotoViewer', 'onError=']);
 // MM-7f А (Л7): кнопка «вниз» і читачі в групі.
 check('MessageBubble.tsx, ReadersSheet.tsx на місці', ['MessageBubble.tsx', 'ReadersSheet.tsx'].every((f) => SCREENS.includes(f)));
 has('ChatScreen.tsx', ['scrollToOffset', 'onScroll', 'showJump(', 'newCount(', 'До останніх повідомлень', ', нових: ', "'99+'",
@@ -309,9 +310,9 @@ hasRoute('_layout.tsx', ['GestureHandlerRootView', "from 'react-native-gesture-h
 has('PhotoViewer.tsx', ['GestureHandlerRootView', '<ZoomableImage', '<VideoPage', 'isPlayableVideo(', 'scrollEnabled={!zoomed}', 'Відео: ']);
 check('PhotoViewer.tsx: без maximumZoomScale', !src['PhotoViewer.tsx'].includes('maximumZoomScale'));
 has('ZoomableImage.tsx', ['usePinchGesture', 'usePanGesture', 'useTapGesture', 'GestureDetector', 'useSharedValue', 'useAnimatedStyle',
-  'withTiming', 'useMedioraImage(', 'attachmentPath(f.id, true)', 'numberOfTaps: 2', 'enabled: zoomed', 'resizeMode="contain"']);
+  'withTiming', 'useMedioraImage(', 'useAttachmentPath()(f.id, true)', 'numberOfTaps: 2', 'enabled: zoomed', 'resizeMode="contain"']);
 check('ZoomableImage.tsx: без застарілого Gesture.', !/Gesture./.test(src['ZoomableImage.tsx']));
-has('VideoPage.tsx', ['useVideoPlayer', 'VideoView', 'nativeControls', 'contentFit="contain"', 'pause()', 'attachmentPath(f.id, false)', 'useMedioraImage(']);
+has('VideoPage.tsx', ['useVideoPlayer', 'VideoView', 'nativeControls', 'contentFit="contain"', 'pause()', 'useAttachmentPath()(f.id, false)', 'useMedioraImage(']);
 check('VideoPage.tsx: без автостарту', !src['VideoPage.tsx'].includes('.play('));
 has('ChatScreen.tsx', ['isPlayableVideo(', '"play-circle"', 'Відео: ', 'accessibilityRole="button"']);
 const MSG_ALL = fs.readdirSync(new URL('../src/messenger/', import.meta.url)).filter((f) => /.tsx?$/.test(f));
@@ -332,9 +333,9 @@ for (const f of SCREENS) {
 }
 // MM-7f2 А (Л6): файли — відкрити чи поділитись.
 has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Не вдалося завантажити файл. Спробуй ще раз.',
-  'attachmentPath(f.id, false)', "`Файл${k.name ? ` ${k.name}` : ''}: ${name}", 'accessibilityState={{ busy }}', 'minHeight: minTouch',
+  'useAttachmentPath()(f.id, false)', "`Файл${k.name ? ` ${k.name}` : ''}: ${name}", 'accessibilityState={{ busy }}', 'minHeight: minTouch',
   '<ActivityIndicator', '<FileBadge']);
-has('PhotoViewer.tsx', ['"Поділитись"', '"share-outline"', 'shareAttachment(', 'attachmentPath(cur.id, false)', 'accessibilityState={{ busy }}',
+has('PhotoViewer.tsx', ['"Поділитись"', '"share-outline"', 'shareAttachment(', 'path(cur.id, false)', 'accessibilityState={{ busy }}',
   'Не вдалося завантажити файл. Спробуй ще раз.']);
 const fileShare = read('src/media/fileShare.ts');
 for (const s of ['Paths.cache', "'mediora-files'", 'staleDirs(', 'idempotent: true', 'FILE_CACHE_MAX_AGE', 'safeFileName(', 'purgeFileCache']) {
@@ -454,7 +455,7 @@ for (const s7 of ["'Дії з повідомленням'", "'Поставити
 }
 check('MessageBubble.tsx: пігулки реакцій — не HIDDEN', !/m\.reactions\.length > 0 \? \(\s*<View[^>]*\{\.\.\.HIDDEN\}>/.test(bubbleB));
 for (const s7 of ['setStringAsync(', "'Скопійовано'", '`Відповідь: ', "'Скасувати відповідь'", "'Редагування'", "'Скасувати редагування'", "'Зберегти'",
-  "'Видалити повідомлення?'", "'Його більше не побачить ніхто в розмові.'", 'Alert.alert(', 'markUnread(', 'router.canGoBack()', "router.replace('/')",
+  "'Видалити повідомлення?'", "'Його більше не побачить ніхто в розмові.'", 'Alert.alert(', 'markUnread(', 'router.canGoBack()', "router.replace(taskId !== null ? '/task/' + taskId : '/')",
   '<MessageActions', 'accessibilityLiveRegion="polite"', "import * as Clipboard from 'expo-clipboard'", 'o.reply ?']) {
   check(`ChatScreen.tsx (лише свій файл): містить ${s7}`, chatB.includes(s7));
 }
@@ -475,7 +476,8 @@ for (const s of ['useParticipants(', 'membersLabel(', "'/chat-info/'", 'accessib
 check('ChatScreen.tsx (MM-7h2): ChatTitle — Pressable, не View-header',
   /function ChatTitle[\s\S]*?<Pressable[\s\S]*?accessibilityRole="button"/.test(chat7h2)
   && !chat7h2.includes('<View accessible accessibilityRole="header" accessibilityLabel={title}'));
-check('ChatScreen.tsx (MM-7h2): учасники лише для групи', chat7h2.includes('useParticipants(id, isGroup)'));
+// MM-9c: розмова — convId (в обговоренні — лише учасником).
+check('ChatScreen.tsx (MM-7h2): учасники лише для групи', chat7h2.includes('useParticipants(convId, isGroup)'));
 has('ChatsScreen.tsx', ['onLongPress', 'delayLongPress={350}', "'Дії з розмовою'", "{ name: 'actions'", '<ChatActions', 'setPinned(', 'setMuted(',
   'reloadQuiet()', "convError('settings'", 'color="danger" accessibilityLiveRegion="polite"', '4000', 'busy.current', "router.push('/chat-info/'"]);
 check('ChatsScreen.tsx: onPressIn у рядку й картці лишився (2)', (src['ChatsScreen.tsx'].match(/onPressIn=\{\(\) => prefetchThread\(/g) ?? []).length === 2);
@@ -620,7 +622,7 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('ChatScreen.tsx / MessageBubble.tsx: без літерала «Переглянули»', !chatS.includes('Переглянули') && !mbS.includes('Переглянули'));
   check('MessageBubble.tsx: viewedLabel(n)', mbS.includes('viewedLabel(n)'));
   check('ChatScreen.tsx: heads лише в names', chatS.includes("item.kind === 'msg' && names ? heads.get("));
-  check('ChatScreen.tsx: viewed лише в count', chatS.includes("item.kind === 'msg' && t.receipts === 'count' ? heads.get(item.m.id)?.length"));
+  check('ChatScreen.tsx: viewed лише в count', chatS.includes("item.kind === 'msg' && !readOnly && t.receipts === 'count' ? heads.get(item.m.id)?.length"));
   check('ChatScreen.tsx: аркуш «Прочитали» лише в names', chatS.includes('sheet !== null && t.reads && names ?'));
   check('ChatScreen.tsx: onHeads лише в names', chatS.includes('onHeads={names ?'));
 }
@@ -704,7 +706,7 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('MessageBubble.tsx: тап по пігулці — реакція', mb.includes('onPress={() => onReact?.(m, r.glyph)}'));
   check('MessageBubble.tsx: «Довге натискання — хто поставив» лише з onReactors', mb.includes("(onReactors ? '. Довге натискання — хто поставив' : '')"));
   const chat = read('src/screens/ChatScreen.tsx');
-  check('ChatScreen.tsx: onReactors лише під !external', chat.includes('onReactors={!external ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}'));
+  check('ChatScreen.tsx: onReactors лише під !external', chat.includes('onReactors={!external && !readOnly ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}'));
   check('ChatScreen.tsx: ReactionsSheet лише під !external', chat.includes('{reactorsFor && !external ? ('));
   check('ChatScreen.tsx: external — isExternal(auth.user)', chat.includes("const external = auth.kind === 'signedIn' && isExternal(auth.user);"));
   const api = read('src/messenger/messengerApi.ts');
@@ -761,8 +763,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
 {
   const chat = read('src/screens/ChatScreen.tsx');
   for (const s of ['mentionQuery(', 'mentionCandidates(', 'Нікого не знайдено.', 'Згадати: ', 'applyMention(', 'onSelectionChange=', 'selection={sel}',
-    'isGroup && members.data ? mentionQuery(draft, caret) : null', 'const sofiOn = isGroup && !external && sofiId !== null;',
-    'if (!isGroup || external || sofiAsked.current) return undefined;', 'if (m.id !== null) setChosen(',
+    'isGroup && members.data ? mentionQuery(draft, caret) : null', 'const sofiOn = isGroup && !external && !task && sofiId !== null;',
+    'if (!isGroup || external || task || sofiAsked.current) return undefined;', 'if (m.id !== null) setChosen(',
     "t.send(draft, picked, replyTo ? { id: replyTo.id, ...replyPreview(replyTo) } : null, chosen)", 't.edit(target.id, draft, chosen)',
     "const clearDraft = () => { setDraft(''); setChosen({}); };", 'minHeight: minTouch', 'maxHeight: minTouch * 5']) {
     check(`ChatScreen.tsx: містить ${s}`, chat.includes(s));
@@ -854,7 +856,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   const paths = api.match(/BASE \+ '[^']*'|\$\{BASE\}\/[^`?$]*/g) ?? [];
   // MM-8b: +7 маршрутів (сторінки й дії; id у шляху — encodeURIComponent).
   // MM-9b: +1 — notifications/read-subject (§5.12.4).
-  check(`notifyApi.ts: лише маршрути контракту (${paths.length})`, paths.length === 17 && paths.every((p) => /\/(attention|attention\/|attention\/counts|attention\/seen-batch|attention\/opened|attention\/mute|attention\/unmute|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all|notifications\/read-subject)$/.test(p.replace(/'$/, ''))));
+  // MM-9c: +1 — attention/discussion-opened (§5.12.4).
+  check(`notifyApi.ts: лише маршрути контракту (${paths.length})`, paths.length === 18 && paths.every((p) => /\/(attention|attention\/|attention\/counts|attention\/seen-batch|attention\/opened|attention\/discussion-opened|attention\/mute|attention\/unmute|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all|notifications\/read-subject)$/.test(p.replace(/'$/, ''))));
   check('notifyApi.ts: id у шляху — encodeURIComponent', api.includes('/notifications/${encodeURIComponent(id)}/read'));
   for (const s of ['done', 'ack', 'snooze', 'unsnooze']) {
     check(`notifyApi.ts: /attention/:id/${s} — encodeURIComponent`, api.includes('`${BASE}/attention/${encodeURIComponent(id)}/' + s + '`'));
@@ -981,7 +984,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // Нових /attention* поза attn( немає: кожна функція notifyApi з /attention — у провайдері лише через attn((t) => …).
   const attnFns = [...api.matchAll(/export function (\w+)\([^)]*\)[^{]*\{([^]*?)\n\}/g)].filter((m) => m[2].includes('attention')).map((m) => m[1]);
   const body = np.slice(np.indexOf('export function NotificationsProvider'));
-  check(`notifyApi.ts: функцій /attention — 11 (${attnFns.length})`, attnFns.length === 11);
+  // MM-9c: +1 — postDiscussionOpened (кличе TaskChatScreen лише співробітнику — частина Б MM-9c).
+  check(`notifyApi.ts: функцій /attention — 12 (${attnFns.length})`, attnFns.length === 12);
   for (const fn of attnFns) {
     const calls = body.split(fn + '(').length - 1;
     const guarded = body.split('attn((t) => ' + fn + '(').length - 1;
@@ -1062,13 +1066,15 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check(`src: /work-items — лише в tasks/tasksApi.ts (${wi.join(',')})`, wi.length === 0);
   const routes = [...ta.matchAll(/\/work-items[^'`?]*/g)].map((m) => m[0].replace(/\$\{inline $/, ''));
   // MM-9b (Л2): + картка й файли завдання; ⛔ PATCH, ролі, чек-листи, завантаження, історія, TimeWork, обговорення.
-  check(`tasksApi.ts: лише п'ять маршрутів (${routes.join(' ')})`, routes.length === 5 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9c (Л7): + обговорення — discussion, messages, watch, mention-candidates, файли повідомлень.
+  check(`tasksApi.ts: лише десять маршрутів (${routes.join(' ')})`, routes.length === 10 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
     && ta.includes('if (comment !== undefined) body.comment = comment;'));
-  check('tasksApi.ts: без PATCH / DELETE / history / timework / mention-candidates / discussion / messages / checklists / roles',
-    !/PATCH|DELETE|history|timework|mention-candidates|discussion|messages|checklists|roles/.test(ta.replace(/^\/\/.*$/gm, '')));
+  // MM-9c: обговорення відкрито (Л7); ⛔ і далі — PATCH, DELETE, історія, TimeWork, чек-листи, ролі, «Медіа · Файли · Посилання».
+  check('tasksApi.ts: без PATCH / DELETE / history / timework / messages/shared / checklists / roles',
+    !/PATCH|DELETE|history|timework|messages\/shared|checklists|roles/.test(ta.replace(/^\/\/.*$/gm, '')));
   check('tasksCore.ts: значки статусу — пʼять', ["'ellipse-outline'", "'contrast'", "'radio-button-on'", "'checkmark-circle'", "'pause-circle-outline'"].every((x) => tc.includes(x)));
   check('tasksCore.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(tc));
   check('tasksCore.ts: зовнішньому — без tag / assignee_id / signal', tc.includes('tag: external ? null : filters.tag,') && tc.includes('signal: external ? false : filters.signal,'));
@@ -1132,9 +1138,9 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('RichDocView.tsx: згорнуто — 8 блоків', rdCode.includes('const COLLAPSED = 8;') && rdCode.includes('docSize(blocks) > COLLAPSED'));
   check('RichDocView.tsx: код — codeFont', rdCode.includes('codeFont(Platform.OS)'));
   check('RichDocView.tsx: таблиця — мін. ширина клітинки 96', rdCode.includes('const CELL_MIN = 96;'));
-  // Картка: без історії, TimeWork, згадок, обговорення; правки немає.
+  // Картка: без історії, TimeWork, згадок; правки немає. MM-9c: обговорення — лише кнопкою (discussionRoute), без маршрутів API.
   const tkCode = noComments(tk);
-  for (const x of ['history', 'timework', 'mention-candidates', 'discussion']) {
+  for (const x of ['history', 'timework', 'mention-candidates', '/discussion`', 'openDiscussion']) {
     check(`TaskScreen.tsx: без ${x}`, !tkCode.includes(x));
   }
   check('TaskScreen.tsx: без прямих викликів API', !/session\.authed|request\(/.test(tkCode + noComments(rd) + noComments(rs)));
@@ -1209,6 +1215,80 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('useKeyboardInset.ts: без KeyboardAvoidingView', !kb.includes('KeyboardAvoidingView'));
   const tp = read('src/tasks/TasksProvider.tsx');
   check('TasksProvider.tsx: набір подій — TASKS_LIVE_TYPES з ядра', tp.includes('TASKS_LIVE_TYPES.has(ev.type)') && !tp.includes('const LIVE_TYPES'));
+}
+
+// MM-9c, частина Б (Л7–Л17): обговорення завдання — маршрут, межі API, зовнішній, адреса файлів, тексти.
+{
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  check('app/task-chat/[id].tsx на місці', ROUTES.includes('task-chat/[id].tsx'));
+  const tcr = route['task-chat/[id].tsx'] ?? '';
+  check('task-chat/[id].tsx: id — рядок цифр, ?m= → focusId', tcr.includes('/^[1-9][0-9]{0,15}$/.test(raw) ? raw : null') && tcr.includes('focusId={posInt(m)}'));
+  const lay = route['_layout.tsx'];
+  check('_layout.tsx: Stack.Screen task-chat/[id] — «Обговорення»', /name="task-chat\/\[id\]"\s*options=\{\{\s*title: 'Обговорення'/.test(lay));
+  // Маршрути обговорення — лише в tasksApi.ts; discussion-opened — лише в notifyApi.ts.
+  const only = (needle: string, home: string) => srcAll.filter((f) => f !== home && read('src/' + f).includes(needle));
+  for (const n of ['mention-candidates', '/discussion`', '/watch`', '/messages/attachments']) {
+    const out = only(n, 'tasks/tasksApi.ts');
+    check(`src: ${n} — лише в tasksApi.ts (${out.join(',')})`, out.length === 0 && read('src/tasks/tasksApi.ts').includes(n));
+  }
+  const dop = only('discussion-opened', 'notifications/notifyApi.ts');
+  check(`src: discussion-opened — лише в notifyApi.ts (${dop.join(',')})`, dop.length === 0);
+  // Зовнішній: кімната розмови й «Для мене» — лише під «не зовнішній» (гард рядком).
+  const tcs = read('src/screens/TaskChatScreen.tsx');
+  const convRoom = tcs.split("watchRoom('conversation'").length - 1;
+  check('TaskChatScreen.tsx: кімната conversation — рівно одна і під !external',
+    convRoom === 1 && tcs.includes("if (!external && mode === 'chat' && cid !== null) unwatchConv = watchRoom('conversation', String(cid));"));
+  check('TaskChatScreen.tsx: кімната work_item — усім', tcs.includes("watchRoom('work_item', id)"));
+  check('TaskChatScreen.tsx: postDiscussionOpened — рівно один і під !external',
+    tcs.split('postDiscussionOpened(').length - 1 === 1 && tcs.includes('if (!ready || external) return undefined;\n    void session.authed((t) => postDiscussionOpened('));
+  check('TaskChatScreen.tsx: файли не учасника — маршрут завдання', tcs.includes('taskMessageFilePath(id, attId, inline)') && tcs.includes("state.mode === 'read' ? <AttachmentPathProvider path={path}>"));
+  check('TaskChatScreen.tsx: «Приєднатися» = watchTask + openDiscussion', /watchTask\(t, id\)[\s\S]*?openDiscussion\(t, id\)/.test(tcs));
+  check('TaskChatScreen.tsx: без read-subject і postReadSubject', !tcs.includes('read-subject') && !tcs.includes('postReadSubject'));
+  // Згадки: серверні — лише співробітнику; Софі в обговоренні немає.
+  const cs = read('src/screens/ChatScreen.tsx');
+  check('ChatScreen.tsx: getMentionCandidates — лише співробітнику, q ≥ 2', cs.includes('if (taskId === null || external || mqText === null || mqText.length < 2) return undefined;')
+    && cs.split('getMentionCandidates(').length - 1 === 1);
+  check('ChatScreen.tsx: відповідь для старого q — геть', cs.includes('if (mqNow.current === q) setServer({ q, data });') && cs.includes('server.q === mq.q'));
+  check('ChatScreen.tsx: Софі — не в обговоренні', cs.includes('if (!isGroup || external || task || sofiAsked.current) return undefined;'));
+  check('ChatScreen.tsx: без task — /chat-info/ є', cs.includes("router.push('/chat-info/' + id)"));
+  check('ChatScreen.tsx: читання — без поля вводу (поле лише в !readOnly)', cs.includes("{!readOnly && t.status === 'ready' ? (") && cs.split('<TextInput').length - 1 === 1);
+  check('ChatScreen.tsx: читання — тап по реакції нічого, довгий тап — копіювання', cs.includes('onReact={readOnly ? noReact : onReact}') && cs.includes('readOnly ? copyOnly(m) : setActionsFor(m)'));
+  check('ChatScreen.tsx: заголовок обговорення — до картки, без /chat-info', cs.includes('<DiscussionTitle title={title} subtitle={task.title} onPress={toCard} />'));
+  // useThread: не учасник — без розмовних маршрутів.
+  const ut = read('src/messenger/useThread.ts');
+  check('useThread.ts: читання — getTaskMessages, реакції заборонені', ut.split('getTaskMessages(t, taskId').length - 1 === 3 && ut.includes('if (readMode || !m || reacting.current.has(k)) return null;'));
+  check('useThread.ts: події завдання — рядками', ut.includes("String(d.subject_id) === taskId && d.activity === 'message'") && ut.includes('String(d.conversation_id) === String(id)'));
+  check('useThread.ts: список чатів обговорення не чіпає', ut.split('if (taskId === null) void reloadQuiet();').length - 1 === 2);
+  // Адреса файлів повідомлень — через контекст.
+  for (const f of ['MessageBubble.tsx', 'PhotoViewer.tsx', 'ZoomableImage.tsx', 'VideoPage.tsx']) {
+    check(`${f}: без attachmentPath( — лише useAttachmentPath`, !src[f].includes('attachmentPath(') && src[f].includes('useAttachmentPath'));
+  }
+  check('SharedScreen.tsx: як був (attachmentPath)', src['SharedScreen.tsx'].split('attachmentPath(').length - 1 === 3);
+  // Картка: кнопка «Обговорення».
+  const tk = read('src/screens/TaskScreen.tsx');
+  check('TaskScreen.tsx: discussionRoute( і кнопка', tk.includes('router.push(discussionRoute(card.id))') && tk.includes('name="chatbubbles-outline"'));
+  check('TaskScreen.tsx: доступність «Обговорення, N нових»', tk.includes('`Обговорення, ${unread} нових`'));
+  // Пуші: рівно один рядок умови.
+  const pp = read('src/push/PushProvider.tsx');
+  check('PushProvider.tsx: hideForOpenTask в умові показу', pp.includes('const show = !isSilentPush(data) && !hideForOpenChat(data, getOpenChat()) && !hideForOpenTask(data, getOpenTask());'));
+  // console.log у нових файлах — під __DEV__.
+  for (const f of ['src/ui/keyboardCore.ts', 'src/tasks/discussion.ts', 'src/media/attachmentPathContext.tsx', 'src/screens/TaskChatScreen.tsx', 'app/task-chat/[id].tsx']) {
+    const x = read(f);
+    const logs = x.split('console.log').length - 1;
+    const dev = x.split('if (__DEV__').length - 1;
+    check(`${f}: console.log лише під __DEV__ (${logs})`, logs <= dev);
+  }
+  // Ядра без RN.
+  for (const f of ['src/tasks/discussion.ts', 'src/ui/keyboardCore.ts']) check(`${f}: без RN і expo`, !/from 'react|from 'expo|from '@/.test(read(f)));
+  // Тексти Л15.
+  const texts = [
+    ['src/screens/TaskChatScreen.tsx', 'Картка'], ['src/screens/TaskChatScreen.tsx', 'Не вдалося приєднатися. Спробуй ще раз.'],
+    ['src/screens/TaskChatScreen.tsx', 'Не вдалося відкрити обговорення.'], ['src/screens/TaskChatScreen.tsx', 'Завдання не знайдено або тобі його не видно.'],
+    ['src/screens/TaskChatScreen.tsx', 'Завдання недоступне.'], ['src/screens/ChatScreen.tsx', 'Ти не учасник обговорення — можна лише читати.'],
+    ['src/screens/ChatScreen.tsx', 'label="Приєднатися"'], ['src/screens/ChatScreen.tsx', "'Обговорення'"], ['src/screens/TaskScreen.tsx', '>Обговорення<'],
+    ['src/tasks/discussion.ts', "'Зміна в завданні'"],
+  ];
+  for (const [f, t] of texts) check(`${f}: текст ${t}`, read(f).includes(t));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

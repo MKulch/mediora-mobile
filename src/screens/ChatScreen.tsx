@@ -4,9 +4,9 @@
 // MM-7h (Л13): аркуш дій з повідомленням, відповідь і редагування смужкою над полем, копіювання, видалення, «непрочитане».
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useNavigation, useRouter } from 'expo-router';
 // MM-7f (Л3): кнопка «вниз» з лічильником нових; (Л5) список «Прочитали» в групі. Бульбашка — MessageBubble.tsx.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View,
   type NativeScrollEvent, type ListViewToken, type NativeSyntheticEvent,
@@ -16,7 +16,8 @@ import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
 import {
-  applyMention, codeText, copyText, editText, mentionCandidates, mentionQuery, replyPreview, type MentionCandidate, type MessageAction,
+  applyMention, codeText, copyText, editText, mentionCandidates, mentionQuery, messageActions, replyPreview, MENTION_LIST_MAX,
+  type MentionCandidate, type MessageAction,
 } from '../messenger/actionsCore';
 import { getSofiUserId } from '../messenger/messengerApi';
 import { liftToSeriesEnd, newCount, showJump, type Reader } from '../messenger/liveCore';
@@ -30,7 +31,9 @@ import {
 import { useThread } from '../messenger/useThread';
 import { membersLabel, peopleCount } from '../messenger/conversationCore';
 import { useParticipants } from '../messenger/useParticipants';
-import { setOpenChat } from '../push/tray';
+import { setOpenChat, setOpenTask } from '../push/tray';
+import { mergeMentions } from '../tasks/discussion';
+import { getMentionCandidates } from '../tasks/tasksApi';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
@@ -55,26 +58,61 @@ type Row = ThreadItem | { kind: 'out'; key: string; o: Outgoing };
 // Межа «Нові повідомлення» — вгорі, нижче — перше непрочитане; межа й так на першому екрані — список лишається внизу.
 const LAND_VIEW_POSITION = 1;
 
-export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?: number | null }) {
+// MM-9c (Л9): обговорення завдання — той самий екран розмови в рамках завдання (артборд 9). Без пропа task — як було.
+export type TaskChat = {
+  id: string;
+  conversationId: number | null;
+  mode: 'chat' | 'read';
+  title: string;
+  onJoin?: () => Promise<string | null>;
+  strip?: ReactNode;
+};
+
+// MM-9c (Л9, Л10): «до картки» — назад, коли попередній екран — картка цього завдання; інакше відкрити картку.
+export function useToTaskCard(taskId: string): () => void {
+  const router = useRouter();
+  const navigation = useNavigation();
+  return useCallback(() => {
+    const st = navigation.getState();
+    const prev = st && st.index > 0 ? st.routes[st.index - 1] : undefined;
+    const prevId = prev?.params && typeof prev.params === 'object' ? (prev.params as { id?: unknown }).id : undefined;
+    if (prev?.name === 'task/[id]' && String(prevId) === taskId) router.back();
+    else router.push('/task/' + taskId);
+  }, [navigation, router, taskId]);
+}
+
+export function ChatScreen({ id, focusId = null, task }: { id: number | null; focusId?: number | null; task?: TaskChat }) {
   const theme = useTheme();
   const c = theme.colors;
   const { conversations } = useMessenger();
   // MM-7h5 (Л5): зовнішньому «хто поставив реакцію» закритий (§5.14.3, Р60).
   const { session, state: auth } = useSession();
   const external = auth.kind === 'signedIn' && isExternal(auth.user);
-  const chat = id === null ? undefined : conversations?.find((x) => x.id === id);
-  const title = chat?.title || 'Розмова';
-  const isGroup = chat ? chat.type !== 'direct' : false;
-  const t = useThread(id, isGroup);
+  // MM-9c (Л9): в обговоренні розмова — task.conversationId (лише учасником); не учасник — читання без розмови.
+  const readOnly = task?.mode === 'read';
+  const convId = task ? (task.mode === 'chat' ? task.conversationId : null) : id;
+  const chat = task || id === null ? undefined : conversations?.find((x) => x.id === id);
+  const title = task ? 'Обговорення' : chat?.title || 'Розмова';
+  const isGroup = task ? true : chat ? chat.type !== 'direct' : false;
+  const t = useThread(convId, isGroup, task ? { taskId: task.id, read: readOnly } : undefined);
   // MM-7h2 (Л5): у групі під назвою — кількість людей (без асистента); особиста — без запиту учасників.
-  const members = useParticipants(id, isGroup);
-  const subtitle = isGroup && members.data ? membersLabel(peopleCount(members.data.people)) : null;
+  // MM-9c: у режимі читання convId = null — учасників не питаємо.
+  const members = useParticipants(convId, isGroup);
+  const subtitle = task ? task.title : isGroup && members.data ? membersLabel(peopleCount(members.data.people)) : null;
   // MM-7g2 (Л3): розмова у фокусі — пуш про неї не показується; втрата фокуса чи демонтаж — скинути (якщо досі ця).
   useFocusEffect(useCallback(() => {
-    if (id === null) return undefined;
-    setOpenChat(id);
-    return () => setOpenChat(null, id);
-  }, [id]));
+    if (convId === null) return undefined;
+    setOpenChat(convId);
+    return () => setOpenChat(null, convId);
+  }, [convId]));
+  // MM-9c (Л12): обговорення у фокусі — пуш про його повідомлення не показується.
+  const taskId = task?.id ?? null;
+  useFocusEffect(useCallback(() => {
+    if (taskId === null) return undefined;
+    setOpenTask(taskId);
+    return () => setOpenTask(null, taskId);
+  }, [taskId]));
+  const toCard = useToTaskCard(taskId ?? '');
   const thread = useMemo(() => threadItems(t.messages, t.lastReadAtOpen, isGroup, new Date()), [t.messages, t.lastReadAtOpen, isGroup]);
   const items = useMemo<Row[]>(
     () => [
@@ -114,16 +152,37 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
   const sofiAsked = useRef(false);
   useEffect(() => {
     // Пункт «Софі» — лише працівнику в групі; раз на екран; збій — без пункту.
-    if (!isGroup || external || sofiAsked.current) return undefined;
+    // MM-9c (Л9): в обговоренні Софі немає — getSofiUserId не кличеться.
+    if (!isGroup || external || task || sofiAsked.current) return undefined;
     sofiAsked.current = true;
     let alive = true;
     void session.authed((tk) => getSofiUserId(tk, false)).then((sid) => { if (alive) setSofiId(sid); }, () => {});
     return () => { alive = false; };
-  }, [session, isGroup, external]);
+  }, [session, isGroup, external, task]);
   const mq = isGroup && members.data ? mentionQuery(draft, caret) : null;
-  const sofiOn = isGroup && !external && sofiId !== null;
-  const cands = useMemo(() => (mq && members.data ? mentionCandidates(members.data.people, mq.q, sofiOn) : null),
-    [mq?.start, mq?.q, members.data, sofiOn]);
+  const sofiOn = isGroup && !external && !task && sofiId !== null;
+  // MM-9c (Л9): згадки в обговоренні — люди розмови + серверні кандидати getMentionCandidates (лише співробітнику; q ≥ 2; ≤ 1 запит на 300 мс;
+  // відповідь для старого q — геть).
+  const [server, setServer] = useState<{ q: string; data: unknown } | null>(null);
+  const mqText = mq?.q ?? null;
+  const mqNow = useRef(mqText);
+  mqNow.current = mqText;
+  useEffect(() => {
+    if (taskId === null || external || mqText === null || mqText.length < 2) return undefined;
+    const q = mqText;
+    const h = setTimeout(() => {
+      void session.authed((tk) => getMentionCandidates(tk, taskId, q)).then((data) => {
+        if (mqNow.current === q) setServer({ q, data });
+      }, () => {});
+    }, 300);
+    return () => clearTimeout(h);
+  }, [session, taskId, external, mqText]);
+  const serverNow = server !== null && mq !== null && server.q === mq.q ? server.data : null;
+  const cands = useMemo(() => {
+    if (!mq || !members.data) return null;
+    if (task) return mergeMentions(mentionCandidates(members.data.people, mq.q, false), serverNow, mq.q, MENTION_LIST_MAX);
+    return mentionCandidates(members.data.people, mq.q, sofiOn);
+  }, [mq?.start, mq?.q, members.data, sofiOn, task, serverNow]);
   const clearDraft = () => { setDraft(''); setChosen({}); };
   const pickMention = (m: MentionCandidate) => {
     if (!mq) return;
@@ -179,11 +238,29 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
       void t.markUnread(m.id).then((err) => {
         if (err) { showNote(err); return; }
         if (router.canGoBack()) router.back();
-        else router.replace('/');
+        else router.replace(taskId !== null ? '/task/' + taskId : '/');
       });
     }
   };
   const onReact = (m: Message, glyph: string) => void t.react(m.id, glyph).then(showNote);
+  // MM-9c (Л9): не учасник — тап по реакції нічого; довгий тап — лише копіювання (без аркуша дій).
+  const noReact = () => {};
+  const copyOnly = (m: Message) => {
+    const can = messageActions(m).filter((a): a is 'copy' | 'copyCode' => a === 'copy' || a === 'copyCode');
+    if (can.length === 0) return;
+    Alert.alert('', undefined, [
+      ...can.map((a) => ({ text: a === 'copy' ? 'Копіювати' : 'Копіювати код', onPress: () => onAction(a, m) })),
+      { text: 'Скасувати', style: 'cancel' as const },
+    ]);
+  };
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const join = () => {
+    if (!task?.onJoin || joining) return;
+    setJoining(true);
+    setJoinError(null);
+    void task.onJoin().then((err) => { setJoining(false); setJoinError(err); }, () => { setJoining(false); });
+  };
   // Поки щось у черзі — швидких відповідей немає (щоб не надіслати дві поспіль); у режимі редагування — теж.
   const last = t.outgoing.length === 0 ? t.messages[t.messages.length - 1] : undefined;
   const quick = editing ? [] : quickReplies(isGroup, last, draft);
@@ -352,7 +429,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, ...opts }), 300);
   };
   // MM-7h9 (Л4): names — мініаватари й аркуш «Прочитали»; count — лише кількість (viewedLabel) без імен; none — нічого.
-  const names = t.receipts === 'names';
+  const names = !readOnly && t.receipts === 'names';
   const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers, highlight, receipts: t.receipts }),
     [t.receipt, heads, t.readers, highlight, t.receipts]);
 
@@ -392,10 +469,10 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
             : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
               receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null}
               heads={item.kind === 'msg' && names ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
-              viewed={item.kind === 'msg' && t.receipts === 'count' ? heads.get(item.m.id)?.length : undefined}
+              viewed={item.kind === 'msg' && !readOnly && t.receipts === 'count' ? heads.get(item.m.id)?.length : undefined}
               onHeads={names ? (mid) => setSheet(anchor.get(mid) ?? mid) : undefined}
-              onLongPress={(m) => setActionsFor(m)} onReact={onReact}
-              onReactors={!external ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}
+              onLongPress={(m) => (readOnly ? copyOnly(m) : setActionsFor(m))} onReact={readOnly ? noReact : onReact}
+              onReactors={!external && !readOnly ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}
               highlight={item.kind === 'msg' && item.m.id === highlight} onQuote={jumpTo} />)}
           extraData={extra}
           onScrollToIndexFailed={onScrollFail}
@@ -441,10 +518,23 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
 
   return (
     <Screen insets="bottom" keyboard background="chatBg">
-      <Stack.Screen options={{ title, headerTitle: () => <ChatTitle title={title} subtitle={subtitle} avatarUrl={chat?.avatar_url ?? null} colorKey={chat?.id}
-        onPress={id === null ? undefined : () => router.push('/chat-info/' + id)} /> }} />
+      {task ? (
+        <Stack.Screen options={{ title, headerTitle: () => <DiscussionTitle title={title} subtitle={task.title} onPress={toCard} /> }} />
+      ) : (
+        <Stack.Screen options={{ title, headerTitle: () => <ChatTitle title={title} subtitle={subtitle} avatarUrl={chat?.avatar_url ?? null} colorKey={chat?.id}
+          onPress={id === null ? undefined : () => router.push('/chat-info/' + id)} /> }} />
+      )}
+      {task?.strip ?? null}
       {body}
-      {t.status === 'ready' ? (
+      {readOnly && t.status !== 'loading' ? (
+        <View style={{ gap: theme.space.sm, padding: theme.space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, backgroundColor: c.surface }}>
+          {note ? <AppText variant="caption" accessibilityLiveRegion="polite">{note.text}</AppText> : null}
+          <AppText variant="body" color="textMuted">Ти не учасник обговорення — можна лише читати.</AppText>
+          {task?.onJoin ? <Button label="Приєднатися" onPress={join} busy={joining} /> : null}
+          {joinError ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{joinError}</AppText> : null}
+        </View>
+      ) : null}
+      {!readOnly && t.status === 'ready' ? (
         <View style={{ gap: theme.space.sm, paddingTop: theme.space.sm }}>
           {t.typingText ? (
             <AppText variant="caption" color="textMuted" accessibilityLiveRegion="polite" style={{ paddingHorizontal: theme.space.md }}>
@@ -546,8 +636,8 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
           </View>
           {attach ? <AttachSheet onPick={onPick} onClose={() => setAttach(false)} /> : null}
           {actionsFor ? <MessageActions m={actionsFor} onAction={onAction} onReact={onReact} onClose={() => setActionsFor(null)} /> : null}
-          {forwarding && id !== null ? (
-            <ForwardSheet message={forwarding} fromId={id} onDone={(text) => { setForwarding(null); showNote(text); }}
+          {forwarding && convId !== null ? (
+            <ForwardSheet message={forwarding} fromId={convId} onDone={(text) => { setForwarding(null); showNote(text); }}
               onClose={() => setForwarding(null)} />
           ) : null}
         </View>
@@ -636,6 +726,23 @@ function MentionRow({ m, onPress }: { m: MentionCandidate; onPress(): void }) {
         <Avatar size={28} name={m.name} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={m.id ?? 0} />
       </View>
       <AppText variant="body" numberOfLines={1} style={styles.shrink} {...HIDDEN}>{m.name}</AppText>
+    </Pressable>
+  );
+}
+
+// MM-9c (Л9): заголовок обговорення — «Обговорення» і назва завдання (1 рядок); тап — до картки.
+function DiscussionTitle({ title, subtitle, onPress }: { title: string; subtitle: string; onPress(): void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? title + ', ' + subtitle : title}
+      onPress={onPress}
+      style={({ pressed }) => [styles.shrink, styles.textButton, pressed ? styles.pressed : null]}
+    >
+      <View style={styles.shrink} {...HIDDEN}>
+        <AppText variant="subtitle" numberOfLines={1}>{title}</AppText>
+        {subtitle ? <AppText variant="caption" color="textMuted" numberOfLines={1}>{subtitle}</AppText> : null}
+      </View>
     </Pressable>
   );
 }

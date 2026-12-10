@@ -11,6 +11,7 @@ import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { fileKind } from '../messenger/richText';
 import { fileSize } from '../messenger/threadCore';
+import { discussionRoute } from '../tasks/discussion';
 import { docIsEmpty, parseDoc, plainBlocks } from '../tasks/richDoc';
 import { CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardFile, type TaskCard } from '../tasks/taskCard';
 import { workItemFileUrl } from '../tasks/tasksApi';
@@ -122,16 +123,16 @@ function TaskCardView({ id }: { id: string }) {
           <AppText variant="caption" accessibilityLiveRegion="polite">{strip}</AppText>
         </View>
       ) : null}
-      {card.actions.length > 0 && !card.partial ? (
-        <View style={[styles.actions, {
-          backgroundColor: c.surface, borderTopColor: c.border, gap: theme.space.sm,
-          paddingHorizontal: theme.space.lg, paddingTop: theme.space.sm, paddingBottom: insets.bottom + theme.space.sm,
-        }]}>
-          {card.actions.map((a) => (
-            <ActionButton key={a} action={a} status={card.status} busy={busy} onPress={onAction} />
-          ))}
-        </View>
-      ) : <View style={{ height: insets.bottom }} />}
+      {/* MM-9c (Л13): панель є завжди — дії статусу (коли є) і «Обговорення». */}
+      <View style={[styles.actions, {
+        backgroundColor: c.surface, borderTopColor: c.border, gap: theme.space.sm,
+        paddingHorizontal: theme.space.lg, paddingTop: theme.space.sm, paddingBottom: insets.bottom + theme.space.sm,
+      }]}>
+        {!card.partial ? card.actions.map((a) => (
+          <ActionButton key={a} action={a} status={card.status} busy={busy} onPress={onAction} />
+        )) : null}
+        <DiscussionButton unread={card.discussion?.unread ?? 0} onPress={() => router.push(discussionRoute(card.id))} />
+      </View>
       {sheet ? (
         <TaskReturnSheet busy={busy === 'return'} onSubmit={(comment) => t.run('return', comment)} onClose={() => setSheet(false)} />
       ) : null}
@@ -163,6 +164,33 @@ function ActionButton({ action, status, busy, onPress }: {
     >
       {mine ? <ActivityIndicator color={c[fg]} /> : null}
       <AppText variant="label" color={fg} style={styles.textCenter}>{CARD_ACTION_LABELS[action]}</AppText>
+    </Pressable>
+  );
+}
+
+// MM-9c (Л13): «Обговорення» — обведена кнопка з іконкою; нових > 0 — число на значку (зовнішньому числа немає: discussion — null).
+function DiscussionButton({ unread, onPress }: { unread: number; onPress(): void }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={unread > 0 ? `Обговорення, ${unread} нових` : 'Обговорення'}
+      onPress={onPress}
+      style={({ pressed }) => [styles.action, styles.row, {
+        backgroundColor: c.surface, borderRadius: theme.radius.md, paddingHorizontal: theme.space.md, gap: theme.space.xs,
+        borderWidth: 1, borderColor: c.fieldBorder,
+      }, pressed ? styles.pressed : null]}
+    >
+      <View>
+        <Ionicons name="chatbubbles-outline" size={20} color={c.accentText} />
+        {unread > 0 ? (
+          <View style={[styles.discCount, { backgroundColor: c.badge, paddingHorizontal: theme.space.xs }]}>
+            <AppText variant="caption" color="onAccent">{unread > 99 ? '99+' : String(unread)}</AppText>
+          </View>
+        ) : null}
+      </View>
+      <AppText variant="label" color="accentText" style={styles.textCenter}>Обговорення</AppText>
     </Pressable>
   );
 }
@@ -417,6 +445,7 @@ const styles = StyleSheet.create({
   box: { width: 20, height: 20, borderWidth: 2 },
   struck: { textDecorationLine: 'line-through' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: StyleSheet.hairlineWidth },
+  discCount: { position: 'absolute', top: -8, right: -12, minWidth: 18, borderRadius: 999, alignItems: 'center' },
   action: { minHeight: minTouch, flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   iconBtn: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },

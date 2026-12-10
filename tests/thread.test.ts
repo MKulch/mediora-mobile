@@ -221,5 +221,20 @@ check('seenMax: [] → 0', seenMax([]) === 0);
   check('landHold: stop (перехід ?m= / цитата) зупиняє', step({ type: 'stop' }) === false && step({ type: 'fix', now: 10 }) === false);
 }
 
+// MM-9c (Л6): службовий рядок змін завдання — фразою; сирий JSON ніде.
+{
+  const raw = JSON.stringify({ actor_name: 'Олена', rows: [{ field: 'status', old_value: 'new', new_value: 'in_progress', old_label: null, new_label: null }] });
+  const m = parseMessage({ id: 40, conversation_id: 3, created_at: '2026-12-10T09:00:00Z', body: raw, system_event: 'work_item_change', author: null });
+  check('9c: work_item_change → фраза в тілі', m?.body === 'Олена: Статус: Нове → В роботі');
+  check('9c: work_item_change — без { і rows', !!m && !(m.body ?? '').includes('{') && !(m.body ?? '').includes('rows'));
+  check('9c: work_item_change — renderBody і messageLabel без JSON', !!m && !renderBody(m).includes('{') && !messageLabel(m).includes('rows'));
+  const bad = parseMessage({ id: 41, created_at: 'x', body: '{oops', system_event: 'work_item_change' });
+  check('9c: пошкоджене тіло → «Зміна в завданні»', bad?.body === 'Зміна в завданні');
+  const other = parseMessage({ id: 42, created_at: 'x', body: '{"a":1}', system_event: 'joined' });
+  check('9c: інший system_event — тіло як було', other?.body === '{"a":1}');
+  const del = parseMessage({ id: 43, created_at: 'x', body: raw, system_event: 'work_item_change', deleted: true });
+  check('9c: видалений — тіла немає', del?.body === null);
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

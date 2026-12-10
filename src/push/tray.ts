@@ -33,6 +33,18 @@ export function getOpenChat(): number | null {
   return AppState.currentState === 'active' ? openChat : null;
 }
 
+// MM-9c (Л12): обговорення завдання, відкрите на екрані (id завдання рядком); як openChat.
+let openTask: string | null = null;
+
+export function setOpenTask(id: string | null, onlyIf?: string): void {
+  if (onlyIf !== undefined && openTask !== onlyIf) return;
+  openTask = id;
+}
+
+export function getOpenTask(): string | null {
+  return AppState.currentState === 'active' ? openTask : null;
+}
+
 export function dismissChat(conversationId: number, upTo: number): Promise<void> {
   return dismissWith((p) => toDismiss(p, conversationId, upTo));
 }

@@ -30,3 +30,29 @@ export function postWorkItemStatus(token: string, id: string, action: CardAction
 export function workItemFileUrl(taskId: string, attId: string, inline: boolean): string {
   return `${BASE}/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}${inline ? '?inline=1' : ''}`;
 }
+
+// MM-9c (Л7): обговорення завдання (§5.13.6). Створити / приєднати розмову (повтор безпечний) — блок discussion.
+export function openDiscussion(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/discussion`, { method: 'POST', token });
+}
+
+// Не учаснику — читання: ті самі before / limit і та сама форма сторінки, що GET /conversations/:id/messages.
+export function getTaskMessages(token: string, id: string, before?: number | null, limit?: number): Promise<unknown> {
+  const q = [before ? 'before=' + before : '', limit ? 'limit=' + limit : ''].filter(Boolean).join('&');
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/messages${q ? '?' + q : ''}`, { token });
+}
+
+// «Приєднатися» — стати спостерігачем (сервер сам додає в розмову); відповідь { roles } застосунку не потрібна.
+export function watchTask(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/watch`, { method: 'POST', token });
+}
+
+// Згадки — лише співробітнику (зовнішньому закрито, §5.14.3); q < 2 знаків — сервер дає { users: [] }.
+export function getMentionCandidates(token: string, id: string, q: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/mention-candidates?q=${encodeURIComponent(q)}`, { token });
+}
+
+// Файл повідомлення обговорення для не учасника (загальний /attachments/:id/download пускає лише учасника розмови).
+export function taskMessageFilePath(taskId: string, attId: string | number, inline: boolean): string {
+  return `${BASE}/work-items/${encodeURIComponent(taskId)}/messages/attachments/${encodeURIComponent(String(attId))}${inline ? '?inline=1' : ''}`;
+}

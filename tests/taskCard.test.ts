@@ -144,5 +144,13 @@ check('пам\'ять: get оновлює давність', getCard('3') === nu
 clearCards();
 check('пам\'ять: clearCards', getCard('1') === null && getCard('11') === null);
 
+// MM-9c (Л13): блок обговорення — лише співробітнику; заготовка з рядка — null.
+{
+  const d = parseCard({ ...STAFF, discussion: { conversation_id: '77', is_participant: true, unread_count: 2, muted: false, pinned_message: null } }, false);
+  check('9c: discussion співробітника розібрано', JSON.stringify(d?.discussion) === JSON.stringify({ conversationId: 77, isParticipant: true, unread: 2, muted: false }));
+  check('9c: без discussion → null', parseCard({ ...STAFF, discussion: undefined }, false)?.discussion === null);
+  check('9c: зовнішній — discussion null', parseCard({ ...EXT, discussion: { conversation_id: '77', is_participant: true, unread_count: 2 } }, true)?.discussion === null);
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

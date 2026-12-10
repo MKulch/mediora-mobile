@@ -23,6 +23,7 @@ import {
   sendMessage, sendMessageFiles, sendTyping,
 } from './messengerApi';
 import { useMessenger } from './MessengerProvider';
+import { getTaskMessages } from '../tasks/tasksApi';
 import { failReason, retryWait, uuidV4, type Outgoing, type Picked } from './sendCore';
 import { getThread, putThread, threadEpoch } from './threadCache';
 import { firstUnreadId, maxId, mergeMessages, needsOlder, parseMessage, parsePage, readTop, type Message } from './threadCore';
@@ -100,7 +101,12 @@ type OlderResult = 'ok' | 'end' | 'busy' | 'fail';
 const REVEAL_PAGES = 10;
 const REVEAL_LIMIT = 100;
 
-export function useThread(id: number | null, isGroup = false): ThreadState & ThreadApi {
+// MM-9c (Л11): opts — обговорення завдання. taskId — події завдання (work_item_message, subject_activity work_item) → тихо
+// наздогнати; read — не учасник: сторінки маршрутом завдання (getTaskMessages), без since (перечитати першу сторінку й злити),
+// без кешу, «прочитано», read-state, «друкує», надсилання й реакцій. Без opts — 1:1 як було.
+export function useThread(id: number | null, isGroup = false, opts?: { taskId?: string; read?: boolean }): ThreadState & ThreadApi {
+  const taskId = opts?.taskId ?? null;
+  const readMode = opts?.read === true && taskId !== null;
   const { session, state: auth } = useSession();
   const meId = auth.kind === 'signedIn' ? auth.user.id : null;
   // MM-7h9 (Л3): зовнішньому read-state відкрито (§5.14.7) — позначки за режимом відповіді; до неї — none.
@@ -167,6 +173,28 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     const g = ++gen.current;
     older.current = false;
     fresh.current = false;
+    if (readMode && taskId !== null) {
+      // Не учасник: без кешу і без посадки на межу — свіжа перша сторінка маршрутом завдання.
+      setState(LOADING);
+      landAt.current = null;
+      setLanding(null);
+      sinceMark.current = null;
+      fetching.current = true;
+      session.authed((t) => getTaskMessages(t, taskId, null, FIRST_PAGE)).then((data) => {
+        if (g !== gen.current) return;
+        fetching.current = false;
+        const p = parsePage(data);
+        fresh.current = true;
+        const next: ThreadState = { status: 'ready', error: null, messages: p.messages, lastReadAtOpen: null, hasMore: p.hasMore, loadingOlder: false };
+        stateRef.current = next;
+        setState(next);
+      }, (e: unknown) => {
+        if (g !== gen.current) return;
+        fetching.current = false;
+        setState({ ...LOADING, status: 'error', error: e instanceof ApiError ? e.code : 'unknown' });
+      });
+      return;
+    }
     if (id === null) {
       setState({ ...LOADING, status: 'error', error: 'invalid_id' });
       return;
@@ -234,7 +262,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       if (cached) return;
       setState({ ...LOADING, status: 'error', error: e instanceof ApiError ? e.code : 'unknown' });
     });
-  }, [id, session, mark]);
+  }, [id, session, mark, readMode, taskId]);
 
   useEffect(() => {
     reload();
@@ -267,21 +295,22 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     const top = maxId(s.messages);
     const upTo = marked.current.id === id ? marked.current.upTo : 0;
     if (id === null || hold.current || !fresh.current || top === null || upTo === 0) return;
-    if (Math.max(upTo, s.lastReadAtOpen ?? 0) < top) void reloadListRef.current();
-  }, [save, id]);
+    // MM-9c (Л11): розмови обговорення в списку чатів немає — список не чіпаємо.
+    if (taskId === null && Math.max(upTo, s.lastReadAtOpen ?? 0) < top) void reloadListRef.current();
+  }, [save, id, taskId]);
 
   // MM-7h3 (Л8): одна сторінка старіших — спільна для loadOlder і reveal (один шлях запиту).
   // 'ok' — сторінку додано; 'end' — старіших немає; 'busy' — інша сторінка в польоті; 'fail' — збій чи інша розмова.
   const olderPage = useCallback((limit?: number): Promise<'ok' | 'end' | 'busy' | 'fail'> => {
     const cur = stateRef.current;
-    if (id === null || !fresh.current || cur.status !== 'ready' || cur.messages.length === 0) return Promise.resolve('fail');
+    if ((id === null && !readMode) || !fresh.current || cur.status !== 'ready' || cur.messages.length === 0) return Promise.resolve('fail');
     if (!cur.hasMore) return Promise.resolve('end');
     if (older.current) return Promise.resolve('busy');
     older.current = true;
     const g = gen.current;
     const before = cur.messages[0].id;
     setState((s) => ({ ...s, loadingOlder: true }));
-    return session.authed((t) => getMessages(t, id, before, limit)).then((data) => {
+    return session.authed((t) => (readMode && taskId !== null ? getTaskMessages(t, taskId, before, limit) : getMessages(t, id ?? 0, before, limit))).then((data) => {
       if (g !== gen.current) return 'fail' as const;
       older.current = false;
       const p = parsePage(data);
@@ -289,7 +318,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       // Наступна сторінка reveal читає stateRef до перемальовки — оновити його одразу.
       stateRef.current = { ...stateRef.current, messages, hasMore: p.hasMore };
       setState((s) => ({ ...s, messages: mergeMessages(s.messages, p.messages), hasMore: p.hasMore, loadingOlder: false }));
-      mark(id, messages, stateRef.current.lastReadAtOpen);
+      if (!readMode && id !== null) mark(id, messages, stateRef.current.lastReadAtOpen);
       return 'ok' as const;
     }, () => {
       if (g !== gen.current) return 'fail' as const;
@@ -297,7 +326,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       setState((s) => ({ ...s, loadingOlder: false }));
       return 'fail' as const;
     });
-  }, [id, session, mark]);
+  }, [id, session, mark, readMode, taskId]);
   olderRef.current = olderPage;
 
   const loadOlder = useCallback(() => { void olderPage(); }, [olderPage]);
@@ -354,6 +383,26 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   // перша сторінка (reload) перечитує read-state сама.
   const catchUpRef = useRef<(withReads?: boolean) => void>(() => {});
   const catchUp = useCallback((withReads = false) => {
+    if (readMode && taskId !== null) {
+      // MM-9c (Л11): не учасник — since немає: тихо перечитати першу сторінку й злити за id; серія — один запит і один повтор.
+      if (stateRef.current.status !== 'ready') return;
+      const rc = catching.current;
+      if (rc.busy) { rc.again = true; return; }
+      rc.busy = true;
+      const rg = gen.current;
+      const after = () => {
+        rc.busy = false;
+        if (rc.again && rg === gen.current) { rc.again = false; catchUpRef.current(); }
+      };
+      session.authed((t) => getTaskMessages(t, taskId, null, FIRST_PAGE)).then((data) => {
+        if (rg === gen.current) {
+          const p = parsePage(data);
+          setState((s) => ({ ...s, messages: mergeMessages(s.messages, p.messages) }));
+        }
+        after();
+      }, () => { after(); });
+      return;
+    }
     if (id === null || stateRef.current.status !== 'ready') return;
     const c = catching.current;
     if (withReads) c.reads = true;
@@ -379,7 +428,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       if (c.reads) { c.reads = false; refreshRef.current(); }
       done();
     }, () => { done(); });
-  }, [id, session, reload, mark]);
+  }, [id, session, reload, mark, readMode, taskId]);
   catchUpRef.current = catchUp;
 
   // MM-7h9 (Л3): відповідь read-state → режим, мапа й читачі. Режим той самий — мапа зливається за максимумом
@@ -422,10 +471,18 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
 
   // Події потоку цієї розмови; іншої — ігнор.
   useEffect(() => {
-    if (id === null) return;
+    if (id === null && !readMode) return;
     return onLive((ev) => {
       const d = ev.data;
       if (ev.type === 'resync') { catchUpRef.current(true); return; }
+      // MM-9c (Л11): нове повідомлення обговорення цього завдання — тихо наздогнати (id — рядками).
+      if (taskId !== null) {
+        const own = (ev.type === 'work_item_message'
+            && ((id !== null && String(d.conversation_id) === String(id)) || String(d.work_item_id) === taskId))
+          || (ev.type === 'subject_activity' && d.subject_type === 'work_item' && String(d.subject_id) === taskId && d.activity === 'message');
+        if (own) { catchUpRef.current(); return; }
+      }
+      if (id === null) return;
       const cid = ev.type === 'subject_activity' ? (d.subject_type === 'conversation' ? d.subject_id : null) : d.conversation_id;
       if (cid !== id) return;
       switch (ev.type) {
@@ -472,7 +529,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
         default:
       }
     });
-  }, [id, meId, mark, reload, isGroup]);
+  }, [id, meId, mark, reload, isGroup, readMode, taskId]);
 
   // Повернення на передній план — дочитати.
   useEffect(() => {
@@ -543,7 +600,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
         markReadLocal(id, m.id);
         void dismissChat(id, m.id);
       }
-      void reloadQuiet();
+      if (taskId === null) void reloadQuiet();
     }, (e: unknown) => {
       inflight.current.delete(key);
       progShown.current.delete(key);
@@ -553,7 +610,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       // 401 / 426 обробляє authed.
       setOutgoing((list) => list.map((o) => (o.key === key ? { ...o, status: 'failed', reason: failReason(code, msg) } : o)));
     });
-  }, [id, session, markReadLocal, reloadQuiet, onProgress]);
+  }, [id, session, markReadLocal, reloadQuiet, onProgress, taskId]);
 
   const send = useCallback((text: string, files: Picked[] = [], reply: Outgoing['reply'] = null, chosen: Record<string, string> = {}) => {
     const body = text.trim();
@@ -627,7 +684,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const react = useCallback(async (messageId: number, glyph: string): Promise<string | null> => {
     const m = find(messageId);
     const k = messageId + ':' + glyph;
-    if (!m || reacting.current.has(k)) return null;
+    if (readMode || !m || reacting.current.has(k)) return null;
     const had = m.reactions.some((r) => r.glyph === glyph && r.mine);
     reacting.current.add(k);
     const g = gen.current;
@@ -642,7 +699,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     } finally {
       reacting.current.delete(k);
     }
-  }, [session]);
+  }, [session, readMode]);
 
   const markUnreadAt = useCallback(async (messageId: number): Promise<string | null> => {
     if (id === null) return null;
@@ -658,12 +715,12 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       stateRef.current = s;
       setState((x) => ({ ...x, lastReadAtOpen: lastReadId }));
       if (s.status === 'ready') putThread(id, { messages: s.messages, lastReadId, hasMore: s.hasMore });
-      void reloadQuiet();
+      if (taskId === null) void reloadQuiet();
       return null;
     } catch (e) {
       return fail('unread', e);
     }
-  }, [id, session, reloadQuiet]);
+  }, [id, session, reloadQuiet, taskId]);
 
   return {
     ...state, outgoing, reload, loadOlder, reveal, send, retry, discard, typingText, receipt, heads, readers, reads, receipts, notifyTyping,

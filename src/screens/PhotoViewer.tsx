@@ -8,9 +8,10 @@ import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, useWindowDim
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAttachmentPath } from '../media/attachmentPathContext';
 import { shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { attachmentPath, isPlayableVideo } from '../messenger/richText';
+import { isPlayableVideo } from '../messenger/richText';
 import type { Attachment } from '../messenger/threadCore';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -30,7 +31,8 @@ export function PhotoViewer({ photos, index, onClose }: { photos: Attachment[]; 
   const [zoomed, setZoomed] = useState(false);
   const cur = photos[page] ?? photos[0];
   // MM-7f2 (Л5): «Поділитись» поточної сторінки — файл без inline (фото чи відео), Bearer лише Медіорі.
-  const src = useMedioraImage(cur ? attachmentPath(cur.id, false) : null);
+  const path = useAttachmentPath();
+  const src = useMedioraImage(cur ? path(cur.id, false) : null);
   const going = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

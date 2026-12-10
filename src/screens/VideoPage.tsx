@@ -4,14 +4,14 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 
+import { useAttachmentPath } from '../media/attachmentPathContext';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { attachmentPath } from '../messenger/richText';
 import type { Attachment } from '../messenger/threadCore';
 
 export function VideoPage({ f, width, height, active, label }: {
   f: Attachment; width: number; height: number; active: boolean; label: string;
 }) {
-  const src = useMedioraImage(attachmentPath(f.id, false));
+  const src = useMedioraImage(useAttachmentPath()(f.id, false));
   const player = useVideoPlayer(src ? { uri: src.uri, headers: src.headers } : null);
   useEffect(() => {
     if (!active) player.pause();

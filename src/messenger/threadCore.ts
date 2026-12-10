@@ -1,6 +1,7 @@
 // MM-7b (Л3): чисте ядро нитки розмови — розбір GET /conversations/:id/messages (§5.11.2), згадки, дні,
 // «Нові повідомлення», тексти для читача екрана. Без react-native / expo: тестується node --experimental-strip-types.
 import { isInlineImage, isPlayableVideo, plainText } from './richText.ts';
+import { changeText } from '../tasks/discussion.ts';
 
 export type Attachment = { id: number; mime_type: string | null; original_filename: string | null; byte_size: number | null };
 
@@ -68,6 +69,8 @@ export function parseMessage(v: unknown): Message | null {
     attachments,
   };
   if (typeof v.system_event === 'string') m.system_event = v.system_event;
+  // MM-9c (Л6): службовий рядок змін завдання — фразою (як «Історія» вебу); сирий JSON ніде не показується.
+  if (m.system_event === 'work_item_change' && !deleted) m.body = changeText(m.body);
   const replyId = num(v.reply_to_message_id);
   if (replyId !== null) m.reply = { id: replyId, author: str(v.reply_to_author_name), text: str(v.reply_to_preview) };
   return m;

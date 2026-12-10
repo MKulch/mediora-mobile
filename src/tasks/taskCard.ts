@@ -5,6 +5,7 @@ import {
   ACTION_LABELS, STATUS_TITLES, idStr, obj, person, primaryAction, statusError, str,
   type Person, type StatusAction, type TaskRow,
 } from './tasksCore.ts';
+import { parseDiscussion, type Discussion } from './discussion.ts';
 
 export type CardAction = StatusAction | 'defer' | 'return';
 
@@ -50,6 +51,8 @@ export type TaskCard = {
   description: string | null;
   // Заготовка з рядка списку: є назва, статус і термін, решта — ще не завантажена.
   partial: boolean;
+  // MM-9c (Л13): блок обговорення співробітника (§5.13.6); зовнішньому й заготовці — null.
+  discussion: Discussion | null;
 };
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -186,6 +189,7 @@ export function parseCard(data: unknown, external: boolean): TaskCard | null {
     doc: o.description_doc ?? null,
     description: typeof o.description === 'string' ? o.description : null,
     partial: false,
+    discussion: external ? null : parseDiscussion(o.discussion),
   };
 }
 
@@ -195,7 +199,7 @@ export function cardFromRow(r: TaskRow): TaskCard {
     id: r.id, title: r.title, status: r.status, statusTitle: r.status_title ?? titleOf(r.status), isOpen: r.is_open, dueAt: r.due_at,
     isImportant: r.is_important, needsAcceptance: false, plannedMinutes: null, clientName: r.client_name, spaceName: r.space_name,
     parent: null, children: [], people: { author: r.author, assignee: r.assignee, acceptor: null, collaborators: [], watchers: [] },
-    checklists: [], tags: [], files: [], actions: [], doc: null, description: null, partial: true,
+    checklists: [], tags: [], files: [], actions: [], doc: null, description: null, partial: true, discussion: null,
   };
 }
 

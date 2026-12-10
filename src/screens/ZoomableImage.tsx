@@ -8,8 +8,8 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useAttachmentPath } from '../media/attachmentPathContext';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { attachmentPath } from '../messenger/richText';
 import type { Attachment } from '../messenger/threadCore';
 
 const MAX = 4;
@@ -25,7 +25,7 @@ function clampT(v: number, s: number, size: number): number {
 export function ZoomableImage({ f, width, height, label, onZoom }: {
   f: Attachment; width: number; height: number; label: string; onZoom(zoomed: boolean): void;
 }) {
-  const src = useMedioraImage(attachmentPath(f.id, true));
+  const src = useMedioraImage(useAttachmentPath()(f.id, true));
   const scale = useSharedValue(1);
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);

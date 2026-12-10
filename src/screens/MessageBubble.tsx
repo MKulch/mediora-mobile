@@ -7,11 +7,12 @@ import { useMemo, useRef, useState } from 'react';
 import { Image } from 'expo-image';
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import { useAttachmentPath } from '../media/attachmentPathContext';
 import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { useVideoPoster } from '../media/videoPoster';
 import { headsLabel, viewedLabel, type Reader } from '../messenger/liveCore';
-import { attachmentPath, fileKind, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
+import { fileKind, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import {
   clockLabel, fileSize, messageLabel, renderBody, type Attachment, type Message, type ThreadItem,
 } from '../messenger/threadCore';
@@ -278,7 +279,7 @@ function Photo({ f, mine, width, onPress, onLongPress, onFail }: {
 }) {
   const theme = useTheme();
   const c = theme.colors;
-  const src = useMedioraImage(attachmentPath(f.id, true));
+  const src = useMedioraImage(useAttachmentPath()(f.id, true));
   const [ratio, setRatio] = useState(4 / 3);
   const size = { width, height: Math.min(320, Math.round(width / ratio)) };
   return (
@@ -301,7 +302,7 @@ function FileRow({ f, mine, onLongPress }: { f: Attachment; mine: boolean; onLon
   const theme = useTheme();
   const c = theme.colors;
   const fg = mine ? 'onAccent' : 'text';
-  const src = useMedioraImage(attachmentPath(f.id, false));
+  const src = useMedioraImage(useAttachmentPath()(f.id, false));
   const going = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -365,7 +366,7 @@ function FileRow({ f, mine, onLongPress }: { f: Attachment; mine: boolean; onLon
 function VideoTile({ f, mine, width, onPress, onLongPress }: { f: Attachment; mine: boolean; width: number; onPress(): void; onLongPress?(): void }) {
   const theme = useTheme();
   const c = theme.colors;
-  const src = useMedioraImage(attachmentPath(f.id, false));
+  const src = useMedioraImage(useAttachmentPath()(f.id, false));
   const poster = useVideoPoster(f, src);
   const name = f.original_filename || 'Файл без назви';
   const size = fileSize(f.byte_size);

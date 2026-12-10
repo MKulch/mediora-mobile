@@ -10,8 +10,8 @@ import { purgeFileCache } from '../media/fileShare';
 import { postRead } from '../notifications/notifyApi';
 import { registerDevice } from './devicesApi';
 import { emitLive } from '../messenger/liveBus';
-import { attentionReadPush, bannerFor, hideForOpenChat, isExpoPushToken, isSilentPush, pushTap, readPush, type PushBannerKind, type PushPermission } from './pushCore';
-import { PUSH_AVAILABLE, dismissAttention, dismissChat, getOpenChat } from './tray';
+import { attentionReadPush, bannerFor, hideForOpenChat, hideForOpenTask, isExpoPushToken, isSilentPush, pushTap, readPush, type PushBannerKind, type PushPermission } from './pushCore';
+import { PUSH_AVAILABLE, dismissAttention, dismissChat, getOpenChat, getOpenTask } from './tray';
 
 // (б) Expo Go і web — пуші недоступні (PUSH_AVAILABLE — у tray.ts, MM-7d): жодних викликів дозволу, каналу, токена.
 
@@ -21,7 +21,7 @@ if (PUSH_AVAILABLE) {
     handleNotification: async (n) => {
       const data = n.request.content.data;
       // MM-7g2 (Л3): розмова відкрита на екрані — без банера.
-      const show = !isSilentPush(data) && !hideForOpenChat(data, getOpenChat());
+      const show = !isSilentPush(data) && !hideForOpenChat(data, getOpenChat()) && !hideForOpenTask(data, getOpenTask());
       return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
     },
   });

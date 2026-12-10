@@ -1,5 +1,5 @@
 // MM-6 Т1 (Л3, Л9): чисте ядро пушів. Запуск: node --experimental-strip-types tests/push.test.ts
-import { attentionDismiss, attentionReadPush, bannerFor, chatPush, hideForOpenChat, isExpoPushToken, isSilentPush, pushRoute, pushTap, readPush, staleIds, taskAttentionRead, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
+import { attentionDismiss, attentionReadPush, bannerFor, chatPush, hideForOpenChat, hideForOpenTask, isExpoPushToken, isSilentPush, pushRoute, pushTap, readPush, staleIds, taskAttentionRead, taskReadPush, toDismiss } from '../src/push/pushCore.ts';
 
 let pass = 0;
 let fail = 0;
@@ -161,6 +161,17 @@ check('9b: task з work_item_id "5" (рядок) → /tasks', pushRoute({ type: 
 check('9b: task з work_item_id 0 / -1 / 1.5 → /tasks', [0, -1, 1.5].every((v) => pushRoute({ type: 'task', work_item_id: v }) === '/tasks'));
 check('9b: task — readId як був', pushTap({ type: 'task', notification_id: 9, work_item_id: 5 }).readId === '9'
   && pushTap({ type: 'task', work_item_id: 5 }).readId === null);
+
+// MM-9c (Л12): пуш про повідомлення обговорення — на це повідомлення; відкрите обговорення пушу не показує.
+check('9c: task work_item_id 5 + message_id 9 → /task-chat/5?m=9', pushRoute({ type: 'task', work_item_id: 5, message_id: 9 }) === '/task-chat/5?m=9');
+check('9c: task лише work_item_id 5 → /task/5', pushRoute({ type: 'task', work_item_id: 5 }) === '/task/5');
+check('9c: task message_id не ціле → картка', pushRoute({ type: 'task', work_item_id: 5, message_id: '9' }) === '/task/5');
+check('9c: pushTap task з повідомленням і notification_id', JSON.stringify(pushTap({ type: 'task', notification_id: 6, work_item_id: 5, message_id: 9 })) === '{"readId":"6","route":"/task-chat/5?m=9"}');
+check('9c: hideForOpenTask — те саме завдання → true', hideForOpenTask({ type: 'task', work_item_id: 5, message_id: 9 }, '5') === true);
+check('9c: hideForOpenTask — інше завдання → false', hideForOpenTask({ type: 'task', work_item_id: 6, message_id: 9 }, '5') === false);
+check('9c: hideForOpenTask — без message_id → false', hideForOpenTask({ type: 'task', work_item_id: 5 }, '5') === false);
+check('9c: hideForOpenTask — нічого не відкрито → false', hideForOpenTask({ type: 'task', work_item_id: 5, message_id: 9 }, null) === false);
+check('9c: hideForOpenTask — не task → false', hideForOpenTask({ type: 'message', work_item_id: 5, message_id: 9, conversation_id: 5 }, '5') === false);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

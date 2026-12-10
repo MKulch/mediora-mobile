@@ -20,6 +20,11 @@ export function postOpened(token: string, subjectType: string, subjectId: string
   return request(BASE + '/attention/opened', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
 }
 
+// MM-9c (Л7): справа «коментарі» в «Для мене» — лише коли застосунок показує обговорення предмета (§5.12.4); лише співробітнику.
+export function postDiscussionOpened(token: string, subjectType: string, subjectId: string): Promise<unknown> {
+  return request(BASE + '/attention/discussion-opened', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
+}
+
 // MM-8b (Л3): «Розібране» й «Активність» сторінками; дії рядка (§5.12.4) — лише за дією людини.
 export function getAttentionPage(token: string, view: 'done' | 'activity', before?: string): Promise<unknown> {
   const q = before ? `&before=${encodeURIComponent(before)}` : '';
