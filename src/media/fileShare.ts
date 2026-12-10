@@ -43,6 +43,28 @@ async function download(src: Src, f: Attachment): Promise<File> {
   return File.downloadFileAsync(src.uri, file, { headers: src.headers, idempotent: true });
 }
 
+// MM-9g (Л8): картинка опису для редактора — завантажити в кеш застосунку (та сама тека й прибирання), прочитати base64 і
+// одразу прибрати підтеку (правило 400). Тип — за сигнатурою байтів (лише png / jpeg / gif / webp); інше чи збій — null.
+// Заголовки — лише з src (useMedioraImage); у DOM-редактор іде лише готовий рядок картинки.
+export async function imageDataUrl(src: Src, attId: string): Promise<string | null> {
+  let dir: Directory | null = null;
+  try {
+    const n = Number(attId);
+    const id = Number.isSafeInteger(n) && n > 0 ? n : 0;
+    // Той самий шлях завантаження, що файли розмови (download): лише поля id та original_filename.
+    const file = await download(src, { id, original_filename: `image-${id}` } as Attachment);
+    dir = file.parentDirectory;
+    const b64 = await file.base64();
+    const mime = b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('iVBOR') ? 'image/png' : b64.startsWith('R0lG') ? 'image/gif'
+      : b64.startsWith('UklGR') ? 'image/webp' : null;
+    return mime ? `data:${mime};base64,${b64}` : null;
+  } catch {
+    return null;
+  } finally {
+    try { if (dir?.exists) dir.delete(); } catch { /* тихо */ }
+  }
+}
+
 async function shareFile(file: File, f: Attachment): Promise<'ok' | 'failed'> {
   if (!(await Sharing.isAvailableAsync())) return 'failed';
   await Sharing.shareAsync(file.uri, { mimeType: shareMime(f.mime_type), dialogTitle: f.original_filename || 'Файл без назви' });

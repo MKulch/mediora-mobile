@@ -179,6 +179,14 @@ export function uploadTaskFiles(token: string, id: string, files: readonly Picke
   return requestForm(`${BASE}/work-items/${encodeURIComponent(id)}/attachments`, parts, { token, onProgress });
 }
 
+// MM-9g (Л8, коміт Б): картинка опису (§5.13.14, §5.13.20) — POST …/attachments?inline=1, РІВНО один файл files і client_key
+// (ключ — окрема ціль inline:<taskId>, з ключем звичайного завантаження не змішується, Р86). Відповідь — { attachment }.
+// Зовнішньому — за perms.description (право правки картки); відмову покаже сервер.
+export function uploadInlineImage(token: string, id: string, file: Picked, key: string, onProgress?: (p: number) => void): Promise<unknown> {
+  const parts: FormPart[] = [{ name: 'client_key', value: key }, { name: 'files', file: { uri: file.uri, name: file.name, mime: file.mime } }];
+  return requestForm(`${BASE}/work-items/${encodeURIComponent(id)}/attachments?inline=1`, parts, { token, onProgress });
+}
+
 export function renameTaskFile(token: string, id: string, attId: string, name: string): Promise<unknown> {
   return request(`${BASE}/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attId)}`, { method: 'PATCH', token, body: { name } });
 }

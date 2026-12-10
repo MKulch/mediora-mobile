@@ -1074,7 +1074,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // MM-9e (Л6, коміт А): + чек-листи — POST / PATCH / DELETE списку (3), POST пункту, PATCH і DELETE пункту (2) — 27.
   // MM-9e (Л6, коміт Б): + файли завдання — POST, PATCH і DELETE (3), історія — 31.
   // MM-9f (Л5): + створення — POST /work-items (той самий шлях, що список) — 32. Передзаповнення — /work-item-subjects (не /work-items).
-  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 32 &&routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9g (Л8): + картинка опису — POST …/attachments?inline=1 (uploadInlineImage) — 33.
+  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 33 &&routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
@@ -1594,7 +1595,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   const attMut = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && /\/attachments/.test(noComments(read('src/' + f))) && /method: '(POST|PATCH|DELETE)'/.test(read('src/' + f))
     && read('src/' + f).includes('work-items'));
   check(`src: /attachments з POST / PATCH / DELETE — лише в tasksApi.ts (${attMut.join(',')})`, attMut.length === 0);
-  check('tasksApi.ts: requestForm — рівно раз (uploadTaskFiles)', ta.split('requestForm(').length - 1 === 1);
+  // MM-9g (Л8): + uploadInlineImage — рівно двічі.
+  check('tasksApi.ts: requestForm — рівно двічі (uploadTaskFiles, uploadInlineImage)', ta.split('requestForm(').length - 1 === 2);
   // Л8, Л11, Л12: «+ Файл» — під perms.attach; дії з файлом — під canManage.
   check('TaskFilesBlock.tsx: «+ Файл» і AttachSheet — під perms.attach', fbCode.includes('const canAttach = card.perms.attach;')
     && fbCode.includes('{canAttach ? (') && fbCode.includes('{attach && canAttach ? <AttachSheet') && fbCode.indexOf('{canAttach ? (') < fbCode.indexOf('>+ Файл<'));
@@ -1616,7 +1618,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     && fbCode.includes("disabled={clean === '' || clean === start}"));
   // client_key — три маршрути, усі через parts.create. MM-9f: + createWorkItem (через useTaskCreate / withRetries) — 5 входжень.
   check('create( для трьох маршрутів з client_key', cb.split('parts.create(').length - 1 === 2 && fbCode.split('parts.create(').length - 1 === 1
-    && (ta.match(/client_key/g) ?? []).length === 5);
+    // MM-9g (Л8): + поле client_key у uploadInlineImage — 6 (без коментарів).
+    && (ta.match(/client_key/g) ?? []).length === 6);
   // Л9: «Історія» — «Ще» під perms.history; екран — getTaskHistory сторінками по 50; фраза — з discussion.ts.
   check('TaskMoreSheet.tsx: «Історія» — під perms.history', ms.includes('{perms.history ? <Item label="Історія" onPress={() => pick(\'history\')} /> : null}')
     && ms.split('"Історія"').length - 1 === 1);
@@ -1879,6 +1882,49 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     "'Можна вставити лише зображення.'", "'Софі'"]) {
     check(`9g docCore: текст ${x}`, core.includes(x));
   }
+}
+
+// MM-9g (Л14, коміт Б): картинки й згадки опису.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '');
+  const desc = src['TaskDescScreen.tsx'] ?? '';
+  const descCode = noComments(desc);
+  const ta = noComments(read('src/tasks/tasksApi.ts'));
+  const fsh = read('src/media/fileShare.ts');
+  const fnOf = (s: string, name: string) => s.slice(s.indexOf(`export function ${name}(`), s.indexOf('\n}\n', s.indexOf(`export function ${name}(`)));
+  // ?inline=1 з POST — лише uploadInlineImage у tasksApi.ts; uploadTaskFiles — без inline.
+  const srcAll9g = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const inlinePost = srcAll9g.filter((f) => f !== 'tasks/tasksApi.ts' && /attachments\?inline=1/.test(noComments(read('src/' + f))));
+  check(`9g: …/attachments?inline=1 — лише в tasksApi.ts (${inlinePost.join(',')})`, inlinePost.length === 0);
+  check('9g tasksApi.ts: uploadInlineImage — requestForm на /attachments?inline=1, client_key і один files',
+    fnOf(ta, 'uploadInlineImage').includes("/attachments?inline=1`, parts, { token, onProgress })")
+    && fnOf(ta, 'uploadInlineImage').includes("[{ name: 'client_key', value: key }, { name: 'files', file:"));
+  check('9g tasksApi.ts: uploadTaskFiles — без inline', !fnOf(ta, 'uploadTaskFiles').includes('inline'));
+  check('9g tasksApi.ts: ?inline=1 з requestForm — рівно раз', ta.split('/attachments?inline=1`, parts').length - 1 === 1);
+  // Ключ inline — окрема ціль; вставка вузла — лише після attachment.id.
+  check('9g TaskDescScreen: ключ наміру — ціль inline:<taskId>', descCode.includes('intentFor(inlineIntent.current, `inline:${id}`, f.uri)'));
+  check('9g TaskDescScreen: тихі повтори — withRetries', descCode.includes('await withRetries(() => session.authed((tk) => uploadInlineImage(tk, id, f, intent.key, onProgress))'));
+  check('9g TaskDescScreen: вузол картинки — лише з attachment.id (після успіху)', /if \(res\.ok\) \{[\s\S]*if \(!\/\^\[0-9\]\+\$\/\.test\(attId\)\)[\s\S]*onCmd\('image', \{ attachmentId: attId, alt: null \}\)/.test(descCode)
+    && descCode.split("onCmd('image'").length - 1 === 1);
+  check('9g TaskDescScreen: лише чотири типи картинок', desc.includes("['image/png', 'image/jpeg', 'image/gif', 'image/webp']")
+    && descCode.includes('if (!INLINE_TYPES.includes(f.mime)) { setFail(ONLY_IMAGES); return; }'));
+  check('9g TaskDescScreen: вибір — pickMedia(1) / takePhoto()', descCode.includes("kind === 'media' ? pickMedia(1) : takePhoto()"));
+  check('9g TaskDescScreen: показ — useMedioraImage + imageDataUrl (токен лише в нативній частині)',
+    descCode.includes('useMedioraImage(workItemFileUrl(taskId, attId, true))') && descCode.includes('imageDataUrl(src, attId)'));
+  check('9g TaskDescScreen: без Bearer / Authorization / рядка data: у коді', !/Bearer|Authorization|['"`]data:/.test(descCode));
+  check('9g TaskDescScreen: прогрес — свій рядок', desc.includes('`Завантаження картинки… ${Math.round(upload * 100)} %`'));
+  check('9g TaskDescScreen: аркуш — «Вибрати з галереї» / «Зняти фото»', desc.includes('label="Вибрати з галереї"') && desc.includes('label="Зняти фото"'));
+  // Згадки — лише !external.
+  const mc = descCode.split('getMentionCandidates(').length - 1;
+  check('9g TaskDescScreen: getMentionCandidates — рівно раз', mc === 1);
+  check('9g TaskDescScreen: mention-candidates — лише під !external', descCode.includes('if (externalRef.current || q.length < 2) return [];')
+    && descCode.includes('!externalRef.current ? await session.authed((tk) => getMentionCandidates(tk, id, q)) : null'));
+  check('9g TaskDescScreen: згадки й кнопка — mentions={!external}', descCode.includes('mentions={!external}') && descCode.split('mentions={!external}').length - 1 === 2);
+  check('9g TaskDescScreen: затримка 250 мс і старий q — геть', desc.includes('MENTION_DELAY_MS = 250') && descCode.includes('if (my !== mentionRun.current) return [];'));
+  check('9g TaskDescScreen: кандидати — mergeMentions до 8', descCode.includes('mergeMentions([], data, q, MENTION_MAX)') && desc.includes('MENTION_MAX = 8'));
+  // fileShare: нова функція — кеш застосунку, прибрати підтеку, без заголовків з себе.
+  check('9g fileShare.ts: imageDataUrl — через download і прибирання підтеки', fsh.includes('export async function imageDataUrl(')
+    && fsh.includes('const file = await download(src,') && fsh.includes('if (dir?.exists) dir.delete();'));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);
