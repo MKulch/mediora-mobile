@@ -209,17 +209,16 @@ export function ChatsScreen() {
             );
           })}
         </View>
-        {!external ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Пошук повідомлень"
-            onPress={() => router.push('/search')}
-            hitSlop={theme.space.xs}
-            style={({ pressed }) => [styles.icon, pressed ? styles.pressed : null]}
-          >
-            <Ionicons name="search" size={22} color={c.accentText} />
-          </Pressable>
-        ) : null}
+        {/* MM-7h9 (Л5): пошук повідомлень — і зовнішньому (§5.14.7). */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Пошук повідомлень"
+          onPress={() => router.push('/search')}
+          hitSlop={theme.space.xs}
+          style={({ pressed }) => [styles.icon, pressed ? styles.pressed : null]}
+        >
+          <Ionicons name="search" size={22} color={c.accentText} />
+        </Pressable>
         </View>
       </TabHeader>
       <View style={styles.fill}>

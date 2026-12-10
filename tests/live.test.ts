@@ -3,7 +3,7 @@ import { backoffMs, chunk, parseConn, parseEnvelope, sseParser, utf8Decoder } fr
 import type { SseFrame } from '../src/messenger/sseCore.ts';
 import {
   applyLive, applySince, FAB_OFFSET, headsLabel, liftToSeriesEnd, initialSince, liveMessage, newCount, parseSincePage, readBump, readerInfo, readersOf,
-  readMap, receipt, seenHeads, showJump, typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, TYPING_TTL_MS,
+  readBumpAnon, readMap, receipt, receiptsMode, seenHeads, viewedLabel, showJump, typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, TYPING_TTL_MS,
 } from '../src/messenger/liveCore.ts';
 import type { Typing } from '../src/messenger/liveCore.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
@@ -143,7 +143,7 @@ check('typing: drop', typingNames(typingDrop(t, 5), 1000).join() === 'Петро
 check('typing: 0 → null', typingLabel([]) === null);
 
 // прочитано
-const rm = readMap({ participants: [{ user_id: 9, last_read_message_id: 10 }, { user_id: 5, last_read_message_id: 2 }, { user_id: '6', last_read_message_id: 2 }, { user_id: 7, last_read_message_id: null }] }, '9');
+const rm = readMap({ participants: [{ user_id: 9, last_read_message_id: 10 }, { user_id: 5, last_read_message_id: 2 }, { user_id: '6', last_read_message_id: 2 }, { user_id: 7, last_read_message_id: null }] }, '9', 'names');
 check('readMap: без мене, лише числові', rm.size === 1 && rm.get(5) === 2);
 const mine = [msg(1), msg(2, 9), msg(3, 9, { system_event: 'renamed' })];
 check('receipt: особиста ✓', receipt(mine, new Map([[5, 1]]), false)?.label === 'Надіслано');
@@ -213,6 +213,34 @@ const eSnap = JSON.stringify([...eIn]);
 liftToSeriesEnd(hIn, eIn);
 check('lift: вхідні мапи не змінені', show(hIn) === hSnap && JSON.stringify([...eIn]) === eSnap);
 check('lift: дві серії — кожна під своїм кінцем', show(liftToSeriesEnd(new Map([[1, [5]], [3, [6]]]), new Map([[1, 2], [2, 2], [3, 4], [4, 4]]))) === '[[2,[5]],[4,[6]]]');
+
+// MM-7h9 (Л8): режим «Хто прочитав повідомлення» (§5.14.7).
+check('receiptsMode: свій → names попри none', receiptsMode({ read_receipts: 'none' }, false) === 'names');
+check('receiptsMode: свій без поля → names', receiptsMode({ participants: [] }, false) === 'names');
+check('receiptsMode: зовнішній names', receiptsMode({ read_receipts: 'names' }, true) === 'names');
+check('receiptsMode: зовнішній count', receiptsMode({ read_receipts: 'count' }, true) === 'count');
+check('receiptsMode: зовнішній none', receiptsMode({ read_receipts: 'none' }, true) === 'none');
+check('receiptsMode: зовнішній без поля → none', receiptsMode({ participants: [] }, true) === 'none');
+check('receiptsMode: зовнішній сміття → none', receiptsMode({ read_receipts: 'NAMES' }, true) === 'none'
+  && receiptsMode({ read_receipts: 1 }, true) === 'none' && receiptsMode(null, true) === 'none');
+const rsCount = { read_receipts: 'count', participants: [
+  { user_id: null, name: null, avatar_url: null, last_read_message_id: 7 },
+  { user_id: 9, name: 'Я', avatar_url: null, last_read_message_id: 50 },
+  { user_id: null, name: null, avatar_url: null, last_read_message_id: null },
+  { user_id: null, name: null, avatar_url: null, last_read_message_id: 4 },
+] };
+const rc = readMap(rsCount, '9', 'count');
+check('readMap count: свій пропущено, анонімні → -1, -2', rc.size === 2 && rc.get(-1) === 7 && rc.get(-2) === 4 && !rc.has(9));
+check('readMap names: анонімні не потрапляють', readMap(rsCount, '9', 'names').size === 0);
+check('readMap none: порожньо попри рядки', readMap({ participants: [{ user_id: 5, last_read_message_id: 3 }, { user_id: null, last_read_message_id: 3 }] }, '9', 'none').size === 0);
+check('readerInfo: без синтетичних', readerInfo(rsCount, '9').size === 0);
+const ra = readBumpAnon(new Map(), 5);
+check('readBumpAnon: немає ключа → -1', ra.size === 1 && ra.get(-1) === 5);
+check('readBumpAnon: не знижує', readBumpAnon(ra, 3) === ra && ra.get(-1) === 5);
+check('readBumpAnon: піднімає', readBumpAnon(ra, 8).get(-1) === 8);
+check('readBumpAnon: сміття — без змін', readBumpAnon(ra, null) === ra);
+check('viewedLabel(3)', viewedLabel(3) === 'Переглянули: 3');
+check('receipt: синтетичний ключ → «Прочитано» в особистій', receipt(mine, new Map([[-1, 2]]), false)?.label === 'Прочитано');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

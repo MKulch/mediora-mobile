@@ -348,7 +348,10 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
     const opts = lastScroll.current;
     setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, ...opts }), 300);
   };
-  const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers, highlight }), [t.receipt, heads, t.readers, highlight]);
+  // MM-7h9 (Л4): names — мініаватари й аркуш «Прочитали»; count — лише кількість (viewedLabel) без імен; none — нічого.
+  const names = t.receipts === 'names';
+  const extra = useMemo(() => ({ receipt: t.receipt, heads, readers: t.readers, highlight, receipts: t.receipts }),
+    [t.receipt, heads, t.readers, highlight, t.receipts]);
 
   let body;
   if (t.status === 'loading') {
@@ -385,8 +388,9 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
             ? <OutBubble o={item.o} onRetry={t.retry} onDiscard={t.discard} />
             : <Item item={item} directKey={isGroup ? null : chat?.id ?? null}
               receipt={item.kind === 'msg' && t.receipt && item.m.id === t.receipt.messageId ? t.receipt.label : null}
-              heads={item.kind === 'msg' ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
-              onHeads={(mid) => setSheet(anchor.get(mid) ?? mid)}
+              heads={item.kind === 'msg' && names ? heads.get(item.m.id)?.map((uid) => t.readers.get(uid) ?? UNKNOWN(uid)) : undefined}
+              viewed={item.kind === 'msg' && t.receipts === 'count' ? heads.get(item.m.id)?.length : undefined}
+              onHeads={names ? (mid) => setSheet(anchor.get(mid) ?? mid) : undefined}
               onLongPress={(m) => setActionsFor(m)} onReact={onReact}
               onReactors={!external ? (m, glyph) => setReactorsFor({ m, glyph }) : undefined}
               highlight={item.kind === 'msg' && item.m.id === highlight} onQuote={jumpTo} />)}
@@ -422,7 +426,7 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
             ) : null}
           </Pressable>
         ) : null}
-        {sheet !== null && t.reads ? (
+        {sheet !== null && t.reads && names ? (
           <ReadersSheet messageId={sheet} reads={t.reads} readers={t.readers} onClose={() => setSheet(null)} />
         ) : null}
         {reactorsFor && !external ? (

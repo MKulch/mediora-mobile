@@ -585,19 +585,43 @@ function guarded(file: string, text: string, needle: string, back: number): void
   }
 }
 check('useThread.ts: isExternal(', useThreadSrc.includes('isExternal(auth.user)'));
+// MM-7h9 (Л8): пошук і read-state зовнішньому відкрито (§5.14.7) — НЕ під !external; решта Р60 — як було.
+function open(file: string, text: string, needle: string, back: number): void {
+  const lines = text.split('\n');
+  const at = lines.map((l, i) => (l.includes(needle) ? i : -1)).filter((i) => i >= 0);
+  check(`${file}: ${needle} є`, at.length > 0);
+  for (const i of at) {
+    check(`${file}:${i + 1}: ${needle} — НЕ під !external`, !lines.slice(Math.max(0, i - back), i + 1).some((l) => l.includes('!external')));
+  }
+}
 check('useThread.ts: getReadState( — рівно 2', (useThreadSrc.match(/getReadState\(t/g) ?? []).length === 2);
-guarded('useThread.ts', useThreadSrc, 'getReadState(t', 3);
+open('useThread.ts', useThreadSrc, 'getReadState(t', 3);
+check('useThread.ts: без !external', !useThreadSrc.includes('!external'));
+check('useThread.ts: receiptsMode(rs, external)', useThreadSrc.includes('receiptsMode(rs, external)'));
+check('useThread.ts: catchUp(true) — фон і resync', (useThreadSrc.match(/catchUpRef\.current\(true\)/g) ?? []).length === 2);
 const chatsSrc = read('src/screens/ChatsScreen.tsx');
 check('ChatsScreen.tsx: isExternal(', chatsSrc.includes('isExternal(auth.user)'));
-guarded('ChatsScreen.tsx', chatsSrc, 'accessibilityLabel="Пошук повідомлень"', 3);
+open('ChatsScreen.tsx', chatsSrc, 'accessibilityLabel="Пошук повідомлень"', 3);
 guarded('ChatsScreen.tsx', chatsSrc, 'accessibilityLabel="Нова група"', 1);
 const infoSrc = read('src/screens/ChatInfoScreen.tsx');
 check('ChatInfoScreen.tsx: isExternal(', infoSrc.includes('isExternal(auth.user)'));
-guarded('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Пошук у розмові"', 1);
+open('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Пошук у розмові"', 3);
 guarded('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Додати учасників"', 1);
 guarded('ChatInfoScreen.tsx', infoSrc, 'accessibilityLabel="Вийти з групи"', 1);
 guarded('ChatInfoScreen.tsx', infoSrc, "label: 'Прибрати з групи'", 0);
-hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from 'expo-router'"]);
+hasRoute('search.tsx', ["from 'expo-router'"]);
+check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].includes('<Redirect') && !route['search.tsx'].includes('isExternal'));
+{
+  // MM-7h9 (Л4, Л6): «Переглянули» — лише через viewedLabel; count — без аватарів і аркуша.
+  const chatS = read('src/screens/ChatScreen.tsx');
+  const mbS = read('src/screens/MessageBubble.tsx');
+  check('ChatScreen.tsx / MessageBubble.tsx: без літерала «Переглянули»', !chatS.includes('Переглянули') && !mbS.includes('Переглянули'));
+  check('MessageBubble.tsx: viewedLabel(n)', mbS.includes('viewedLabel(n)'));
+  check('ChatScreen.tsx: heads лише в names', chatS.includes("item.kind === 'msg' && names ? heads.get("));
+  check('ChatScreen.tsx: viewed лише в count', chatS.includes("item.kind === 'msg' && t.receipts === 'count' ? heads.get(item.m.id)?.length"));
+  check('ChatScreen.tsx: аркуш «Прочитали» лише в names', chatS.includes('sheet !== null && t.reads && names ?'));
+  check('ChatScreen.tsx: onHeads лише в names', chatS.includes('onHeads={names ?'));
+}
 {
   const all = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => 'src/' + f.replace(/\\/g, '/'))
     .filter((f) => /\.tsx?$/.test(f) && f !== 'src/auth/session.ts').map((f) => [f, read(f)] as const)
@@ -773,7 +797,7 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   const pills = mb.indexOf('m.reactions.map(');
   check('MessageBubble.tsx: один <Heads', mb.split('<Heads ').length - 1 === 1);
   check('MessageBubble.tsx: Heads і реакції в одному рядку (реакції, потім Heads)', row > 0 && row < pills && pills < heads);
-  check('MessageBubble.tsx: рядок лише з реакціями чи «прочитали»', mb.includes('{m.reactions.length > 0 || (heads && heads.length > 0) ? ('));
+  check('MessageBubble.tsx: рядок лише з реакціями чи «прочитали»', mb.includes('{m.reactions.length > 0 || (heads && heads.length > 0) || (viewed ?? 0) > 0 ? ('));
   check('MessageBubble.tsx: Heads притиснуто вправо', mb.includes('<Heads heads={heads} style={styles.push}') && mb.includes("push: { marginLeft: 'auto' }"));
   check('MessageBubble.tsx: Heads не окремим рядком з indent', !mb.includes('<Heads heads={heads} style={indent}'));
   check('MessageBubble.tsx: реакції стискаються', mb.includes('styles.wrap, styles.shrink'));

@@ -113,18 +113,50 @@ export function typingThrottle(lastSentAt: number | null, now: number, draft: st
   return lastSentAt === null || now - lastSentAt >= 3000;
 }
 
+// MM-7h9 (Л2): режим «Хто прочитав повідомлення» (MOBILE.md §5.14.7). Свій — завжди names;
+// зовнішній — read_receipts відповіді, без поля чи зі сміттям — none (безпечний дефолт, правило 111).
+export type Receipts = 'names' | 'count' | 'none';
+
+export function receiptsMode(data: unknown, external: boolean): Receipts {
+  if (!external) return 'names';
+  const v = isObj(data) ? data.read_receipts : undefined;
+  return v === 'names' || v === 'count' || v === 'none' ? v : 'none';
+}
+
 // «прочитано»: user_id → last_read_message_id (без мене).
-export function readMap(data: unknown, meId: string | null): Map<number, number> {
+// count: чужі рядки без user_id — під синтетичними ключами -1, -2, … у порядку відповіді; none — порожньо.
+export function readMap(data: unknown, meId: string | null, mode: Receipts): Map<number, number> {
   const map = new Map<number, number>();
-  if (!isObj(data) || !Array.isArray(data.participants)) return map;
+  if (mode === 'none' || !isObj(data) || !Array.isArray(data.participants)) return map;
+  let anon = 0;
   for (const p of data.participants) {
     if (!isObj(p)) continue;
-    const uid = intPos(p.user_id);
     const last = intPos(p.last_read_message_id);
+    if (mode === 'count' && p.user_id === null) {
+      if (last !== null) map.set(-(++anon), last);
+      continue;
+    }
+    const uid = intPos(p.user_id);
     if (uid === null || last === null || (meId !== null && String(uid) === meId)) continue;
     map.set(uid, last);
   }
   return map;
+}
+
+// MM-7h9 (Л2): особиста в режимі count — подія read без user_id піднімає єдиного анонімного читача.
+export function readBumpAnon(map: ReadonlyMap<number, number>, upTo: unknown): Map<number, number> {
+  const to = intPos(upTo);
+  if (to === null) return map as Map<number, number>;
+  let key = -1;
+  for (const k of map.keys()) if (k < 0) { key = k; break; }
+  if ((map.get(key) ?? 0) >= to) return map as Map<number, number>;
+  const next = new Map(map);
+  next.set(key, to);
+  return next;
+}
+
+export function viewedLabel(n: number): string {
+  return `Переглянули: ${n}`;
 }
 
 export function readBump(map: ReadonlyMap<number, number>, ev: { user_id: unknown; up_to_message_id: unknown }, meId: string | null): Map<number, number> {

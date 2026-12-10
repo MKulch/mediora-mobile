@@ -139,13 +139,12 @@ export function ChatInfoScreen({ id }: { id: number | null }) {
           {other?.position ? <AppText variant="body" color="textMuted" style={styles.textCenter}>{other.position}</AppText> : null}
         </View>
 
-        {!external ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Пошук у розмові" onPress={() => router.push('/search?c=' + cid)}
-            style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
-            <Ionicons name="search-outline" size={24} color={c.accentText} />
-            <AppText variant="body" color="accentText" style={styles.fill}>Пошук у розмові</AppText>
-          </Pressable>
-        ) : null}
+        {/* MM-7h9 (Л5): пошук у розмові — і зовнішньому (§5.14.7); cid — відкрита розмова. */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Пошук у розмові" onPress={() => router.push('/search?c=' + cid)}
+          style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md }, pressed ? styles.pressed : null]}>
+          <Ionicons name="search-outline" size={24} color={c.accentText} />
+          <AppText variant="body" color="accentText" style={styles.fill}>Пошук у розмові</AppText>
+        </Pressable>
         {/* MM-7h5 (Л8): медіа, файли, посилання — зовнішньому теж (маршрут відкритий, §5.14.3). */}
         {([
           ['media', 'images-outline', 'Медіа'], ['files', 'document-outline', 'Файли'], ['links', 'link-outline', 'Посилання'],

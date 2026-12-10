@@ -10,7 +10,7 @@ import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet
 import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { useVideoPoster } from '../media/videoPoster';
-import { headsLabel, type Reader } from '../messenger/liveCore';
+import { headsLabel, viewedLabel, type Reader } from '../messenger/liveCore';
 import { attachmentPath, fileKind, isInlineImage, isPlayableVideo, richBody, safeHref, type RichBlock } from '../messenger/richText';
 import {
   clockLabel, fileSize, messageLabel, renderBody, type Attachment, type Message, type ThreadItem,
@@ -36,8 +36,9 @@ const openLink = (href: string) => {
   if (url) Linking.openURL(url).catch(() => {});
 };
 
-export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, onReact, onReactors, highlight, onQuote }: {
-  item: ThreadItem; directKey: number | null; receipt: string | null; heads?: Reader[]; onHeads?(messageId: number): void;
+// MM-7h9 (Л4): viewed — режим count у групі: скільки анонімних читачів дочитали сюди (viewedLabel, без імен і тапу).
+export function Item({ item, directKey, receipt, heads, viewed, onHeads, onLongPress, onReact, onReactors, highlight, onQuote }: {
+  item: ThreadItem; directKey: number | null; receipt: string | null; heads?: Reader[]; viewed?: number; onHeads?(messageId: number): void;
   onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void; highlight?: boolean; onQuote?(id: number): void;
   onReactors?(m: Message, glyph: string): void;
 }) {
@@ -73,7 +74,7 @@ export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, on
   }
   return (
     <Bubble m={m} showAuthor={item.showAuthor} first={item.first} last={item.last}
-      colorKey={directKey ?? m.author.user_id} receipt={receipt} heads={heads} onHeads={onHeads}
+      colorKey={directKey ?? m.author.user_id} receipt={receipt} heads={heads} viewed={viewed} onHeads={onHeads}
       onLongPress={onLongPress} onReact={onReact} onReactors={onReactors} highlight={highlight} onQuote={onQuote} />
   );
 }
@@ -83,9 +84,9 @@ export function Item({ item, directKey, receipt, heads, onHeads, onLongPress, on
 // MM-7h (Л12): довге натискання (бульбашка, фото, відео, файл, посилання) — аркуш дій; тап по пігулці — своя реакція.
 // MM-7h3 (Л8): highlight — тло рядка accentPressed з прозорістю (перехід до повідомлення); тап по цитаті — onQuote(id).
 // MM-7h5 (Л5): довге натискання на пігулку реакції — onReactors (хто поставив); без нього — як було.
-function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads, onLongPress, onReact, onReactors, highlight, onQuote }: {
+function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, viewed, onHeads, onLongPress, onReact, onReactors, highlight, onQuote }: {
   m: Message; showAuthor: boolean; first: boolean; last: boolean; colorKey: number | null; receipt?: string | null;
-  heads?: Reader[]; onHeads?(messageId: number): void; onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
+  heads?: Reader[]; viewed?: number; onHeads?(messageId: number): void; onLongPress?(m: Message): void; onReact?(m: Message, glyph: string): void;
   highlight?: boolean; onQuote?(id: number): void; onReactors?(m: Message, glyph: string): void;
 }) {
   const theme = useTheme();
@@ -192,7 +193,7 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
       </Pressable>
       </View>
       {/* MM-7h8 (Л4): один рядок під бульбашкою — реакції біля неї, «прочитали» справа (як «переглянуто» в Messenger). */}
-      {m.reactions.length > 0 || (heads && heads.length > 0) ? (
+      {m.reactions.length > 0 || (heads && heads.length > 0) || (viewed ?? 0) > 0 ? (
         <View style={[styles.under, indent, { gap: theme.space.sm }, mine ? styles.underMine : styles.stretch]}>
       {m.reactions.length > 0 ? (
         <View style={[styles.wrap, styles.shrink, { gap: theme.space.xs, justifyContent: mine ? 'flex-end' : 'flex-start' }]}>
@@ -215,7 +216,8 @@ function Bubble({ m, showAuthor, first, last, colorKey, receipt, heads, onHeads,
           ))}
         </View>
       ) : null}
-          {heads && heads.length > 0 ? <Heads heads={heads} style={styles.push} onPress={() => onHeads?.(m.id)} /> : null}
+          {heads && heads.length > 0 && onHeads ? <Heads heads={heads} style={styles.push} onPress={() => onHeads(m.id)} /> : null}
+          {viewed !== undefined && viewed > 0 ? <Viewed n={viewed} style={styles.push} /> : null}
         </View>
       ) : null}
       {viewer !== null && media.length > 0 ? (
@@ -245,6 +247,18 @@ function Heads({ heads, style, onPress }: { heads: Reader[]; style: ViewStyle | 
       </View>
       {more > 0 ? <AppText variant="caption" color="textMuted" {...HIDDEN}>{`+${more}`}</AppText> : null}
     </Pressable>
+  );
+}
+
+// MM-7h9 (Л4): режим count — ✓✓ і viewedLabel(n); без аватарів, тапу й аркуша.
+function Viewed({ n, style }: { n: number; style: ViewStyle | null }) {
+  const theme = useTheme();
+  const label = viewedLabel(n);
+  return (
+    <View accessible accessibilityLabel={label} style={[styles.row, style, { gap: theme.space.xs }]}>
+      <Ionicons name="checkmark-done" size={theme.type.caption.fontSize} color={theme.colors.textMuted} {...HIDDEN} />
+      <AppText variant="caption" color="textMuted" {...HIDDEN}>{label}</AppText>
+    </View>
   );
 }
 

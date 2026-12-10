@@ -13,8 +13,8 @@ import { useSession } from '../auth/SessionProvider';
 import { dismissChat } from '../push/tray';
 import { onLive } from './liveBus';
 import {
-  applyLive, applySince, initialSince, liveMessage, parseSincePage, readBump, readerInfo, readMap, receipt as receiptFor,
-  seenHeads, type Reader,
+  applyLive, applySince, initialSince, liveMessage, parseSincePage, readBump, readBumpAnon, readerInfo, readMap, receipt as receiptFor,
+  receiptsMode, seenHeads, type Reader, type Receipts,
   typingAdd, typingDrop, typingLabel, typingNames, typingThrottle, type LiveKind, type Typing,
 } from './liveCore';
 import { actionError, restoreMentions, toggleReaction, wireBody } from './actionsCore';
@@ -81,6 +81,8 @@ type ThreadApi = {
   heads: ReadonlyMap<number, number[]>;
   readers: ReadonlyMap<number, Reader>;
   reads: ReadonlyMap<number, number> | null;
+  // MM-7h9 (Л3): режим «Хто прочитав повідомлення» (§5.14.7); свій — names.
+  receipts: Receipts;
   notifyTyping(draft: string): void;
   // MM-7h (Л5)
   edit(messageId: number, text: string, chosen?: Record<string, string>): Promise<string | null>;
@@ -101,7 +103,7 @@ const REVEAL_LIMIT = 100;
 export function useThread(id: number | null, isGroup = false): ThreadState & ThreadApi {
   const { session, state: auth } = useSession();
   const meId = auth.kind === 'signedIn' ? auth.user.id : null;
-  // MM-7h4 (Л14): зовнішньому read-state закрито (§5.14.3) — без позначок «прочитано» і читачів.
+  // MM-7h9 (Л3): зовнішньому read-state відкрито (§5.14.7) — позначки за режимом відповіді; до неї — none.
   const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const { markReadLocal, reloadQuiet } = useMessenger();
   const [state, setState] = useState<ThreadState>(LOADING);
@@ -117,12 +119,16 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   const inflight = useRef(new Set<string>());
   // MM-7d (Л11)
   const sinceMark = useRef<string | null>(null);
-  const catching = useRef<{ busy: boolean; again: boolean }>({ busy: false, again: false });
+  const catching = useRef<{ busy: boolean; again: boolean; reads: boolean }>({ busy: false, again: false, reads: false });
   const [reads, setReads] = useState<ReadonlyMap<number, number> | null>(null);
   const [readers, setReaders] = useState<ReadonlyMap<number, Reader>>(NO_READERS);
   const readersRef = useRef(readers);
   readersRef.current = readers;
   const readersAt = useRef(0);
+  const readersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [receipts, setReceipts] = useState<Receipts>(external ? 'none' : 'names');
+  const modeRef = useRef(receipts);
+  modeRef.current = receipts;
   const [typing, setTyping] = useState<Typing>(NO_TYPING);
   const [now, setNow] = useState(() => Date.now());
   const typingSentAt = useRef<number | null>(null);
@@ -216,14 +222,11 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
         landAt.current = land;
         setLanding({ key: 'f' + g, id: land });
       })();
-      // «Прочитано» колег — best-effort: збій — без позначок.
-      if (!external) {
-        session.authed((t) => getReadState(t, id)).then((rs) => {
-          if (g !== gen.current) return;
-          setReads(readMap(rs, meId));
-          setReaders(readerInfo(rs, meId));
-        }, () => {});
-      }
+      // «Прочитано» — best-effort: збій чи 403 — без позначок (зовнішній лишається в none).
+      readersAt.current = Date.now();
+      session.authed((t) => getReadState(t, id)).then((rs) => {
+        if (g === gen.current) applyReadsRef.current(rs);
+      }, () => {});
     }, (e: unknown) => {
       if (g !== gen.current) return;
       fetching.current = false;
@@ -231,7 +234,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
       if (cached) return;
       setState({ ...LOADING, status: 'error', error: e instanceof ApiError ? e.code : 'unknown' });
     });
-  }, [id, session, mark, meId, external]);
+  }, [id, session, mark]);
 
   useEffect(() => {
     reload();
@@ -333,25 +336,32 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     // MM-7d: інша розмова — мапи порожні, дочитування й «друкує» — з нуля.
     setReads(null);
     setReaders(NO_READERS);
+    setReceipts(external ? 'none' : 'names');
     readersAt.current = 0;
+    if (readersTimer.current !== null) clearTimeout(readersTimer.current);
+    readersTimer.current = null;
     setTyping(NO_TYPING);
     sinceMark.current = null;
-    catching.current = { busy: false, again: false };
+    catching.current = { busy: false, again: false, reads: false };
     typingSentAt.current = null;
     hold.current = false;
     seenRef.current = 0;
-  }, [id]);
+  }, [id, external]);
+  useEffect(() => () => { if (readersTimer.current !== null) clearTimeout(readersTimer.current); }, []);
 
   // MM-7d (Л11): дочитати зміни через since — один запит у польоті, виклик під час польоту — рівно один повтор.
-  const catchUpRef = useRef<() => void>(() => {});
-  const catchUp = useCallback(() => {
+  // MM-7h9 (Л3): withReads — повернення на передній план і resync: після since ще й read-state (§5.11.5, §5.14.5);
+  // перша сторінка (reload) перечитує read-state сама.
+  const catchUpRef = useRef<(withReads?: boolean) => void>(() => {});
+  const catchUp = useCallback((withReads = false) => {
     if (id === null || stateRef.current.status !== 'ready') return;
-    // Показано кеш без свіжої сторінки: запит у польоті — чекати його; збій — повторити першу сторінку.
-    if (!fresh.current) { if (!fetching.current) reload(); return; }
     const c = catching.current;
+    if (withReads) c.reads = true;
+    // Показано кеш без свіжої сторінки: запит у польоті — чекати його; збій — повторити першу сторінку.
+    if (!fresh.current) { if (!fetching.current) { c.reads = false; reload(); } return; }
     if (c.busy) { c.again = true; return; }
     const since = sinceMark.current;
-    if (since === null) { reload(); return; }
+    if (since === null) { c.reads = false; reload(); return; }
     c.busy = true;
     const g = gen.current;
     const done = () => {
@@ -361,27 +371,52 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     session.authed((t) => getSince(t, id, since)).then((data) => {
       if (g !== gen.current) { c.busy = false; return; }
       const p = parseSincePage(data);
-      if (p.hasMore) { c.busy = false; c.again = false; reload(); return; }
+      if (p.hasMore) { c.busy = false; c.again = false; c.reads = false; reload(); return; }
       if (p.serverTime) sinceMark.current = p.serverTime;
       const next = applySince(stateRef.current.messages, p.changes);
       setState((s) => ({ ...s, messages: applySince(s.messages, p.changes) }));
       if (AppState.currentState === 'active') mark(id, next, stateRef.current.lastReadAtOpen);
+      if (c.reads) { c.reads = false; refreshRef.current(); }
       done();
     }, () => { done(); });
   }, [id, session, reload, mark]);
   catchUpRef.current = catchUp;
 
-  // MM-7f (Л5): подія read від людини, якої немає серед читачів, — тихо перечитати read-state (не частіше разу на 10 с).
+  // MM-7h9 (Л3): відповідь read-state → режим, мапа й читачі. Режим той самий — мапа зливається за максимумом
+  // (подія read у польоті запиту не відкочується); режим змінився (власник перемкнув у вебі) — замінюється.
+  const applyReads = useCallback((rs: unknown) => {
+    const mode = receiptsMode(rs, external);
+    const map = readMap(rs, meId, mode);
+    const same = mode === modeRef.current;
+    modeRef.current = mode;
+    setReceipts(mode);
+    setReads((r) => {
+      if (!same || r === null) return map;
+      const next = new Map(map);
+      for (const [k, v] of r) if (next.has(k) && (next.get(k) ?? 0) < v) next.set(k, v);
+      return next;
+    });
+    setReaders(mode === 'names' ? readerInfo(rs, meId) : NO_READERS);
+  }, [external, meId]);
+  const applyReadsRef = useRef(applyReads);
+  applyReadsRef.current = applyReads;
+
+  // MM-7f (Л5) / MM-7h9 (Л3): тихо перечитати read-state — не частіше разу на 10 с; виклик у вікні — один запит наприкінці.
   const refreshReaders = useCallback(() => {
-    if (external || id === null || Date.now() - readersAt.current < 10000) return;
+    if (id === null) return;
+    const wait = 10000 - (Date.now() - readersAt.current);
+    if (wait > 0) {
+      if (readersTimer.current === null) {
+        readersTimer.current = setTimeout(() => { readersTimer.current = null; refreshRef.current(); }, wait);
+      }
+      return;
+    }
     readersAt.current = Date.now();
     const g = gen.current;
-    if (!external) {
-      session.authed((t) => getReadState(t, id)).then((rs) => {
-        if (g === gen.current) setReaders(readerInfo(rs, meId));
-      }, () => {});
-    }
-  }, [id, session, meId, external]);
+    session.authed((t) => getReadState(t, id)).then((rs) => {
+      if (g === gen.current) applyReadsRef.current(rs);
+    }, () => {});
+  }, [id, session]);
   const refreshRef = useRef(refreshReaders);
   refreshRef.current = refreshReaders;
 
@@ -390,7 +425,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
     if (id === null) return;
     return onLive((ev) => {
       const d = ev.data;
-      if (ev.type === 'resync') { catchUpRef.current(); return; }
+      if (ev.type === 'resync') { catchUpRef.current(true); return; }
       const cid = ev.type === 'subject_activity' ? (d.subject_type === 'conversation' ? d.subject_id : null) : d.conversation_id;
       if (cid !== id) return;
       switch (ev.type) {
@@ -416,8 +451,17 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
           setNow(Date.now());
           return;
         case 'read':
+          // MM-7h9 (Л3): none — ігнор; user_id: null (зовнішній у count) — особиста: анонімний читач, група: перечитати.
+          if (modeRef.current === 'none') return;
+          if (d.user_id === null) {
+            if (modeRef.current !== 'count') return;
+            if (isGroup) refreshRef.current();
+            else setReads((r) => (r === null ? r : readBumpAnon(r, d.up_to_message_id)));
+            return;
+          }
           setReads((r) => (r === null ? r : readBump(r, { user_id: d.user_id, up_to_message_id: d.up_to_message_id }, meId)));
-          if (isGroup && typeof d.user_id === 'number' && String(d.user_id) !== meId && !readersRef.current.has(d.user_id)) refreshRef.current();
+          if (isGroup && modeRef.current === 'names' && typeof d.user_id === 'number' && String(d.user_id) !== meId
+            && !readersRef.current.has(d.user_id)) refreshRef.current();
           return;
         case 'conversation_removed':
           reload();
@@ -432,7 +476,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
 
   // Повернення на передній план — дочитати.
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') catchUpRef.current(); });
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') catchUpRef.current(true); });
     return () => sub.remove();
   }, []);
 
@@ -449,12 +493,12 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
 
   const typingText = useMemo(() => typingLabel(typingNames(typing, now)), [typing, now]);
   const receipt = useMemo(
-    () => (reads === null ? null : receiptFor(state.messages, reads, isGroup)),
-    [reads, state.messages, isGroup],
+    () => (reads === null || receipts === 'none' ? null : receiptFor(state.messages, reads, isGroup)),
+    [reads, state.messages, isGroup, receipts],
   );
   const heads = useMemo(
-    () => (isGroup && reads !== null ? seenHeads(state.messages, reads) : NO_HEADS),
-    [reads, state.messages, isGroup],
+    () => (isGroup && reads !== null && receipts !== 'none' ? seenHeads(state.messages, reads) : NO_HEADS),
+    [reads, state.messages, isGroup, receipts],
   );
 
   // Свій «друкує» — не частіше разу на 3 с і лише з непорожньою чернеткою; best-effort, без повтору.
@@ -622,7 +666,7 @@ export function useThread(id: number | null, isGroup = false): ThreadState & Thr
   }, [id, session, reloadQuiet]);
 
   return {
-    ...state, outgoing, reload, loadOlder, reveal, send, retry, discard, typingText, receipt, heads, readers, reads, notifyTyping,
+    ...state, outgoing, reload, loadOlder, reveal, send, retry, discard, typingText, receipt, heads, readers, reads, receipts, notifyTyping,
     edit, remove, react, markUnread: markUnreadAt, landing, seen,
   };
 }
