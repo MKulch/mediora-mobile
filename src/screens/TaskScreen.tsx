@@ -3,8 +3,9 @@
 // нижня панель — рівно дії, дозволені сервером. Обговорення — MM-9c.
 // MM-9d (Л6, Л12): правка полів на місці — лише під прапорцями картки (card.perms); запити — через t.edit (без автоповтору,
 // після успіху — перечитування картки). Помилка — текст під полем чи в аркуші; успіх — аркуш закривається.
+// MM-9d (Л8, Л9): люди — PeoplePicker (зовнішньому — учасники простору), «Ще» в заголовку — TaskMoreSheet, видалення.
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,9 +16,14 @@ import { fileKind } from '../messenger/richText';
 import { fileSize } from '../messenger/threadCore';
 import { discussionRoute } from '../tasks/discussion';
 import { docIsEmpty, parseDoc, plainBlocks } from '../tasks/richDoc';
-import { CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardFile, type TaskCard } from '../tasks/taskCard';
+import {
+  CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardFile, type CardPerson, type TaskCard,
+} from '../tasks/taskCard';
 import { patchBody } from '../tasks/taskEdit';
-import { patchWorkItem, workItemFileUrl } from '../tasks/tasksApi';
+import {
+  addRole, leaveCollaborator, patchWorkItem, removeRole, setAcceptor, setAssignee, transferAuthor, watchTask, workItemFileUrl,
+  type ExtraRole,
+} from '../tasks/tasksApi';
 import { GROUP_TITLES, dueWords, statusIcon } from '../tasks/tasksCore';
 import type { Person } from '../tasks/tasksCore';
 import { useTaskCard, type EditResult, type TaskCardState } from '../tasks/useTaskCard';
@@ -30,17 +36,24 @@ import { Screen } from '../ui/Screen';
 import { ClientSheet } from './ClientSheet';
 import { DueSheet } from './DueSheet';
 import { FileBadge } from './FileBadge';
+import { PeoplePicker } from './PeoplePicker';
 import { PlanSheet } from './PlanSheet';
 import { RichDocView } from './RichDocView';
 import { SpaceSheet } from './SpaceSheet';
 import { TagsField } from './TagsField';
+import { TaskMoreSheet, askAfter, askDelete, hasMore, type MoreAction } from './TaskMoreSheet';
 import { TaskReturnSheet } from './TaskReturnSheet';
 
 const AVATAR = 24;
 const THUMB = 56;
 const NOTE_MS = 3000;
 
-type Editor = 'due' | 'plan' | 'client' | 'space';
+type Editor = 'due' | 'plan' | 'client' | 'space' | 'assignee' | 'acceptor' | 'collaborator' | 'watcher' | 'transfer' | 'more';
+type Patch = (body: Record<string, unknown>) => Promise<EditResult>;
+
+// Підсумок правки для PeoplePicker: рядок — текст відмови ('' — без тексту), null — успіх (вікно закривається).
+const asText = (r: EditResult): string | null => (r === null || typeof r === 'string' ? r : '');
+const idSet = (list: readonly (CardPerson | null)[]): Set<number> => new Set(list.filter((p): p is CardPerson => p !== null).map((p) => Number(p.id)));
 
 export function TaskScreen({ id }: { id: string | null }) {
   if (!id) {
@@ -99,10 +112,51 @@ function TaskCardView({ id }: { id: string }) {
     else void t.run(a);
   };
   // Правка полів картки — тіло PATCH рівно з полями, що міняються (§5.13.10).
-  const patch = (body: Record<string, unknown>): Promise<EditResult> => t.edit((tk) => patchWorkItem(tk, card.id, body));
+  const patch: Patch = (body) => t.edit((tk) => patchWorkItem(tk, card.id, body));
+  const perms = card.perms;
+  const p = card.people;
+  // Люди зовнішнього — лише учасники простору (без простору — додавати нікого); співробітнику — пошук людей Медіори.
+  const source = t.members ?? undefined;
+  const canPick = !t.external || t.members !== null;
+  const meId = t.meId;
+
+  // Ролі (§5.13.11). Кілька людей — по одному, послідовно; перша відмова — стоп і текст; картку перечитуємо в будь-якому разі.
+  const addPeople = (role: ExtraRole, ids: number[]) =>
+    t.edit(async (tk) => { for (const uid of ids) await addRole(tk, card.id, role, String(uid)); }, { rereadOnError: true }).then(asText);
+  const removePerson = (role: ExtraRole, person: CardPerson) => {
+    void t.edit((tk) => removeRole(tk, card.id, role, person.id)).then((r) => { if (typeof r === 'string' && r !== '') showNote(r); });
+  };
+  const onMore = (a: MoreAction) => {
+    const report = (r: EditResult) => { if (typeof r === 'string' && r !== '') showNote(r); };
+    if (a === 'watch') void t.edit((tk) => watchTask(tk, card.id)).then(report);
+    else if (a === 'unwatch' && meId) void t.edit((tk) => removeRole(tk, card.id, 'watcher', meId)).then(report);
+    else if (a === 'transfer') setEditor('transfer');
+    else if (a === 'leave') {
+      void askAfter('Вийти зі співвиконавців').then((after) => {
+        if (after) void t.edit((tk) => leaveCollaborator(tk, card.id, after)).then(report);
+      });
+    } else if (a === 'delete') {
+      void askDelete().then((yes) => {
+        if (!yes) return;
+        void t.remove().then((r) => {
+          if (r === null) { if (router.canGoBack()) router.back(); else router.replace('/tasks'); }
+          else if (r !== '') showNote(r);
+        });
+      });
+    }
+  };
+  const more = !card.partial && hasMore(perms, card.myRoles);
 
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
+      <Stack.Screen options={{
+        headerRight: more ? () => (
+          <Pressable accessibilityRole="button" accessibilityLabel="Ще" onPress={() => setEditor('more')} hitSlop={theme.space.xs}
+            style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}>
+            <Ionicons name="ellipsis-horizontal" size={22} color={c.accentText} />
+          </Pressable>
+        ) : undefined,
+      }} />
       <ScrollView
         style={styles.fill}
         contentContainerStyle={{ padding: theme.space.lg, gap: theme.space.lg, paddingBottom: theme.space.xl }}
@@ -121,13 +175,17 @@ function TaskCardView({ id }: { id: string }) {
           ) : <ActivityIndicator color={c.accent} />
         ) : (
           <>
-            <Fields card={card} now={now} t={t} patch={patch} open={setEditor} />
+            <Fields card={card} now={now} t={t} patch={patch} open={setEditor} canPick={canPick} />
             <Description card={card} onFail={showNote} />
             {card.checklists.map((cl) => <ChecklistView key={cl.id} cl={cl} />)}
             <Children list={card.children} now={now} />
             <Files list={card.files} taskId={card.id} onFail={showNote} />
-            <People title="Співвиконавці" list={card.people.collaborators} />
-            <People title="Спостерігачі" list={card.people.watchers} />
+            <People title="Співвиконавці" list={p.collaborators} busy={t.editing}
+              onAdd={perms.addCollaborator && canPick ? () => setEditor('collaborator') : undefined}
+              canRemove={(x) => !t.external && (perms.removeOther || x.id === meId)} onRemove={(x) => removePerson('collaborator', x)} />
+            <People title="Спостерігачі" list={p.watchers} busy={t.editing}
+              onAdd={perms.addWatcher && canPick ? () => setEditor('watcher') : undefined}
+              canRemove={(x) => perms.removeOther || x.id === meId || x.removable} onRemove={(x) => removePerson('watcher', x)} />
           </>
         )}
       </ScrollView>
@@ -160,6 +218,33 @@ function TaskCardView({ id }: { id: string }) {
       ) : null}
       {editor === 'space' ? (
         <SpaceSheet current={card.spaceId} busy={t.editing} onSave={patch} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'assignee' && perms.assignee ? (
+        <PeoplePicker title="Відповідальний" single source={source} exclude={idSet([p.assignee])} confirmLabel={() => 'Відповідальний'}
+          onConfirm={(ids) => t.edit((tk) => setAssignee(tk, card.id, String(ids[0]))).then(asText)} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'acceptor' && perms.acceptor ? (
+        <PeoplePicker title="Приймає" single exclude={idSet([p.acceptor])} confirmLabel={() => 'Приймає'}
+          onConfirm={(ids) => t.edit((tk) => setAcceptor(tk, card.id, String(ids[0]))).then(asText)} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'collaborator' && perms.addCollaborator ? (
+        <PeoplePicker title="Співвиконавці" exclude={idSet(p.collaborators)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
+          onConfirm={(ids) => addPeople('collaborator', ids)} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'watcher' && perms.addWatcher ? (
+        <PeoplePicker title="Спостерігачі" source={source} exclude={idSet(p.watchers)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
+          onConfirm={(ids) => addPeople('watcher', ids)} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'transfer' && perms.transferAuthor ? (
+        <PeoplePicker title="Передати постановника" single exclude={idSet([p.author])} confirmLabel={() => 'Передати постановника'}
+          onConfirm={async (ids) => {
+            const after = await askAfter('Передати постановника');
+            if (!after) return '';
+            return asText(await t.edit((tk) => transferAuthor(tk, card.id, String(ids[0]), after)));
+          }} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'more' ? (
+        <TaskMoreSheet perms={perms} myRoles={card.myRoles} onPick={onMore} onClose={() => setEditor((e) => (e === 'more' ? null : e))} />
       ) : null}
     </View>
   );
@@ -356,8 +441,8 @@ function PersonChip({ p }: { p: Person | null }) {
   );
 }
 
-function Fields({ card, now, t, patch, open }: {
-  card: TaskCard; now: Date; t: TaskCardState; patch(body: Record<string, unknown>): Promise<EditResult>; open(e: Editor): void;
+function Fields({ card, now, t, patch, open, canPick }: {
+  card: TaskCard; now: Date; t: TaskCardState; patch: Patch; open(e: Editor): void; canPick: boolean;
 }) {
   const theme = useTheme();
   const p = card.people;
@@ -373,9 +458,11 @@ function Fields({ card, now, t, patch, open }: {
   };
   return (
     <View>
-      <Field label="Відповідальний"><PersonChip p={p.assignee} /></Field>
+      <Field label="Відповідальний" onPress={perms.assignee && canPick ? () => open('assignee') : undefined}><PersonChip p={p.assignee} /></Field>
       <Field label="Поставив"><PersonChip p={p.author} /></Field>
-      {card.needsAcceptance || p.acceptor ? <Field label="Приймає"><PersonChip p={p.acceptor} /></Field> : null}
+      {card.needsAcceptance || p.acceptor || perms.acceptor ? (
+        <Field label="Приймає" onPress={perms.acceptor ? () => open('acceptor') : undefined}><PersonChip p={p.acceptor} /></Field>
+      ) : null}
       <Field label="Термін" onPress={perms.due ? () => open('due') : undefined}><AppText>{day ? day.text : GROUP_TITLES.none}</AppText></Field>
       <Field label="Клієнт" onPress={perms.client ? () => open('client') : undefined}><AppText>{card.clientName ?? '—'}</AppText></Field>
       <Field label="Простір" onPress={perms.space ? () => open('space') : undefined}><AppText>{card.spaceName ?? '—'}</AppText></Field>
@@ -524,13 +611,32 @@ function FileRow({ f, taskId, onFail }: { f: CardFile; taskId: string; onFail(te
   );
 }
 
-function People({ title, list }: { title: string; list: Person[] }) {
+// MM-9d (Л8): «+ Додати» — коли є право; людина — «×» чи довгий тап, коли її можна прибрати (canRemove — з прапорців картки).
+function People({ title, list, busy, onAdd, canRemove, onRemove }: {
+  title: string; list: CardPerson[]; busy: boolean; onAdd?: () => void; canRemove(p: CardPerson): boolean; onRemove(p: CardPerson): void;
+}) {
   const theme = useTheme();
-  if (list.length === 0) return null;
+  if (list.length === 0 && !onAdd) return null;
   return (
     <Section title={title}>
       <View style={[styles.row, styles.wrap, { gap: theme.space.md }]}>
-        {list.map((p) => <PersonChip key={p.id} p={p} />)}
+        {list.map((p) => (canRemove(p) ? (
+          <View key={p.id} style={[styles.row, { gap: theme.space.xs }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={p.name} onLongPress={() => { if (!busy) onRemove(p); }}
+              style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}>
+              <PersonChip p={p} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Прибрати ${p.name}`} disabled={busy} onPress={() => onRemove(p)}
+              style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}>
+              <Ionicons name="close" size={18} color={theme.colors.textMuted} />
+            </Pressable>
+          </View>
+        ) : <PersonChip key={p.id} p={p} />))}
+        {onAdd ? (
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onAdd} style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}>
+            <AppText variant="label" color="accentText">+ Додати</AppText>
+          </Pressable>
+        ) : null}
       </View>
     </Section>
   );

@@ -87,3 +87,38 @@ export function getSpaceMembers(token: string, spaceId: string): Promise<unknown
 export function searchClients(token: string, q: string): Promise<unknown> {
   return request(`${BASE}/clients/search?q=${encodeURIComponent(q)}&excludeArchived=1`, { token });
 }
+
+// MM-9d (Л3, коміт Б): ролі (§5.13.11) — відповідь { roles } без імен (імена — з перечитаної картки).
+// Зовнішньому (Р60) — лише assignee, roles з watcher, DELETE roles/watcher, watch і видалення; решту екран ховає.
+export function setAssignee(token: string, id: string, userId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/assignee`, { method: 'PUT', token, body: { user_id: userId } });
+}
+
+export function setAcceptor(token: string, id: string, userId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/acceptor`, { method: 'PUT', token, body: { user_id: userId } });
+}
+
+export type ExtraRole = 'collaborator' | 'watcher';
+
+export function addRole(token: string, id: string, role: ExtraRole, userId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/roles`, { method: 'POST', token, body: { role, user_id: userId } });
+}
+
+export function removeRole(token: string, id: string, role: ExtraRole, userId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/roles/${role}/${encodeURIComponent(userId)}`, { method: 'DELETE', token });
+}
+
+export type LeaveAfter = 'watch' | 'leave';
+
+export function transferAuthor(token: string, id: string, userId: string, after: LeaveAfter): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/author`, { method: 'PUT', token, body: { user_id: userId, after } });
+}
+
+export function leaveCollaborator(token: string, id: string, after: LeaveAfter): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/leave-collaborator`, { method: 'POST', token, body: { after } });
+}
+
+// Видалення (§5.13.15) — м'яке; відповідь { id, deleted_at }; завдання зникає зі списків.
+export function deleteWorkItem(token: string, id: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}

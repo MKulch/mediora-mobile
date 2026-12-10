@@ -1,7 +1,8 @@
 // MM-9a (Л5): вкладка «Мої завдання» (артборд 1 ескізу): пошук, «Вигляд і фільтри», вкладки за ролями (як веб),
 // групи за терміном, свайп вправо — головна дія статусу (лише де людина має право, canSwipe). Тап по рядку — картка (MM-9b:
 // Pressable gesture-handler усередині ReanimatedSwipeable — прокрутка картку не відкриває);
-// свайп вліво («Термін» / «Ще») — з MM-9d. Рядки — memo без контексту; натискання й скрол — gesture-handler (як Р74).
+// MM-9d (Л11): свайп вліво — «Термін» (DueSheet) і «Ще» (RowMoreSheet), лише де canSwipeDue; запити — через провайдер (editRow).
+// Рядки — memo без контексту; натискання й скрол — gesture-handler (як Р74).
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
@@ -11,6 +12,7 @@ import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from 'reac
 
 import { useMedioraImage } from '../media/useMedioraImage';
 import { badgeText } from '../messenger/messengerCore';
+import { canSwipeDue, patchBody } from '../tasks/taskEdit';
 import { useTasks } from '../tasks/TasksProvider';
 import {
   ACTION_LABELS, SCOPE_LABELS, SORT_LABELS, STATUS_LABELS, canSwipe, clampQ, dueWords, emptyText, groupRows, groupsOn, primaryAction, statusIcon,
@@ -22,12 +24,15 @@ import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { DueSheet } from './DueSheet';
 import { TabHeader } from './TabHeader';
 import { TaskFilters } from './TaskFilters';
+import { RowMoreSheet } from './TaskMoreSheet';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type OnStatus = (row: TaskRow) => void;
 type OnOpen = (id: string) => void;
+type OnRow = (row: TaskRow) => void;
 
 const AVATAR = 32;
 const MINUTE_MS = 60000;
@@ -49,6 +54,12 @@ export function TasksScreen() {
   const [text, setText] = useState(query);
   const [sheet, setSheet] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<DueGroup>>(new Set());
+  const [dueRow, setDueRow] = useState<TaskRow | null>(null);
+  const [moreRow, setMoreRow] = useState<TaskRow | null>(null);
+  const [moreFail, setMoreFail] = useState<string | null>(null);
+  const [rowBusy, setRowBusy] = useState(false);
+  const onDue = useCallback<OnRow>((row) => setDueRow(row), []);
+  const onMore = useCallback<OnRow>((row) => { setMoreFail(null); setMoreRow(row); }, []);
 
   useFocusEffect(useCallback(() => {
     setFocused(true);
@@ -89,8 +100,23 @@ export function TasksScreen() {
   }, []);
 
   const renderRow = useCallback(({ item }: { item: TaskRow }) => (
-    <TaskRowView row={item} now={now} scope={view.scope} swipe={canSwipe(item, view.scope, meId, external)} onStatus={onStatus} onOpen={onOpen} />
-  ), [now, view.scope, meId, external, onStatus, onOpen]);
+    <TaskRowView row={item} now={now} scope={view.scope} swipe={canSwipe(item, view.scope, meId, external)} onStatus={onStatus} onOpen={onOpen}
+      canDue={canSwipeDue(item, meId, external)} onDue={onDue} onMore={onMore} />
+  ), [now, view.scope, meId, external, onStatus, onOpen, onDue, onMore]);
+
+  // Правка зі свайпу — провайдер (editRow): без повтору; 403 — «Немає права на цю зміну.».
+  const editRow = (id: string, body: Record<string, unknown>) => {
+    setRowBusy(true);
+    return latest.current.editRow(id, body).finally(() => setRowBusy(false));
+  };
+  const flipImportant = (row: TaskRow) => {
+    if (rowBusy) return;
+    setMoreFail(null);
+    void editRow(row.id, patchBody('is_important', !row.is_important)).then((r) => {
+      if (r === null) setMoreRow(null);
+      else if (r !== '') setMoreFail(r);
+    });
+  };
 
   const refreshControl = (
     <RefreshControl
@@ -242,6 +268,13 @@ export function TasksScreen() {
           onClose={() => setSheet(false)}
         />
       ) : null}
+      {dueRow ? (
+        <DueSheet title={dueRow.title} dueAt={dueRow.due_at} busy={rowBusy} onSave={(b) => editRow(dueRow.id, b)} onClose={() => setDueRow(null)} />
+      ) : null}
+      {moreRow ? (
+        <RowMoreSheet row={moreRow} fail={moreFail} onOpen={() => { const id = moreRow.id; setMoreRow(null); onOpen(id); }}
+          onImportant={() => flipImportant(moreRow)} onClose={() => setMoreRow(null)} />
+      ) : null}
     </Screen>
   );
 }
@@ -293,8 +326,8 @@ const GroupHeader = memo(function GroupHeader({ group, title, count, open, onTog
   );
 });
 
-const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus, onOpen }: {
-  row: TaskRow; now: Date; scope: Scope; swipe: boolean; onStatus: OnStatus; onOpen: OnOpen;
+const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus, onOpen, canDue, onDue, onMore }: {
+  row: TaskRow; now: Date; scope: Scope; swipe: boolean; onStatus: OnStatus; onOpen: OnOpen; canDue: boolean; onDue: OnRow; onMore: OnRow;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -313,25 +346,40 @@ const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus
   const src = useMedioraImage(who?.avatar_url ?? null);
   const talk = row.unread_count !== null && row.unread_count > 0 ? row.unread_count : 0;
   const label = [statusTitle, row.title, place ?? '', dueText, who?.name ?? ''].filter(Boolean).join('. ');
+  // Вправо (статус) — одразу дія й закрити; вліво — лишаємо відкритим: дві кнопки «Термін» і «Ще».
   const onSwipe = (d: SwipeDirection) => {
+    if (d !== SwipeDirection.RIGHT) return;
     ref.current?.close();
-    if (d === SwipeDirection.RIGHT && action) onStatus(row);
+    if (action) onStatus(row);
   };
+  const side = (fn: OnRow) => { ref.current?.close(); fn(row); };
+  const a11y = [...(action ? [{ name: 'status', label: ACTION_LABELS[action] }] : []), ...(canDue ? [{ name: 'due', label: 'Термін' }, { name: 'more', label: 'Ще' }] : [])];
   const tone = action === 'complete' || action === 'accept' ? c.success : c.accent;
   return (
     <ReanimatedSwipeable
       ref={ref}
-      enabled={action !== null}
+      enabled={action !== null || canDue}
       overshootLeft={false}
       overshootRight={false}
       renderLeftActions={action ? () => <SwipeAction text={ACTION_LABELS[action]} color={tone} /> : undefined}
+      renderRightActions={canDue ? () => (
+        <View style={styles.row}>
+          <SwipeButton text="Термін" color={c.accent} onPress={() => side(onDue)} />
+          <SwipeButton text="Ще" color={c.textMuted} onPress={() => side(onMore)} />
+        </View>
+      ) : undefined}
       onSwipeableOpen={onSwipe}
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityActions={action ? [{ name: 'status', label: ACTION_LABELS[action] }] : undefined}
-        onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'status') onStatus(row); }}
+        accessibilityActions={a11y.length > 0 ? a11y : undefined}
+        onAccessibilityAction={(e) => {
+          const n = e.nativeEvent.actionName;
+          if (n === 'status' && action) onStatus(row);
+          else if (n === 'due' && canDue) onDue(row);
+          else if (n === 'more' && canDue) onMore(row);
+        }}
         onPress={() => onOpen(row.id)}
         style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md, paddingVertical: theme.space.sm, backgroundColor: c.bg }, pressed ? styles.pressed : null]}
       >
@@ -385,6 +433,16 @@ function SwipeAction({ text, color }: { text: string; color: string }) {
   );
 }
 
+function SwipeButton({ text, color, onPress }: { text: string; color: string; onPress(): void }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={({ pressed }) => [styles.swipeBtn, { backgroundColor: color, paddingHorizontal: theme.space.md }, pressed ? styles.pressed : null]}>
+      <AppText variant="label" color="onAccent">{text}</AppText>
+    </Pressable>
+  );
+}
+
 // Роздільник — сталий компонент.
 const Sep = memo(function Sep() {
   const theme = useTheme();
@@ -422,5 +480,6 @@ const styles = StyleSheet.create({
   side: { alignItems: 'center', minWidth: AVATAR },
   sep: { height: StyleSheet.hairlineWidth },
   swipe: { justifyContent: 'center', minWidth: 96, alignItems: 'center' },
+  swipeBtn: { justifyContent: 'center', alignItems: 'center', minWidth: 80, alignSelf: 'stretch' },
   pressed: { opacity: 0.6 },
 });

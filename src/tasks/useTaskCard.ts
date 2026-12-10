@@ -13,10 +13,10 @@ import { useSession } from '../auth/SessionProvider';
 import { emitLive, onLive } from '../messenger/liveBus';
 import { watchRoom } from '../messenger/liveRooms';
 import { postReadSubject } from '../notifications/notifyApi';
-import { getWorkItem, postWorkItemStatus } from './tasksApi';
+import { deleteWorkItem, getSpaceMembers, getWorkItem, postWorkItemStatus } from './tasksApi';
 import { STATUS_TITLES, obj, str } from './tasksCore';
 import { cardError, cardFromRow, getCard, parseCard, putCard, type CardAction, type TaskCard } from './taskCard';
-import { editError, moveFingerprint } from './taskEdit';
+import { editError, filterByName, moveFingerprint, parseMembers, type Member } from './taskEdit';
 import { useTasks } from './TasksProvider';
 
 const MSG_MS = 3000;
@@ -38,6 +38,10 @@ export type TaskCardState = {
   run(action: CardAction, comment?: string): Promise<string | null>;
   editing: boolean;
   edit(fn: (token: string) => Promise<unknown>, opts?: EditOpts): Promise<EditResult>;
+  // MM-9d (Л9): «Видалити завдання» — без повтору; успіх — рядок геть зі списку (екран сам іде назад).
+  remove(): Promise<string | null>;
+  // MM-9d (Л8): кандидати зовнішнього — учасники простору завдання (раз на простір, фільтр за іменем на телефоні); інакше null.
+  members: ((q: string) => Promise<Member[]>) | null;
   external: boolean;
   meId: string | null;
 };
@@ -233,8 +237,41 @@ export function useTaskCard(id: string): TaskCardState {
     }
   }, [id, session, load, showMsg]);
 
+  const remove = useCallback(async (): Promise<string | null> => {
+    if (editingRef.current || !signedInRef.current) return '';
+    editingRef.current = true;
+    setEditing(true);
+    const forId = id;
+    try {
+      await session.authed((t) => deleteWorkItem(t, forId));
+      tasksRef.current.dropRow(forId);
+      return null;
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null;
+      const st = e instanceof ApiError ? e.status : null;
+      return editError(code, st);
+    } finally {
+      editingRef.current = false;
+      if (alive.current) setEditing(false);
+    }
+  }, [id, session]);
+
+  const spaceId = card?.spaceId ?? null;
+  const memberCache = useRef<{ spaceId: string; list: Member[] } | null>(null);
+  const members = useCallback(async (q: string): Promise<Member[]> => {
+    if (!spaceId) return [];
+    const kept = memberCache.current;
+    let list = kept && kept.spaceId === spaceId ? kept.list : null;
+    if (!list) {
+      list = parseMembers(await session.authed((t) => getSpaceMembers(t, spaceId)), tasks.meId);
+      memberCache.current = { spaceId, list };
+    }
+    return filterByName(list, q);
+  }, [spaceId, session, tasks.meId]);
+
   return {
-    card, loading, error, notFound, busy, msg, refresh, run: runAction, editing, edit,
+    card, loading, error, notFound, busy, msg, refresh, run: runAction, editing, edit, remove,
+    members: tasks.external && spaceId ? members : null,
     external: tasks.external, meId: tasks.meId,
   };
 }

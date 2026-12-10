@@ -1020,10 +1020,12 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('TasksScreen.tsx: «зараз» — раз на хвилину', ts.includes('const MINUTE_MS = 60000;') && ts.includes('setInterval(() => setNow(new Date()), MINUTE_MS)')
     && ts.includes('clearInterval(h);') && !ts.includes('const now = new Date()'));
   check('TasksScreen.tsx: свайп — ReanimatedSwipeable, лише доведений до кінця', ts.includes("from 'react-native-gesture-handler/ReanimatedSwipeable'")
-    && ts.includes('onSwipeableOpen={onSwipe}') && !ts.includes('onSwipeableWillOpen') && !ts.includes('renderRightActions'));
+    && ts.includes('onSwipeableOpen={onSwipe}') && !ts.includes('onSwipeableWillOpen'));
+  // MM-9d (Л11): свайп вліво — renderRightActions лише під canDue (canSwipeDue); статус вправо — без змін.
   check('TasksScreen.tsx: свайп — лише canSwipe', ts.includes('swipe={canSwipe(item, view.scope, meId, external)}') && ts.includes('const action = swipe ? primaryAction(row.status) : null;')
-    && ts.includes('enabled={action !== null}'));
-  check('TasksScreen.tsx: дія для читача екрана', ts.includes("accessibilityActions={action ? [{ name: 'status', label: ACTION_LABELS[action] }] : undefined}"));
+    && ts.includes('enabled={action !== null || canDue}'));
+  check('TasksScreen.tsx: дія для читача екрана', ts.includes("...(action ? [{ name: 'status', label: ACTION_LABELS[action] }] : [])")
+    && ts.includes('accessibilityActions={a11y.length > 0 ? a11y : undefined}'));
   // MM-9b (Л9): тап по рядку — картка; Pressable gesture-handler усередині ReanimatedSwipeable (прокрутка не відкриває).
   const swAt = rowBody.indexOf('<ReanimatedSwipeable');
   const prAt = rowBody.indexOf('<Pressable');
@@ -1067,8 +1069,9 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   const routes = [...ta.matchAll(/\/work-items[^'`?]*/g)].map((m) => m[0].replace(/\$\{inline $/, ''));
   // MM-9b (Л2): + картка й файли завдання; ⛔ PATCH, ролі, чек-листи, завантаження, історія, TimeWork, обговорення.
   // MM-9c (Л7): + обговорення — discussion, messages, watch, mention-candidates, файли повідомлень.
-  // MM-9d (Л3): + PATCH картки (той самий шлях), теги (підказки, додати, прибрати) — 14 входжень; частина Б — ролі й видалення.
-  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 14 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9d (Л3): + PATCH картки (той самий шлях), теги (підказки, додати, прибрати), ролі (assignee, acceptor, roles ×2, author,
+  // leave-collaborator), DELETE картки (той самий шлях) — 21 входження.
+  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 21 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
@@ -1373,6 +1376,80 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const guarded = x.split('if (__DEV__) console.log(').length - 1;
     check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
     check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
+  }
+}
+
+// MM-9d, частина Б (Л3, Л8–Л13, Л16): люди, «Ще», видалення, свайп вліво.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '');
+  const tk = noComments(read('src/screens/TaskScreen.tsx'));
+  const ms = read('src/screens/TaskMoreSheet.tsx');
+  const ts = read('src/screens/TasksScreen.tsx');
+  const pp = read('src/screens/PeoplePicker.tsx');
+  const ta = read('src/tasks/tasksApi.ts');
+  const tp = read('src/tasks/TasksProvider.tsx');
+  const hook = read('src/tasks/useTaskCard.ts');
+  check('TaskMoreSheet.tsx на місці', SCREENS.includes('TaskMoreSheet.tsx'));
+  // Л8, Л12: люди — під perms.*.
+  for (const g of ["onPress={perms.assignee && canPick ? () => open('assignee') : undefined}", "onPress={perms.acceptor ? () => open('acceptor') : undefined}",
+    "onAdd={perms.addCollaborator && canPick ? () => setEditor('collaborator') : undefined}", "onAdd={perms.addWatcher && canPick ? () => setEditor('watcher') : undefined}",
+    "{editor === 'assignee' && perms.assignee ? (", "{editor === 'acceptor' && perms.acceptor ? (", "{editor === 'transfer' && perms.transferAuthor ? (",
+    "{editor === 'collaborator' && perms.addCollaborator ? (", "{editor === 'watcher' && perms.addWatcher ? ("]) {
+    check(`TaskScreen.tsx: люди під ${g}`, tk.includes(g));
+  }
+  check('TaskScreen.tsx: прибрати співвиконавця — не зовнішньому', tk.includes('canRemove={(x) => !t.external && (perms.removeOther || x.id === meId)}'));
+  check('TaskScreen.tsx: прибрати спостерігача — removeOther, я або removable', tk.includes('canRemove={(x) => perms.removeOther || x.id === meId || x.removable}'));
+  check('TaskScreen.tsx: зовнішній — кандидати з простору (source)', tk.includes('const source = t.members ?? undefined;') && tk.includes('const canPick = !t.external || t.members !== null;'));
+  check('TaskScreen.tsx: співвиконавців і приймаючого — без source (зовнішньому закрито)', !/title="Співвиконавці" source=|title="Приймає" single source=/.test(tk));
+  check('TaskScreen.tsx: кілька людей — по одному, послідовно', tk.includes('for (const uid of ids) await addRole(tk, card.id, role, String(uid));'));
+  check('TaskScreen.tsx: «Ще» — у заголовку, лише коли є пункт', tk.includes('headerRight: more ? () => (') && tk.includes('accessibilityLabel="Ще"')
+    && tk.includes('name="ellipsis-horizontal"') && tk.includes('const more = !card.partial && hasMore(perms, card.myRoles);'));
+  check('TaskScreen.tsx: «Перестати стежити» — removeRole(…, watcher, meId)', tk.includes("removeRole(tk, card.id, 'watcher', meId)"));
+  check('TaskScreen.tsx: видалення — askDelete, remove, назад', tk.includes('void askDelete().then((yes) => {') && tk.includes('void t.remove().then((r) => {'));
+  check('TaskScreen.tsx: без прямих викликів API', !/session\.authed|request\(/.test(tk));
+  // Л9: пункти «Ще» — лише з правом.
+  const msCode = noComments(ms);
+  check('TaskMoreSheet.tsx: «Видалити завдання» лише під perms.delete', msCode.split('Видалити завдання"').length - 1 === 1
+    && msCode.includes('{perms.delete ? <Item label="Видалити завдання" danger'));
+  check('TaskMoreSheet.tsx: «Передати постановника» — perms.transferAuthor', msCode.includes('{perms.transferAuthor ? <Item label="Передати постановника"'));
+  check('TaskMoreSheet.tsx: «Вийти зі співвиконавців» — perms.leaveCollaborator', msCode.includes('{perms.leaveCollaborator ? <Item label="Вийти зі співвиконавців"'));
+  check('TaskMoreSheet.tsx: «Стежити» — без ролей, «Перестати стежити» — спостерігач', msCode.includes('{myRoles.length === 0 ? <Item label="Стежити"')
+    && msCode.includes("{myRoles.includes('watcher') ? <Item label=\"Перестати стежити\""));
+  check('TaskMoreSheet.tsx: Modal + scrim', ms.includes('<Modal') && ms.includes('c.scrim'));
+  // Л11: свайп вліво — під canSwipeDue; «Термін» → DueSheet, «Ще» → RowMoreSheet; запит — через провайдер.
+  check('TasksScreen.tsx: renderRightActions під canSwipeDue', ts.includes('renderRightActions={canDue ? () => (') && ts.includes('canDue={canSwipeDue(item, meId, external)}')
+    && ts.split('renderRightActions').length - 1 === 1);
+  check('TasksScreen.tsx: вліво — не статус (вправо — без змін)', ts.includes('if (d !== SwipeDirection.RIGHT) return;') && ts.includes('if (action) onStatus(row);'));
+  check('TasksScreen.tsx: «Термін» і «Ще» — дії для читача екрана', ts.includes("{ name: 'due', label: 'Термін' }, { name: 'more', label: 'Ще' }"));
+  check('TasksScreen.tsx: DueSheet і RowMoreSheet', ts.includes('<DueSheet title={dueRow.title}') && ts.includes('<RowMoreSheet row={moreRow}'));
+  check('TasksScreen.tsx: правка — latest.current.editRow', ts.includes('latest.current.editRow(id, body)'));
+  check('TasksProvider.tsx: editRow — без повтору, рядок — noteCard', tp.includes("if (!signedInRef.current || busy.current.has(id)) return '';") && tp.includes('noteCard(card);'));
+  check('TasksProvider.tsx: dropRow — геть зі списку', tp.includes('setItems((cur) => (cur ? cur.filter((r) => r.id !== id) : cur));'));
+  check('useTaskCard.ts: remove → dropRow', hook.includes('tasksRef.current.dropRow(forId);'));
+  // Л8: PeoplePicker — source необов'язковий; без нього — searchUsers, як було.
+  check('PeoplePicker.tsx: source?: необов\'язковий', pp.includes('source?: (q: string) => Promise<FoundUser[]>;')
+    && pp.includes('const find = source ? source(text) : session.authed((t) => searchUsers(t, text))'));
+  // Л3, Л10: маршрути ролей і видалення — лише в tasksApi.ts; DELETE /work-items — лише там.
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  for (const x of ['/assignee', '/acceptor', '/roles', '/author', '/leave-collaborator', '/members']) {
+    const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
+    check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
+  }
+  check('tasksApi.ts: DELETE — теги, ролі, картка (3)', ta.split("method: 'DELETE'").length - 1 === 3);
+  const delWhere = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && /method: 'DELETE'/.test(read('src/' + f)) && read('src/' + f).includes('work-items'));
+  check(`src: DELETE для /work-items/ — лише в tasksApi.ts (${delWhere.join(',')})`, delWhere.length === 0);
+  check('tasksApi.ts: роль у шляху — лише collaborator | watcher', ta.includes("export type ExtraRole = 'collaborator' | 'watcher';"));
+  // Л16: тексти дослівно.
+  const ui = tk + ms + ts;
+  for (const x of ['>+ Додати<', '`Прибрати ${p.name}`', '"Ще"', '"Стежити"', '"Перестати стежити"', '"Вийти зі співвиконавців"', '"Передати постановника"',
+    "'Стати спостерігачем'", "'Вийти із завдання'", '"Видалити завдання"', "'Видалити завдання?'", "'Завдання зникне зі списків. Обговорення лишиться.'",
+    "'Видалити'", '"Відкрити"', "'Позначити важливим'", "'Зняти позначку важливого'", '"Термін"', 'title="Відповідальний"', 'title="Приймає"']) {
+    check(`9d Б: текст ${x}`, ui.includes(x));
+  }
+  for (const [f, x] of Object.entries({ 'TaskMoreSheet.tsx': ms, 'TasksProvider.tsx': tp, 'useTaskCard.ts': hook })) {
+    const all = x.split('console.').length - 1;
+    const guarded = x.split('if (__DEV__) console.log(').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
   }
 }
 

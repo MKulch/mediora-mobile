@@ -22,7 +22,8 @@ type Found = { status: 'short' } | { status: 'loading' } | { status: 'ready'; us
 
 // MM-7h3 (Л2): single — тап по людині одразу onConfirm([id], [u]) (без вибору й кнопки; поки запит іде — інші тапи
 // ігноруються); lead — рядок між полем і результатами; другий аргумент onConfirm — вибрані в порядку вибору.
-export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose, single = false, lead }: {
+// MM-9d (Л8): source — інше джерело кандидатів (учасники простору зовнішнього), від 0 знаків; без нього — searchUsers, як було.
+export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose, single = false, lead, source }: {
   title: string;
   exclude: ReadonlySet<number>;
   confirmLabel(n: number): string;
@@ -30,6 +31,7 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
   onClose(): void;
   single?: boolean;
   lead?: ReactNode;
+  source?: (q: string) => Promise<FoundUser[]>;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -47,14 +49,15 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
   useEffect(() => {
     const my = ++seq.current;
     const text = q.trim();
-    if (text.length < 2) {
+    if (!source && text.length < 2) {
       setFound({ status: 'short' });
       return undefined;
     }
     setFound({ status: 'loading' });
     const h = setTimeout(() => {
-      session.authed((t) => searchUsers(t, text)).then((raw) => {
-        if (my === seq.current) setFound({ status: 'ready', users: parseUsers(raw, meId) });
+      const find = source ? source(text) : session.authed((t) => searchUsers(t, text)).then((raw) => parseUsers(raw, meId));
+      find.then((users) => {
+        if (my === seq.current) setFound({ status: 'ready', users });
       }, (e: unknown) => {
         if (my !== seq.current) return;
         const code = e instanceof ApiError ? e.code : 'unknown';
@@ -62,7 +65,7 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
       });
     }, PAUSE);
     return () => clearTimeout(h);
-  }, [q, session, meId]);
+  }, [q, session, meId, source]);
 
   const [opening, setOpening] = useState<number | null>(null);
   const toggle = (u: FoundUser) => {

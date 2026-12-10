@@ -10,8 +10,9 @@ import { ApiError } from '../api/http';
 import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { onLive } from '../messenger/liveBus';
-import { clearCards, patchRow, type TaskCard } from './taskCard';
-import { getWorkItems, getWorkItemsUnread, postWorkItemStatus } from './tasksApi';
+import { clearCards, parseCard, patchRow, putCard, type TaskCard } from './taskCard';
+import { editError } from './taskEdit';
+import { getWorkItem, getWorkItems, getWorkItemsUnread, patchWorkItem, postWorkItemStatus } from './tasksApi';
 import {
   applyStatus, canSwipe, defaultScope, filterCount, keepRow, mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView,
   primaryAction, queryFor, scopesFor, statusError, DEFAULT_VIEW, NO_FILTERS, TASKS_LIVE_TYPES,
@@ -57,6 +58,10 @@ type Ctx = {
   rowById(id: string): TaskRow | null;
   noteCard(card: TaskCard): void;
   refreshCounts(): void;
+  // MM-9d (Л9, Л11): правка зі свайпу списку (термін, «важливе») — без повтору; рядок — тим самим тихим шляхом (noteCard);
+  // видалене завдання — геть зі списку. Підсумок editRow: null — успіх, рядок — відмова ('' — попередня дія ще йде).
+  editRow(id: string, body: Record<string, unknown>): Promise<string | null>;
+  dropRow(id: string): void;
 };
 
 const TasksContext = createContext<Ctx | null>(null);
@@ -416,13 +421,44 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const refreshCounts = useCallback(() => { void loadCounts(true); }, [loadCounts]);
 
+  const editRow = useCallback(async (id: string, body: Record<string, unknown>): Promise<string | null> => {
+    if (!signedInRef.current || busy.current.has(id)) return '';
+    busy.current.add(id);
+    try {
+      await session.authed((t) => patchWorkItem(t, id, body));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null;
+      const st = e instanceof ApiError ? e.status : null;
+      busy.current.delete(id);
+      if (code === 'concurrent_update') void loadList('quiet');
+      return editError(code, st, { message: e instanceof ApiError && e.message !== e.code ? e.message : null });
+    }
+    try {
+      const card = parseCard(await session.authed((t) => getWorkItem(t, id)), externalRef.current);
+      if (card && card.id === id) {
+        putCard(id, card);
+        noteCard(card);
+      }
+    } catch {
+      void loadList('quiet');
+    } finally {
+      busy.current.delete(id);
+    }
+    return null;
+  }, [session, noteCard, loadList]);
+
+  const dropRow = useCallback((id: string) => {
+    setItems((cur) => (cur ? cur.filter((r) => r.id !== id) : cur));
+    void loadCounts(true);
+  }, [loadCounts]);
+
   const filtersOn = filterCount(filters, external);
   const value = useMemo<Ctx>(() => ({
     external, meId, unread, scopes, view, query, filters, filtersOn, items, hasMore, loading, loadingMore, error,
     clients: choices.clients, tags: choices.tags, actionMsg,
-    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus, rowById, noteCard, refreshCounts,
+    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus, rowById, noteCard, refreshCounts, editRow, dropRow,
   }), [external, meId, unread, scopes, view, query, filters, filtersOn, items, hasMore, loading, loadingMore, error, choices, actionMsg,
-    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus, rowById, noteCard, refreshCounts]);
+    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus, rowById, noteCard, refreshCounts, editRow, dropRow]);
   return <TasksContext.Provider value={value}>{children}</TasksContext.Provider>;
 }
 
