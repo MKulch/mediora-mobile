@@ -14,7 +14,7 @@ import { clearCards, patchRow, type TaskCard } from './taskCard';
 import { getWorkItems, getWorkItemsUnread, postWorkItemStatus } from './tasksApi';
 import {
   applyStatus, canSwipe, defaultScope, filterCount, keepRow, mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView,
-  primaryAction, queryFor, scopesFor, statusError, DEFAULT_VIEW, NO_FILTERS,
+  primaryAction, queryFor, scopesFor, statusError, DEFAULT_VIEW, NO_FILTERS, TASKS_LIVE_TYPES,
   type Choice, type Filters, type Scope, type TaskRow, type TasksView, type Unread,
 } from './tasksCore';
 
@@ -28,7 +28,6 @@ const LIVE_LIST_MS = 2000;
 const PAGE = 50;
 const MAX_PAGE = 200;
 const ACTION_MSG_MS = 3000;
-const LIVE_TYPES = new Set(['notification', 'attention_changed', 'work_item_read', 'resync']);
 
 type Ctx = {
   external: boolean;
@@ -262,7 +261,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!signedIn) return;
     return onLive((ev) => {
-      if (!LIVE_TYPES.has(ev.type)) return;
+      if (!TASKS_LIVE_TYPES.has(ev.type)) return;
       if (!liveCountsTimer.current) {
         liveCountsTimer.current = setTimeout(() => {
           liveCountsTimer.current = null;

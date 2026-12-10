@@ -2,7 +2,7 @@
 import {
   ACTION_LABELS, EMPTY_TEXTS, GROUP_TITLES, NO_FILTERS, SCOPE_LABELS, SORT_LABELS, STATUS_LABELS, STATUS_TITLES,
   applyStatus, canSwipe, clampQ, defaultScope, dueGroup, dueWords, emptyText, filterCount, groupRows, groupsOn, keepRow, listQueryString,
-  mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView, primaryAction, queryFor, scopesFor, statusError, statusIcon,
+  TASKS_LIVE_TYPES, mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView, primaryAction, queryFor, scopesFor, statusError, statusIcon,
   type ListQuery, type TaskRow,
 } from '../src/tasks/tasksCore.ts';
 
@@ -223,6 +223,12 @@ check('statusIcon: пʼять статусів', statusIcon('new').name === 'ell
   && statusIcon('in_acceptance').name === 'radio-button-on' && statusIcon('done').name === 'checkmark-circle' && statusIcon('deferred').name === 'pause-circle-outline');
 check('statusIcon: кольори', statusIcon('done').color === 'success' && statusIcon('in_progress').color === 'warning' && statusIcon('in_acceptance').color === 'accentText');
 check('statusIcon: невідомий → як new', statusIcon('weird').name === 'ellipse-outline' && statusIcon('weird').color === 'textMuted');
+
+// MM-9c (Л4): події, що оновлюють список, — з work_item_message (бульбашка обговорення наживо).
+for (const t of ['notification', 'attention_changed', 'work_item_read', 'resync', 'work_item_message']) {
+  check('TASKS_LIVE_TYPES: ' + t, TASKS_LIVE_TYPES.has(t));
+}
+check('TASKS_LIVE_TYPES: message (чат) — ні', !TASKS_LIVE_TYPES.has('message'));
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

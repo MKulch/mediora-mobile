@@ -1075,7 +1075,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('TasksProvider.tsx: запит — лише через queryFor', tp.split('getWorkItems(t, q)').length - 1 === 2 && tp.split('queryFor(').length - 1 === 2);
   check('TasksProvider.tsx: ключ mediora.tasksView', tp.includes("export const VIEW_KEY = 'mediora.tasksView';"));
   check('TasksProvider.tsx: межі 30 с / 500 мс / 2 с', tp.includes('const COUNTS_MS = 30000;') && tp.includes('const LIVE_COUNTS_MS = 500;') && tp.includes('const LIVE_LIST_MS = 2000;'));
-  check('TasksProvider.tsx: події потоку', tp.includes("new Set(['notification', 'attention_changed', 'work_item_read', 'resync'])"));
+  // MM-9c (Л4): набір перенесено в tasksCore.ts (TASKS_LIVE_TYPES) і доповнено work_item_message.
+  check('TasksProvider.tsx: події потоку', read('src/tasks/tasksCore.ts').includes("new Set(['notification', 'attention_changed', 'work_item_read', 'resync', 'work_item_message'])"));
   check('TasksProvider.tsx: свайп — canSwipe і без повтору', tp.includes('!canSwipe(row, viewRef.current.scope, meRef.current, externalRef.current)')
     && tp.includes('if (busy.current.has(row.id)) return;'));
   check('TasksProvider.tsx: пошук і фільтри не зберігаються', tp.split('AsyncStorage.setItem(').length - 1 === 1 && tp.includes('AsyncStorage.setItem(VIEW_KEY, JSON.stringify(v))'));
@@ -1196,6 +1197,18 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   for (const [f, x] of Object.entries({ 'src/messenger/liveRooms.ts': lr })) {
     check(`${f}: без console.log`, !x.includes('console.'));
   }
+}
+
+// MM-9c, частина А (Л2, Л3): клавіатура на Android з нижньою смугою; чипи вкладок — з проміжком під пошуком.
+{
+  const ts = read('src/screens/TasksScreen.tsx');
+  check('TasksScreen.tsx: ряд чипів — marginTop під пошуком', ts.includes('style={[styles.grow0, { marginTop: theme.space.sm }]}'));
+  const kb = read('src/ui/useKeyboardInset.ts');
+  check('useKeyboardInset.ts: keyboardPad і useSafeAreaInsets', kb.includes('keyboardPad(Platform.OS, height, bottom)') && kb.includes('useSafeAreaInsets().bottom'));
+  check('useKeyboardInset.ts: console.log лише під __DEV__', kb.split('console.log').length === 2 && kb.includes("if (__DEV__ && enabled && height > 0) console.log('[kb]'"));
+  check('useKeyboardInset.ts: без KeyboardAvoidingView', !kb.includes('KeyboardAvoidingView'));
+  const tp = read('src/tasks/TasksProvider.tsx');
+  check('TasksProvider.tsx: набір подій — TASKS_LIVE_TYPES з ядра', tp.includes('TASKS_LIVE_TYPES.has(ev.type)') && !tp.includes('const LIVE_TYPES'));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

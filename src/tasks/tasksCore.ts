@@ -59,6 +59,9 @@ export type Filters = {
 };
 export const NO_FILTERS: Filters = { client: null, tag: null, assignee: null, signal: false };
 
+// MM-9c (Л4): події потоку, що оновлюють список і лічильники; work_item_message — бульбашка обговорення в рядку наживо.
+export const TASKS_LIVE_TYPES: ReadonlySet<string> = new Set(['notification', 'attention_changed', 'work_item_read', 'resync', 'work_item_message']);
+
 const SCOPES: readonly Scope[] = ['doing', 'mine', 'assigned', 'accepting', 'helping', 'watching', 'managing', 'all'];
 const EXTERNAL_SCOPES: readonly Scope[] = ['mine', 'assigned', 'accepting', 'watching', 'all'];
 const STATUSES: readonly StatusFilter[] = ['open', 'new', 'in_progress', 'in_acceptance', 'deferred', 'done', 'all'];

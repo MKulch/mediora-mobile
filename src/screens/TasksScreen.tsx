@@ -202,7 +202,7 @@ export function TasksScreen() {
           </Pressable>
         </View>
       </TabHeader>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.grow0}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.grow0, { marginTop: theme.space.sm }]}
         contentContainerStyle={{ gap: theme.space.xs, paddingBottom: theme.space.xs }}>
         <View accessibilityRole="tablist" style={[styles.row, { gap: theme.space.xs }]}>
           {scopes.map((s) => (
