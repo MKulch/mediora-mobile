@@ -7,18 +7,24 @@ export type Perms = {
   title: boolean; due: boolean; plan: boolean; important: boolean; acceptance: boolean; client: boolean; space: boolean; tags: boolean;
   assignee: boolean; acceptor: boolean; addCollaborator: boolean; addWatcher: boolean; removeOther: boolean;
   transferAuthor: boolean; leaveCollaborator: boolean; delete: boolean;
+  // MM-9e (Л5): чек-листи (усе), відмітка пункту, додати файл, батьківське, «Історія».
+  checklist: boolean; tick: boolean; attach: boolean; parent: boolean; history: boolean;
 };
 
 export const NO_PERMS: Perms = {
   title: false, due: false, plan: false, important: false, acceptance: false, client: false, space: false, tags: false,
   assignee: false, acceptor: false, addCollaborator: false, addWatcher: false, removeOther: false,
   transferAuthor: false, leaveCollaborator: false, delete: false,
+  checklist: false, tick: false, attach: false, parent: false, history: false,
 };
 
 export function parsePerms(data: unknown, external: boolean): Perms {
   const o = obj(data) ?? {};
   const on = (k: string): boolean => o[k] === true;
   if (external) {
+    // MM-9e (Л5, Л11): зовнішньому — лише чек-листи (постановник can_checklist, постановник чи відповідальний can_edit_checklist;
+    // can_tick — лише відмітка). Файли, батьківське, історія — закрито (§5.14.3), хоч би що прийшло в даних.
+    const checklist = on('can_checklist') || on('can_edit_checklist');
     return {
       ...NO_PERMS,
       title: on('can_edit'),
@@ -27,13 +33,17 @@ export function parsePerms(data: unknown, external: boolean): Perms {
       assignee: on('can_change_assignee'),
       addWatcher: on('can_add_watcher'),
       delete: on('can_delete'),
+      checklist,
+      tick: checklist || on('can_tick'),
     };
   }
   const edit = on('can_edit');
+  const checklist = on('can_checklist');
   return {
     title: edit, due: edit, plan: edit, important: edit, acceptance: edit, client: edit, space: edit, tags: edit,
     assignee: edit, acceptor: on('can_set_acceptor'), addCollaborator: edit, addWatcher: edit, removeOther: edit,
     transferAuthor: on('can_transfer_author'), leaveCollaborator: on('can_leave_collaborator'), delete: on('can_delete'),
+    checklist, tick: checklist, attach: on('can_attach'), parent: edit, history: true,
   };
 }
 
@@ -157,6 +167,10 @@ const EDIT_TEXTS: Record<string, string> = {
   others_wrote: 'В обговоренні вже писали — видалити не можна.',
   concurrent_update: 'Завдання щойно змінили — картку оновлено.',
   not_found: 'Завдання не знайдено або тобі його не видно.',
+  // MM-9e (Л13): чек-листи (§5.13.12). client_key_conflict, bad_client_key, bad_sort_order, bad_needs_acceptance — загальний текст.
+  bad_checklist_title: 'Назва — від 1 до 500 знаків.',
+  checklist_not_found: 'Цей чек-лист уже видалено.',
+  checklist_item_not_found: 'Цей пункт уже видалено.',
 };
 export const EDIT_FALLBACK = 'Не вдалося зберегти. Спробуй ще раз.';
 export const NO_LINK = "Немає зв'язку з Медіорою.";

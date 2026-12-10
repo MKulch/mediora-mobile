@@ -44,6 +44,9 @@ export type TaskCardState = {
   members: ((q: string) => Promise<Member[]>) | null;
   external: boolean;
   meId: string | null;
+  // MM-9e (Л3): частина картки з відповіді дії (чек-листи, файли) — у картку одразу, без GET; тихе перечитування.
+  patchCard(fn: (c: TaskCard) => TaskCard): void;
+  reload(): Promise<void>;
 };
 
 export function useTaskCard(id: string): TaskCardState {
@@ -269,9 +272,21 @@ export function useTaskCard(id: string): TaskCardState {
     return filterByName(list, q);
   }, [spaceId, session, tasks.meId]);
 
+  // MM-9e (Л3): той самий шлях, що load: пам'ять карток, стан, рядок списку (noteCard).
+  const patchCard = useCallback((fn: (c: TaskCard) => TaskCard) => {
+    const cur = cardRef.current;
+    if (!alive.current || !cur || cur.partial || cur.id !== idRef.current) return;
+    const next = fn(cur);
+    cardRef.current = next;
+    putCard(next.id, next);
+    setCard(next);
+    tasksRef.current.noteCard(next);
+  }, []);
+  const reload = useCallback(async () => { await load('quiet'); }, [load]);
+
   return {
     card, loading, error, notFound, busy, msg, refresh, run: runAction, editing, edit, remove,
     members: tasks.external && spaceId ? members : null,
-    external: tasks.external, meId: tasks.meId,
+    external: tasks.external, meId: tasks.meId, patchCard, reload,
   };
 }

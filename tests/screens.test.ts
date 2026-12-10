@@ -1071,14 +1071,16 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // MM-9c (Л7): + обговорення — discussion, messages, watch, mention-candidates, файли повідомлень.
   // MM-9d (Л3): + PATCH картки (той самий шлях), теги (підказки, додати, прибрати), ролі (assignee, acceptor, roles ×2, author,
   // leave-collaborator), DELETE картки (той самий шлях) — 21 входження.
-  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 21 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9e (Л6, коміт А): + чек-листи — POST / PATCH / DELETE списку (3), POST пункту, PATCH і DELETE пункту (2) — 27.
+  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 27 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
     && ta.includes('if (comment !== undefined) body.comment = comment;'));
   // MM-9c: обговорення відкрито (Л7); MM-9d: PATCH і DELETE відкрито (Л3); ⛔ і далі — історія, TimeWork, чек-листи, «Медіа · Файли · Посилання».
-  check('tasksApi.ts: без history / timework / agreed-hours / messages/shared / checklists / prefill',
-    !/history|timework|agreed-hours|messages\/shared|checklists|prefill/.test(ta.replace(/^\/\/.*$/gm, '')));
+  // MM-9e (коміт А): чек-листи відкрито (Л6).
+  check('tasksApi.ts: без history / timework / agreed-hours / messages/shared / prefill',
+    !/history|timework|agreed-hours|messages\/shared|prefill/.test(ta.replace(/^\/\/.*$/gm, '')));
   check('tasksCore.ts: значки статусу — пʼять', ["'ellipse-outline'", "'contrast'", "'radio-button-on'", "'checkmark-circle'", "'pause-circle-outline'"].every((x) => tc.includes(x)));
   check('tasksCore.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(tc));
   check('tasksCore.ts: зовнішньому — без tag / assignee_id / signal', tc.includes('tag: external ? null : filters.tag,') && tc.includes('signal: external ? false : filters.signal,'));
@@ -1160,7 +1162,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     && rs.includes("disabled={comment === ''}") && rs.includes("if (comment === '' || busy) return;"));
   check('TaskReturnSheet.tsx: аркуш — Modal + scrim, useKeyboardInset', rs.includes('<Modal') && rs.includes('c.scrim') && rs.includes('useKeyboardInset()'));
   // Л11: тексти дослівно.
-  const ui = tk + rd + rs + card;
+  // MM-9e: чек-листи — ChecklistBlock.tsx.
+  const ui = tk + rd + rs + card + (src['ChecklistBlock.tsx'] ?? '');
   for (const x of ['Завдання недоступне.', 'Завдання не знайдено або тобі його не видно.', 'label="Назад"', '"Відповідальний"', '"Поставив"', '"Приймає"',
     '"Термін"', '"Клієнт"', '"Простір"', '"Теги"', '"План"', 'GROUP_TITLES.none', '>—<', '} год ${m} хв', '} год`', '} хв`', '>Важливе<', '"Опис"',
     "'Чек-лист'", '"Підзавдання"', '"Файли"', '"Співвиконавці"', '"Спостерігачі"', "'Показати повністю'", "'Згорнути'", "'Зображення'",
@@ -1322,7 +1325,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // Л3, Л10: маршрути правки — лише в tasksApi.ts.
   const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
   // PATCH месенджера (правка повідомлення, MM-7) — свій маршрут; тут — лише PATCH завдань.
-  check('tasksApi.ts: PATCH завдання — рівно один', ta.split("method: 'PATCH'").length - 1 === 1);
+  // MM-9e: + назва списку й пункт чек-листа (§5.13.12).
+  check('tasksApi.ts: PATCH завдання — картка, список, пункт (3)', ta.split("method: 'PATCH'").length - 1 === 3);
   for (const x of ['clients/search', '/tags', '/spaces']) {
     const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
     check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
@@ -1435,7 +1439,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
     check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
   }
-  check('tasksApi.ts: DELETE — теги, ролі, картка (3)', ta.split("method: 'DELETE'").length - 1 === 3);
+  // MM-9e: + список і пункт чек-листа.
+  check('tasksApi.ts: DELETE — теги, ролі, картка, список, пункт (5)', ta.split("method: 'DELETE'").length - 1 === 5);
   const delWhere = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && /method: 'DELETE'/.test(read('src/' + f)) && read('src/' + f).includes('work-items'));
   check(`src: DELETE для /work-items/ — лише в tasksApi.ts (${delWhere.join(',')})`, delWhere.length === 0);
   check('tasksApi.ts: роль у шляху — лише collaborator | watcher', ta.includes("export type ExtraRole = 'collaborator' | 'watcher';"));
@@ -1450,6 +1455,105 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const all = x.split('console.').length - 1;
     const guarded = x.split('if (__DEV__) console.log(').length - 1;
     check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+  }
+}
+
+// MM-9e, частина А (Л1–Л7, Л11–Л14, Л16): ключ наміру й чек-листи.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '');
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const ta = noComments(read('src/tasks/tasksApi.ts'));
+  const ik = read('src/tasks/intentKey.ts');
+  const tp = read('src/tasks/useTaskParts.ts');
+  const hook = read('src/tasks/useTaskCard.ts');
+  const cb = src['ChecklistBlock.tsx'] ?? '';
+  const cbCode = noComments(cb);
+  const tk = noComments(src['TaskScreen.tsx'] ?? '');
+  check('ChecklistBlock.tsx на місці', SCREENS.includes('ChecklistBlock.tsx'));
+  // Л6: маршрути чек-листів — лише в tasksApi.ts; методи — рівно за контрактом.
+  for (const x of ['/checklists', '/checklist/']) {
+    const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
+    check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
+  }
+  const fnBody = (name: string) => { const at = ta.indexOf(`export function ${name}(`); return at < 0 ? '' : ta.slice(at, ta.indexOf('\n}', at)); };
+  check('tasksApi.ts: addChecklist — POST /checklists, client_key, title лише непорожня', fnBody('addChecklist').includes("/checklists`, { method: 'POST'")
+    && fnBody('addChecklist').includes("const body: { title?: string; client_key: string } = { client_key: key };")
+    && fnBody('addChecklist').includes("if (title !== null && title !== '') body.title = title;"));
+  check('tasksApi.ts: renameChecklist — PATCH { title }', fnBody('renameChecklist').includes("{ method: 'PATCH', token, body: { title } }"));
+  check('tasksApi.ts: deleteChecklist — DELETE', fnBody('deleteChecklist').includes("{ method: 'DELETE', token }"));
+  check('tasksApi.ts: addChecklistItem — POST …/items з client_key', fnBody('addChecklistItem').includes("/items`, { method: 'POST', token, body: { title, client_key: key } }"));
+  check('tasksApi.ts: пункт — /checklist/:itemId (однина) PATCH і DELETE', fnBody('patchChecklistItem').includes("/checklist/${encodeURIComponent(itemId)}`, { method: 'PATCH'")
+    && fnBody('deleteChecklistItem').includes("/checklist/${encodeURIComponent(itemId)}`, { method: 'DELETE'"));
+  // client_key — у src/tasks і екранах завдань лише в tasksApi.ts (код без коментарів).
+  const taskFiles = srcAll.filter((f) => f.startsWith('tasks/') || /^screens\/(Task|Checklist|Parent)/.test(f));
+  const ck = taskFiles.filter((f) => f !== 'tasks/tasksApi.ts' && /client_key(?!_)/.test(noComments(read('src/' + f))));
+  check(`src/tasks і екрани завдань: client_key — лише в tasksApi.ts (${ck.join(',')})`, ck.length === 0 && ta.includes('client_key'));
+  // ⛔ TimeWork, галузевий шар, inline-завантаження, ready_ids.
+  for (const x of ['timework', 'agreed-hours', 'by-timework', 'ready_ids']) check(`tasksApi.ts: без ${x}`, !ta.includes(x));
+  check('tasksApi.ts: ?inline=1 — лише в адресах читання (не в POST)', !/inline=1[^\n]*method: 'POST'|method: 'POST'[^\n]*inline=1/.test(ta));
+  // Л2: ключ наміру — без RN; UUID — лише з sendCore.
+  check('intentKey.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(ik));
+  check('intentKey.ts: uuidV4, retryWait, RETRY_PAUSE_MS — з sendCore', ik.includes("import { RETRY_PAUSE_MS, retryWait, uuidV4 } from '../messenger/sendCore.ts';"));
+  check('intentKey.ts: AUTO_RETRIES = 2', ik.includes('export const AUTO_RETRIES = 2;'));
+  const own = srcAll.filter((f) => f.startsWith('tasks/') && /function uuid|Math\.random|crypto\./.test(noComments(read('src/' + f))));
+  check(`src/tasks: власного генератора UUID немає (${own.join(',')})`, own.length === 0);
+  const uu = srcAll.filter((f) => f.startsWith('tasks/') && noComments(read('src/' + f)).includes('uuidV4'));
+  check(`src/tasks: uuidV4 — лише в intentKey.ts з sendCore (${uu.join(',')})`, uu.length === 1 && uu[0] === 'tasks/intentKey.ts');
+  // Л3: create — тихий повтор лише за keyOutcome 'retry', ≤ AUTO_RETRIES, пауза retryWait; conflict — reload і намір недійсний.
+  check('useTaskParts.ts: повтори — for ≤ AUTO_RETRIES, пауза retryWait', tp.includes('for (let attempt = 0; attempt <= AUTO_RETRIES; attempt++) {')
+    && tp.includes('if (attempt > 0) await sleep(retryWait(last, Date.now()));'));
+  check('useTaskParts.ts: повтор — лише retry; той самий ключ', tp.split('continue;').length - 1 === 1 && tp.includes("if (out === 'retry') continue;")
+    && tp.includes('fn(tk, intent.key)'));
+  check('useTaskParts.ts: conflict — reload, намір недійсний, EDIT_FALLBACK', tp.includes('dead.current.add(intent.key);') && tp.includes('void tRef.current.reload();')
+    && tp.includes('return EDIT_FALLBACK;'));
+  check('useTaskParts.ts: вичерпано — NO_LINK', tp.includes('return NO_LINK;'));
+  check('useTaskParts.ts: той самий намір у дорозі — ігнорується', tp.includes("if (inflight.current.has(intent.key) || dead.current.has(intent.key)) return '';"));
+  check('useTaskParts.ts: act — без повтору, замок', tp.includes("if (locks.current.has(lock)) return '';") && tp.split('session.authed(').length - 1 === 2);
+  check('useTaskParts.ts: без AsyncStorage і GET картки', !/AsyncStorage|getWorkItem/.test(noComments(tp)));
+  check('useTaskParts.ts: відповідь — у картку (patchCard)', tp.includes("tRef.current.patchCard((c) => ({ ...c, checklists: list }))")
+    && tp.includes("tRef.current.patchCard((c) => ({ ...c, files: list }))"));
+  check('useTaskCard.ts: patchCard — putCard, setCard, noteCard', hook.includes('const patchCard = useCallback((fn: (c: TaskCard) => TaskCard) => {')
+    && hook.includes('    putCard(next.id, next);\n    setCard(next);\n    tasksRef.current.noteCard(next);'));
+  // Л7, Л11, Л12: відмітка — під perms.tick, тілом рівно { is_done }; правка й додавання — під perms.checklist.
+  check('ChecklistBlock.tsx: відмітка — під perms.tick', cbCode.includes('{perms.tick ? (') && cbCode.includes('if (!perms.tick || ticking.current.has(it.id)) return;'));
+  check('ChecklistBlock.tsx: тіло відмітки — рівно { is_done }', cbCode.includes('patchChecklistItem(tk, taskId, it.id, { is_done: v })')
+    && cbCode.split('is_done').length - 1 === 1);
+  check('ChecklistBlock.tsx: відмітка — оптимістично, при відмові — назад', cbCode.includes('setPending((p) => ({ ...p, [it.id]: v }));')
+    && cbCode.includes('setPending((p) => { const n = { ...p }; delete n[it.id]; return n; });'));
+  check('ChecklistBlock.tsx: checkbox ≥ minTouch, роль і стан', cbCode.includes('boxTouch: { minWidth: minTouch, minHeight: minTouch')
+    && cbCode.includes('accessibilityRole="checkbox" accessibilityState={{ checked: d }}'));
+  check('ChecklistBlock.tsx: правка, «+ Пункт», «+ Чек-лист», аркуш — під perms.checklist', cbCode.split(') : perms.checklist ? (').length - 1 === 2
+    && cbCode.split('{perms.checklist ? (').length - 1 === 2
+    && cbCode.indexOf('{perms.checklist ? (') < cbCode.indexOf('>+ Чек-лист<')
+    && cbCode.lastIndexOf('{perms.checklist ? (') < cbCode.indexOf('>+ Пункт<'));
+  check('ChecklistBlock.tsx: без права й без списків — блоку немає', cbCode.includes('if (card.checklists.length === 0 && !perms.checklist) return null;'));
+  check('ChecklistBlock.tsx: створення — parts.create з intentFor(parts.keep(…))', cbCode.split('intentFor(parts.keep(intent.current), ').length - 1 === 2
+    && cbCode.includes('`checklists:${card.id}`') && cbCode.includes('`items:${taskId}:${cl.id}`')
+    && cbCode.includes('parts.create(it, (tk, key) => addChecklist(') && cbCode.includes('parts.create(it, (tk, key) => addChecklistItem('));
+  check('ChecklistBlock.tsx: «+ Пункт» — autoFocus, done, blurOnSubmit={false}', cbCode.includes('autoFocus') && cbCode.includes('returnKeyType="done"')
+    && cbCode.includes('blurOnSubmit={false}') && cbCode.includes('input.current?.focus();'));
+  check('ChecklistBlock.tsx: «Вгору» / «Вниз» — reorderPatches, послідовно, перечитати при помилці', cbCode.includes('const patches = reorderPatches(cl.items, id, dir);')
+    && cbCode.includes('for (const p of patches) last = await patchChecklistItem(') && cbCode.includes('{ rereadOnError: true }'));
+  check('ChecklistBlock.tsx: «Вгору» не для першого, «Вниз» не для останнього', cbCode.includes('{menuItem > 0 ? <Item label="Вгору"')
+    && cbCode.includes('{menuItem < cl.items.length - 1 ? <Item label="Вниз"'));
+  check('ChecklistBlock.tsx: Alert — лише підтвердження видалення списку', cbCode.split('Alert.alert(').length - 1 === 1
+    && cbCode.includes("Alert.alert('Видалити чек-лист?', 'Разом з усіма пунктами.'"));
+  check('ChecklistBlock.tsx: PATCH / DELETE — лише parts.act', !/session\.authed|request\(/.test(cbCode) && cbCode.split('parts.act(').length - 1 === 5);
+  check('ChecklistBlock.tsx: Sheet / Item — з TaskMoreSheet', cbCode.includes("import { Item, Sheet } from './TaskMoreSheet';")
+    && (src['TaskMoreSheet.tsx'] ?? '').includes('export function Sheet(') && (src['TaskMoreSheet.tsx'] ?? '').includes('export function Item('));
+  check('TaskScreen.tsx: чек-листи — ChecklistBlock, parts = useTaskParts(t)', tk.includes('<ChecklistBlock card={card} parts={parts} />')
+    && tk.includes('const parts = useTaskParts(t);') && !tk.includes('ChecklistView'));
+  // Л16: тексти дослівно.
+  for (const x of ['>+ Пункт<', '>+ Чек-лист<', '"Назва чек-листа"', 'label="Додати"', "'Перейменувати'", 'label="Перейменувати"', '"Перейменувати список"',
+    "'Вгору'", "'Вниз'", '"Видалити пункт"', '"Видалити список"', "'Видалити чек-лист?'", "'Разом з усіма пунктами.'", "'Скасувати'", "'Видалити'",
+    'label="Зберегти"', 'label="Скасувати"', "'Чек-лист'"]) {
+    check(`9e А: текст ${x}`, cb.includes(x));
+  }
+  for (const [f, x] of Object.entries({ 'intentKey.ts': ik, 'useTaskParts.ts': tp, 'ChecklistBlock.tsx': cb })) {
+    const all = x.split('console.').length - 1;
+    const guarded = x.split('if (__DEV__) console.log(').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+    check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
   }
 }
 

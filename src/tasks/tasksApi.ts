@@ -1,6 +1,7 @@
 // MM-9a (Л2): маршрути вкладки «Мої завдання» — лише §5.13.1, §5.13.2, §5.13.4 (Медіора docs/mobile/MOBILE.md).
 // MM-9b (Л2): картка (§5.13.3) і файли завдання (§5.13.5). Усі відкриті й зовнішньому (§5.14.3 / §5.14.4);
 // правка, ролі, чек-листи, завантаження файлів, історія, TimeWork і обговорення — ⛔ (MM-9c…9f).
+// MM-9e: + чек-листи, файли завдання, історія; ⛔ і далі — TimeWork, галузевий шар, ?inline=1 і ready_ids завантаження.
 import { request } from '../api/http';
 import { listQueryString, type ListQuery } from './tasksCore';
 import type { CardAction } from './taskCard';
@@ -121,4 +122,34 @@ export function leaveCollaborator(token: string, id: string, after: LeaveAfter):
 // Видалення (§5.13.15) — м'яке; відповідь { id, deleted_at }; завдання зникає зі списків.
 export function deleteWorkItem(token: string, id: string): Promise<unknown> {
   return request(`${BASE}/work-items/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+// MM-9e (Л6, коміт А): чек-листи (§5.13.12). Відповідь усіх шести — { checklists } (повний поточний стан).
+// Створення — з client_key (§5.13.19): повтор тим самим ключем — без дубля. Пункт — PATCH /checklist/:itemId (однина, без listId).
+export function addChecklist(token: string, id: string, title: string | null, key: string): Promise<unknown> {
+  const body: { title?: string; client_key: string } = { client_key: key };
+  if (title !== null && title !== '') body.title = title;
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklists`, { method: 'POST', token, body });
+}
+
+export function renameChecklist(token: string, id: string, listId: string, title: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklists/${encodeURIComponent(listId)}`, { method: 'PATCH', token, body: { title } });
+}
+
+export function deleteChecklist(token: string, id: string, listId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklists/${encodeURIComponent(listId)}`, { method: 'DELETE', token });
+}
+
+export function addChecklistItem(token: string, id: string, listId: string, title: string, key: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklists/${encodeURIComponent(listId)}/items`, { method: 'POST', token, body: { title, client_key: key } });
+}
+
+// Тіло — рівно з полями, що міняються (відмітка зовнішнього з can_tick — рівно { is_done }).
+export function patchChecklistItem(token: string, id: string, itemId: string,
+  body: { title?: string; is_done?: boolean; sort_order?: number }): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklist/${encodeURIComponent(itemId)}`, { method: 'PATCH', token, body });
+}
+
+export function deleteChecklistItem(token: string, id: string, itemId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklist/${encodeURIComponent(itemId)}`, { method: 'DELETE', token });
 }

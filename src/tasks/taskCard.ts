@@ -19,8 +19,11 @@ export const CARD_ACTION_LABELS: Record<CardAction, string> = {
 const KNOWN_ACTIONS = new Set<string>(Object.keys(CARD_ACTION_LABELS));
 
 export type CardChild = { id: string; title: string; status: string; isOpen: boolean; dueAt: string | null; assignee: Person | null };
-export type CardChecklist = { id: string; title: string; items: { id: string; title: string; done: boolean }[]; done: number; total: number };
-export type CardFile = { id: string; original_filename: string | null; mime_type: string | null; byte_size: number | null };
+// MM-9e (Л4): sortOrder пункту й списку — з sort_order (немає — позиція); canManage файлу — співробітнику attachments[].can_delete,
+// зовнішньому — завжди false (§5.14.3: файли йому лише читати).
+export type CardChecklistItem = { id: string; title: string; done: boolean; sortOrder: number };
+export type CardChecklist = { id: string; title: string; sortOrder: number; items: CardChecklistItem[]; done: number; total: number };
+export type CardFile = { id: string; original_filename: string | null; mime_type: string | null; byte_size: number | null; canManage: boolean };
 // MM-9d (Л4): removable — зовнішньому з roles[].removable (спостерігач, якого додав він сам); співробітнику — false (право — perms.removeOther).
 export type CardPerson = Person & { removable: boolean };
 export type CardPeople = {
@@ -110,28 +113,69 @@ function child(v: unknown): CardChild | null {
   };
 }
 
-function checklist(v: unknown): CardChecklist | null {
+const order = (v: unknown, at: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : at);
+
+function checklist(v: unknown, at: number): CardChecklist | null {
   const o = obj(v);
   if (!o) return null;
   const id = idStr(o.id);
   if (!id) return null;
-  const items: CardChecklist['items'] = [];
+  const items: CardChecklistItem[] = [];
   for (const it of list(o.items)) {
     const i = obj(it);
     const iid = i ? idStr(i.id) : null;
     if (!i || !iid) continue;
-    items.push({ id: iid, title: typeof i.title === 'string' ? i.title : '', done: i.is_done === true });
+    items.push({ id: iid, title: typeof i.title === 'string' ? i.title : '', done: i.is_done === true, sortOrder: order(i.sort_order, items.length) });
   }
-  return { id, title: typeof o.title === 'string' ? o.title : '', items, done: items.filter((i) => i.done).length, total: items.length };
+  return {
+    id, title: typeof o.title === 'string' ? o.title : '', sortOrder: order(o.sort_order, at), items,
+    done: items.filter((i) => i.done).length, total: items.length,
+  };
 }
 
-function file(v: unknown): CardFile | null {
+const checklists = (v: unknown): CardChecklist[] =>
+  list(v).map((x, i) => checklist(x, i)).filter((c): c is CardChecklist => c !== null);
+
+function file(v: unknown, external: boolean): CardFile | null {
   const o = obj(v);
   if (!o) return null;
   const id = idStr(o.id);
   if (!id) return null;
   const size = typeof o.byte_size === 'number' && Number.isFinite(o.byte_size) && o.byte_size >= 0 ? o.byte_size : null;
-  return { id, original_filename: str(o.original_filename), mime_type: str(o.mime_type), byte_size: size };
+  return { id, original_filename: str(o.original_filename), mime_type: str(o.mime_type), byte_size: size, canManage: !external && o.can_delete === true };
+}
+
+const files = (v: unknown, external: boolean): CardFile[] =>
+  list(v).map((x) => file(x, external)).filter((f): f is CardFile => f !== null);
+
+// MM-9e (Л4): відповіді чек-листів (§5.13.12) і файлів (§5.13.14) — повний поточний стан своєї частини.
+// Без масиву checklists / attachments — null (картку не чіпати). Зовнішньому done_by не приходить і не потрібен.
+export function parseChecklistsReply(data: unknown, external: boolean): CardChecklist[] | null {
+  const o = obj(data);
+  if (!o || !Array.isArray(o.checklists)) return null;
+  void external;
+  return checklists(o.checklists);
+}
+
+export function parseFilesReply(data: unknown, external: boolean): CardFile[] | null {
+  const o = obj(data);
+  if (!o || !Array.isArray(o.attachments)) return null;
+  return files(o.attachments, external);
+}
+
+// «Вгору» / «Вниз»: нова позиція пункту, далі порядок 0…n-1 і лише ті пункти, чий sortOrder змінюється.
+// Перший «вгору», останній «вниз», невідомий пункт — [].
+export function reorderPatches(
+  items: readonly { id: string; sortOrder: number }[], itemId: string, dir: 'up' | 'down',
+): { itemId: string; sortOrder: number }[] {
+  const i = items.findIndex((x) => x.id === itemId);
+  const j = dir === 'up' ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= items.length) return [];
+  const next = items.slice();
+  [next[i], next[j]] = [next[j], next[i]];
+  const out: { itemId: string; sortOrder: number }[] = [];
+  next.forEach((x, k) => { if (x.sortOrder !== k) out.push({ itemId: x.id, sortOrder: k }); });
+  return out;
 }
 
 // Код дії — рядок; на випадок об'єкта беремо поле action / code.
@@ -194,9 +238,9 @@ export function parseCard(data: unknown, external: boolean): TaskCard | null {
     parent: parent(o.parent),
     children: list(o.children).map(child).filter((c): c is CardChild => c !== null),
     people: people(o.roles, external),
-    checklists: list(o.checklists).map(checklist).filter((c): c is CardChecklist => c !== null),
+    checklists: checklists(o.checklists),
     tags: external ? [] : tags(o.tags),
-    files: list(o.attachments).map(file).filter((f): f is CardFile => f !== null),
+    files: files(o.attachments, external),
     actions: cardActions(external ? o.actions : o.available_actions, status),
     doc: o.description_doc ?? null,
     description: typeof o.description === 'string' ? o.description : null,

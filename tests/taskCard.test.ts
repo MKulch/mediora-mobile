@@ -1,6 +1,7 @@
 // MM-9b Т1 (Л3, Л14): чисте ядро картки завдання. Запуск: node --experimental-strip-types tests/taskCard.test.ts
 import {
-  CARD_ACTION_LABELS, actionTone, cardActions, cardError, cardFromRow, clearCards, getCard, parseCard, patchRow, planText, putCard,
+  CARD_ACTION_LABELS, actionTone, cardActions, cardError, cardFromRow, clearCards, getCard, parseCard, parseChecklistsReply, parseFilesReply,
+  patchRow, planText, putCard, reorderPatches,
   type TaskCard,
 } from '../src/tasks/taskCard.ts';
 import { ACTION_LABELS, STATUS_TITLES, type TaskRow } from '../src/tasks/tasksCore.ts';
@@ -61,7 +62,7 @@ check('parseCard: підзавдання (без назви — геть)', s.ch
 check('parseCard: чек-лист done/total', s.checklists.length === 1 && s.checklists[0].done === 1 && s.checklists[0].total === 2
   && s.checklists[0].items[0].done === true && s.checklists[0].items[1].id === '2');
 check('parseCard: теги', eq(s.tags, ['терміново', 'звіт']));
-check('parseCard: файли', eq(s.files, [{ id: '31', original_filename: 'акт.pdf', mime_type: 'application/pdf', byte_size: 2048 }]));
+check('parseCard: файли', eq(s.files, [{ id: '31', original_filename: 'акт.pdf', mime_type: 'application/pdf', byte_size: 2048, canManage: true }]));
 check('parseCard: план', s.plannedMinutes === 150);
 check('parseCard: план — лише число ≥ 0', parseCard({ ...STAFF, planned_minutes: -5 }, false)?.plannedMinutes === null
   && parseCard({ ...STAFF, planned_minutes: '60' }, false)?.plannedMinutes === null);
@@ -156,7 +157,8 @@ check('пам\'ять: clearCards', getCard('1') === null && getCard('11') === n
 {
   const st = parseCard({ ...STAFF, can_edit: true, can_set_acceptor: false, can_delete: true, space_acceptance_mode: 'always' }, false) as TaskCard;
   check('9d: perms співробітника — з прапорців', st.perms.title && st.perms.client && st.perms.tags && !st.perms.acceptor && st.perms.delete);
-  check('9d: без прапорців — perms усі false', Object.values((parseCard({ id: 1, title: 'T' }, false) as TaskCard).perms).every((v) => v === false));
+  // MM-9e (Л5): «Історія» співробітнику — завжди (history: true); решта без прапорців — false.
+  check('9d: без прапорців — perms усі false (крім history 9e)', Object.entries((parseCard({ id: 1, title: 'T' }, false) as TaskCard).perms).every(([k, v]) => v === (k === 'history')));
   check('9d: clientId / spaceId — рядками', st.clientId === '3' && st.spaceId === '2');
   check('9d: spaceAcceptanceMode, descriptionRev', st.spaceAcceptanceMode === 'always' && st.descriptionRev === 4);
   check('9d: myRoles', eq(st.myRoles, ['assignee']));
@@ -171,6 +173,48 @@ check('пам\'ять: clearCards', getCard('1') === null && getCard('11') === n
   check('9d: зовнішній — title / due / addWatcher з вітрини', ex.perms.title && ex.perms.due && ex.perms.addWatcher);
   check('9d: зовнішній — myRoles, clientId', eq(ex.myRoles, ['acceptor']) && ex.clientId === '3' && ex.spaceId === '2');
   check('9d: заготовка — perms усі false, id з рядка', Object.values(pre.perms).every((v) => v === false) && pre.myRoles.length === 0 && pre.descriptionRev === null);
+}
+
+// MM-9e (Л4, Л14): sortOrder, canManage, відповіді чек-листів і файлів, «Вгору» / «Вниз».
+{
+  const cl = parseCard({ ...STAFF, checklists: [
+    { id: 4, title: 'Б', sort_order: 1, items: [{ id: 1, title: 'a', is_done: false, sort_order: 3 }, { id: 2, title: 'b', is_done: true, sort_order: 7 }] },
+    { id: 3, title: 'А', items: [{ id: 5, title: 'c' }] },
+  ] }, false) as TaskCard;
+  check('9e: sortOrder пунктів — з sort_order', cl.checklists[0].items.map((i) => i.sortOrder).join() === '3,7');
+  check('9e: sortOrder списку — з sort_order; без нього — позиція', cl.checklists[0].sortOrder === 1 && cl.checklists[1].sortOrder === 1
+    && cl.checklists[1].items[0].sortOrder === 0);
+  const f1 = parseCard({ ...STAFF, attachments: [{ id: 1, can_delete: true }, { id: 2, can_delete: false }, { id: 3 }, { id: 4, can_delete: 'true' }] }, false) as TaskCard;
+  check('9e: canManage співробітника — лише can_delete === true', f1.files.map((x) => x.canManage).join() === 'true,false,false,false');
+  const f2 = parseCard({ ...EXT, attachments: [{ id: 1, can_delete: true }] }, true) as TaskCard;
+  check('9e: зовнішній з can_delete: true — canManage false', f2.files.length === 1 && f2.files[0].canManage === false);
+  // Відповіді.
+  const R = { checklists: [{ id: 9, title: 'Чек-лист 2', sort_order: 2, items: [{ id: 11, checklist_id: 9, title: 'x', is_done: true, done_by: 1, done_at: 'y', sort_order: 0 }] }] };
+  const rc = parseChecklistsReply(R, false);
+  check('9e: parseChecklistsReply — повний стан', rc !== null && rc.length === 1 && rc[0].id === '9' && rc[0].done === 1 && rc[0].items[0].id === '11'
+    && rc[0].sortOrder === 2);
+  const rcx = parseChecklistsReply({ checklists: [{ id: 9, title: '', items: [{ id: 11, checklist_id: 9, title: 'x', is_done: false, sort_order: 0 }] }] }, true);
+  check('9e: parseChecklistsReply зовнішнього — без done_by', rcx !== null && rcx[0].items[0].done === false && rcx[0].total === 1);
+  check('9e: parseChecklistsReply порожній — []', eq(parseChecklistsReply({ checklists: [] }, false), []));
+  for (const junk of [null, 'x', 5, {}, { checklists: 'x' }, { attachments: [] }]) {
+    check(`9e: parseChecklistsReply сміття ${JSON.stringify(junk)} → null`, parseChecklistsReply(junk, false) === null);
+  }
+  const rf = parseFilesReply({ attachments: [{ id: 31, original_filename: 'a.pdf', mime_type: 'application/pdf', byte_size: 5, can_delete: true }, null] }, false);
+  check('9e: parseFilesReply — поточний набір', eq(rf, [{ id: '31', original_filename: 'a.pdf', mime_type: 'application/pdf', byte_size: 5, canManage: true }]));
+  check('9e: parseFilesReply зовнішнього — canManage false', parseFilesReply({ attachments: [{ id: 1, can_delete: true }] }, true)?.[0].canManage === false);
+  for (const junk of [null, [], { attachments: 'x' }, { checklists: [] }]) {
+    check(`9e: parseFilesReply сміття ${JSON.stringify(junk)} → null`, parseFilesReply(junk, false) === null);
+  }
+  // reorderPatches.
+  const L3 = [{ id: 'a', sortOrder: 0 }, { id: 'b', sortOrder: 1 }, { id: 'c', sortOrder: 2 }];
+  check('9e: вгору з середини — 2 правки', eq(reorderPatches(L3, 'b', 'up'), [{ itemId: 'b', sortOrder: 0 }, { itemId: 'a', sortOrder: 1 }]));
+  check('9e: вниз з середини — 2 правки', eq(reorderPatches(L3, 'b', 'down'), [{ itemId: 'c', sortOrder: 1 }, { itemId: 'b', sortOrder: 2 }]));
+  check('9e: перший вгору — []', eq(reorderPatches(L3, 'a', 'up'), []));
+  check('9e: останній вниз — []', eq(reorderPatches(L3, 'c', 'down'), []));
+  check('9e: невідомий пункт — []', eq(reorderPatches(L3, 'z', 'up'), []));
+  check('9e: ненормалізовані 5, 5, 9 — нормалізація', eq(reorderPatches([{ id: 'a', sortOrder: 5 }, { id: 'b', sortOrder: 5 }, { id: 'c', sortOrder: 9 }], 'c', 'up'),
+    [{ itemId: 'a', sortOrder: 0 }, { itemId: 'c', sortOrder: 1 }, { itemId: 'b', sortOrder: 2 }]));
+  check('9e: вхідний масив не змінено', L3.map((x) => x.id).join() === 'a,b,c');
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

@@ -27,12 +27,14 @@ import {
 import { GROUP_TITLES, dueWords, statusIcon } from '../tasks/tasksCore';
 import type { Person } from '../tasks/tasksCore';
 import { useTaskCard, type EditResult, type TaskCardState } from '../tasks/useTaskCard';
+import { useTaskParts } from '../tasks/useTaskParts';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { ChecklistBlock } from './ChecklistBlock';
 import { ClientSheet } from './ClientSheet';
 import { DueSheet } from './DueSheet';
 import { FileBadge } from './FileBadge';
@@ -71,6 +73,7 @@ function TaskCardView({ id }: { id: string }) {
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const t = useTaskCard(id);
+  const parts = useTaskParts(t);
   const { card, notFound, error, loading, busy } = t;
   const [sheet, setSheet] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -177,7 +180,7 @@ function TaskCardView({ id }: { id: string }) {
           <>
             <Fields card={card} now={now} t={t} patch={patch} open={setEditor} canPick={canPick} />
             <Description card={card} onFail={showNote} />
-            {card.checklists.map((cl) => <ChecklistView key={cl.id} cl={cl} />)}
+            <ChecklistBlock card={card} parts={parts} />
             <Children list={card.children} now={now} />
             <Files list={card.files} taskId={card.id} onFail={showNote} />
             <People title="Співвиконавці" list={p.collaborators} busy={t.editing}
@@ -510,28 +513,6 @@ function Description({ card, onFail }: { card: TaskCard; onFail(text: string): v
   );
 }
 
-function ChecklistView({ cl }: { cl: TaskCard['checklists'][number] }) {
-  const theme = useTheme();
-  const c = theme.colors;
-  const part = cl.total > 0 ? cl.done / cl.total : 0;
-  return (
-    <Section title={cl.title || 'Чек-лист'} extra={`${cl.done}/${cl.total}`}>
-      <View style={[styles.bar, { backgroundColor: c.bubbleOther }]}>
-        <View style={[styles.barFill, { width: `${Math.round(part * 100)}%`, backgroundColor: c.success }]} />
-      </View>
-      {cl.items.map((it) => (
-        <View key={it.id} style={[styles.row, styles.item, { gap: theme.space.sm }]} accessible
-          accessibilityRole="checkbox" accessibilityState={{ checked: it.done }} accessibilityLabel={it.title}>
-          {it.done
-            ? <Ionicons name="checkbox" size={20} color={c.success} />
-            : <View style={[styles.box, { borderColor: c.fieldBorder, borderRadius: 4 }]} />}
-          <AppText color={it.done ? 'textMuted' : 'text'} style={[styles.fill, it.done ? styles.struck : null]}>{it.title}</AppText>
-        </View>
-      ))}
-    </Section>
-  );
-}
-
 function Children({ list, now }: { list: CardChild[]; now: Date }) {
   if (list.length === 0) return null;
   const done = list.filter((x) => !x.isOpen).length;
@@ -656,11 +637,6 @@ const styles = StyleSheet.create({
   fieldValue: { alignItems: 'flex-end' },
   titleInput: { minHeight: minTouch, maxHeight: 200, borderWidth: 1 },
   tag: { minHeight: 28, justifyContent: 'center' },
-  bar: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  barFill: { height: 6 },
-  item: { minHeight: 32 },
-  box: { width: 20, height: 20, borderWidth: 2 },
-  struck: { textDecorationLine: 'line-through' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: StyleSheet.hairlineWidth },
   discCount: { position: 'absolute', top: -8, right: -12, minWidth: 18, borderRadius: 999, alignItems: 'center' },
   action: { minHeight: minTouch, flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },

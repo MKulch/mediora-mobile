@@ -76,7 +76,7 @@ export function RowMoreSheet({ row, fail, onOpen, onImportant, onClose }: {
   );
 }
 
-function Sheet({ children, onClose }: { children: ReactNode; onClose(): void }) {
+export function Sheet({ children, onClose }: { children: ReactNode; onClose(): void }) {
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
@@ -97,7 +97,7 @@ function Sheet({ children, onClose }: { children: ReactNode; onClose(): void }) 
   );
 }
 
-function Item({ label, onPress, danger = false, muted = false }: { label: string; onPress(): void; danger?: boolean; muted?: boolean }) {
+export function Item({ label, onPress, danger = false, muted = false }: { label: string; onPress(): void; danger?: boolean; muted?: boolean }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.item, pressed ? styles.pressed : null]}>
       <AppText variant="body" color={danger ? 'danger' : muted ? 'textMuted' : 'text'}>{label}</AppText>

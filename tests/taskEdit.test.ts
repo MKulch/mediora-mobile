@@ -25,7 +25,8 @@ check('співробітник can_edit: false — поля й люди зак�
 check('співробітник can_edit: false — acceptor окремо (can_set_acceptor)', pn.acceptor && !pn.delete && !pn.transferAuthor);
 check('співробітник: can_edit не true (рядок) — false', !parsePerms({ can_edit: 'true' }, false).title);
 const pe0 = parsePerms({}, false);
-check('відсутні прапорці — усе false', Object.values(pe0).every((v) => v === false));
+// MM-9e (Л5): «Історія» співробітнику — завжди; решта без прапорців — false.
+check('відсутні прапорці — усе false (крім history 9e)', Object.entries(pe0).every(([k, v]) => v === (k === 'history')));
 check('не об\'єкт — усе false', Object.values(parsePerms(null, true)).every((v) => v === false));
 
 // parsePerms — зовнішній: «чужі» прапорці співробітника в даних не відкривають закритого.
@@ -149,6 +150,39 @@ const mem = parseMembers({ members: [{ user_id: 5, name: 'Оля', avatar_url: n
 check('parseMembers: форма FoundUser, без себе', eq(mem, [{ user_id: 5, name: 'Оля', avatar_url: null, is_external: false }]));
 check('moveFingerprint', moveFingerprint({ error: 'space_move_confirm', move: { fingerprint: 'abc' } }) === 'abc' && moveFingerprint({ move: {} }) === null
   && moveFingerprint(null) === null);
+
+// MM-9e (Л5, Л14): чек-листи, відмітка, файли, батьківське, історія.
+{
+  const s1 = parsePerms({ can_checklist: true, can_attach: true, can_edit: true }, false);
+  check('9e співробітник: checklist / tick = can_checklist', s1.checklist && s1.tick);
+  check('9e співробітник: attach = can_attach, parent = can_edit, history', s1.attach && s1.parent && s1.history);
+  const s2 = parsePerms({ can_edit: false, can_checklist: false, can_attach: false }, false);
+  check('9e співробітник: без прапорців — чек-листи, файли, батьківське закрито; історія є', !s2.checklist && !s2.tick && !s2.attach && !s2.parent && s2.history);
+  check('9e співробітник: can_tick не відкриває чек-листів', !parsePerms({ can_tick: true, can_edit_checklist: true }, false).checklist);
+  check('9e співробітник: can_attach "true" (рядок) — false', !parsePerms({ can_attach: 'true' }, false).attach);
+  const x1 = parsePerms({ can_attach: true, can_edit: true, can_checklist: true }, true);
+  check('9e зовнішній: can_attach: true → attach усе одно false', !x1.attach);
+  check('9e зовнішній: parent / history — false навіть з can_edit', !x1.parent && !x1.history);
+  check('9e зовнішній: can_checklist → checklist і tick', x1.checklist && x1.tick);
+  const x2 = parsePerms({ can_edit_checklist: true }, true);
+  check('9e зовнішній: can_edit_checklist → checklist', x2.checklist && x2.tick);
+  const x3 = parsePerms({ can_tick: true }, true);
+  check('9e зовнішній: лише can_tick → tick true, checklist false', x3.tick && !x3.checklist);
+  check('9e зовнішній: EXT_ALL — attach / parent / history false', !pe.attach && !pe.parent && !pe.history && pe.checklist && pe.tick);
+  // Л13: тексти відмов чек-листів.
+  const L13A: [string, number, string][] = [
+    ['bad_checklist_title', 400, 'Назва — від 1 до 500 знаків.'],
+    ['checklist_not_found', 404, 'Цей чек-лист уже видалено.'],
+    ['checklist_item_not_found', 404, 'Цей пункт уже видалено.'],
+    ['client_key_conflict', 409, EDIT_FALLBACK],
+    ['bad_client_key', 400, EDIT_FALLBACK],
+    ['bad_sort_order', 400, EDIT_FALLBACK],
+    ['bad_needs_acceptance', 400, EDIT_FALLBACK],
+  ];
+  for (const [code, st, text] of L13A) check(`9e editError ${code}`, editError(code, st) === text);
+  check('9e editError bad_checklist_title = bad_title', editError('bad_checklist_title', 400) === editError('bad_title', 400));
+  check('9e editError: вичерпано повтори — NO_LINK', NO_LINK === "Немає зв'язку з Медіорою.");
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;
