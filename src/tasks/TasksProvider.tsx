@@ -10,6 +10,7 @@ import { ApiError } from '../api/http';
 import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { onLive } from '../messenger/liveBus';
+import { clearCards, patchRow, type TaskCard } from './taskCard';
 import { getWorkItems, getWorkItemsUnread, postWorkItemStatus } from './tasksApi';
 import {
   applyStatus, canSwipe, defaultScope, filterCount, keepRow, mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView,
@@ -53,6 +54,10 @@ type Ctx = {
   applyView(view: TasksView, filters: Filters): void;
   setQuery(q: string): void;
   changeStatus(row: TaskRow): void;
+  // MM-9b (Л6, Л9): картка — заготовка з рядка, свіжа картка — у рядок списку, лічильник тихо.
+  rowById(id: string): TaskRow | null;
+  noteCard(card: TaskCard): void;
+  refreshCounts(): void;
 };
 
 const TasksContext = createContext<Ctx | null>(null);
@@ -227,6 +232,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     setError(null);
     setActionMsg(null);
     setChoices({ clients: [], tags: [] });
+    clearCards();
   }, [signedIn, loadCounts, loadList]);
 
   // Перелік вкладок: «Керую» — після can_manage; зовнішньому — ключі tabs. Обрана, якої в переліку немає, — типова.
@@ -392,13 +398,32 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     }).finally(() => { busy.current.delete(row.id); });
   }, [session, showMsg, loadCounts, loadList]);
 
+  const rowById = useCallback((id: string) => itemsRef.current?.find((r) => r.id === id) ?? null, []);
+
+  // Свіжа картка (показ, зміна статусу) — у рядок списку; рядок, що вже не під фільтр статусу, — геть.
+  const noteCard = useCallback((card: TaskCard) => {
+    if (!signedInRef.current || card.partial) return;
+    const status = viewRef.current.status;
+    setItems((cur) => {
+      if (!cur) return cur;
+      const at = cur.findIndex((r) => r.id === card.id);
+      if (at < 0) return cur;
+      const next = patchRow(cur[at], card);
+      const was = cur[at];
+      if (next.status === was.status && next.title === was.title && next.due_at === was.due_at && next.is_important === was.is_important) return cur;
+      return keepRow(next, status) ? cur.map((r, i) => (i === at ? next : r)) : cur.filter((_, i) => i !== at);
+    });
+  }, []);
+
+  const refreshCounts = useCallback(() => { void loadCounts(true); }, [loadCounts]);
+
   const filtersOn = filterCount(filters, external);
   const value = useMemo<Ctx>(() => ({
     external, meId, unread, scopes, view, query, filters, filtersOn, items, hasMore, loading, loadingMore, error,
     clients: choices.clients, tags: choices.tags, actionMsg,
-    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus,
+    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus, rowById, noteCard, refreshCounts,
   }), [external, meId, unread, scopes, view, query, filters, filtersOn, items, hasMore, loading, loadingMore, error, choices, actionMsg,
-    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus]);
+    refresh, loadMore, setFocused, setScope, applyView, setQuery, changeStatus, rowById, noteCard, refreshCounts]);
   return <TasksContext.Provider value={value}>{children}</TasksContext.Provider>;
 }
 

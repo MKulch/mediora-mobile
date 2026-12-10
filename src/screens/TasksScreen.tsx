@@ -12,7 +12,7 @@ import { useMedioraImage } from '../media/useMedioraImage';
 import { badgeText } from '../messenger/messengerCore';
 import { useTasks } from '../tasks/TasksProvider';
 import {
-  ACTION_LABELS, SCOPE_LABELS, SORT_LABELS, STATUS_LABELS, canSwipe, clampQ, dueWords, emptyText, groupRows, groupsOn, primaryAction,
+  ACTION_LABELS, SCOPE_LABELS, SORT_LABELS, STATUS_LABELS, canSwipe, clampQ, dueWords, emptyText, groupRows, groupsOn, primaryAction, statusIcon,
   type DueGroup, type Filters, type Scope, type TaskRow, type TasksView,
 } from '../tasks/tasksCore';
 import { useTheme } from '../theme/ThemeProvider';
@@ -290,14 +290,6 @@ const GroupHeader = memo(function GroupHeader({ group, title, count, open, onTog
   );
 });
 
-const STATUS_ICONS: Record<string, { name: IconName; color: 'textMuted' | 'warning' | 'accentText' | 'success' }> = {
-  new: { name: 'ellipse-outline', color: 'textMuted' },
-  in_progress: { name: 'contrast', color: 'warning' },
-  in_acceptance: { name: 'radio-button-on', color: 'accentText' },
-  done: { name: 'checkmark-circle', color: 'success' },
-  deferred: { name: 'pause-circle-outline', color: 'textMuted' },
-};
-
 const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus }: {
   row: TaskRow; now: Date; scope: Scope; swipe: boolean; onStatus: OnStatus;
 }) {
@@ -305,7 +297,7 @@ const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus
   const c = theme.colors;
   const ref = useRef<SwipeableMethods>(null);
   const action = swipe ? primaryAction(row.status) : null;
-  const icon = STATUS_ICONS[row.status] ?? STATUS_ICONS.new;
+  const icon = statusIcon(row.status);
   const statusTitle = row.status_title ?? '';
   const due = dueWords(row.due_at, row.is_open, now);
   const place = row.client_name ?? row.space_name;

@@ -2,7 +2,7 @@
 import {
   ACTION_LABELS, EMPTY_TEXTS, GROUP_TITLES, NO_FILTERS, SCOPE_LABELS, SORT_LABELS, STATUS_LABELS, STATUS_TITLES,
   applyStatus, canSwipe, clampQ, defaultScope, dueGroup, dueWords, emptyText, filterCount, groupRows, groupsOn, keepRow, listQueryString,
-  mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView, primaryAction, queryFor, scopesFor, statusError,
+  mergeClients, mergeTags, normalizeScope, parseList, parseUnread, parseView, primaryAction, queryFor, scopesFor, statusError, statusIcon,
   type ListQuery, type TaskRow,
 } from '../src/tasks/tasksCore.ts';
 
@@ -217,6 +217,12 @@ function mk(p: Partial<TaskRow>): TaskRow {
   check('mergeClients: унікальні, за абеткою', eq(mergeClients([], rows), [{ id: '1', name: 'Альфа' }, { id: '2', name: 'Яблуко' }]));
   check('mergeTags: унікальні, за абеткою', eq(mergeTags(['в'], rows), ['а', 'б', 'в']));
 }
+
+// MM-9b (Л7): значок статусу — спільний для рядка й картки.
+check('statusIcon: пʼять статусів', statusIcon('new').name === 'ellipse-outline' && statusIcon('in_progress').name === 'contrast'
+  && statusIcon('in_acceptance').name === 'radio-button-on' && statusIcon('done').name === 'checkmark-circle' && statusIcon('deferred').name === 'pause-circle-outline');
+check('statusIcon: кольори', statusIcon('done').color === 'success' && statusIcon('in_progress').color === 'warning' && statusIcon('in_acceptance').color === 'accentText');
+check('statusIcon: невідомий → як new', statusIcon('weird').name === 'ellipse-outline' && statusIcon('weird').color === 'textMuted');
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

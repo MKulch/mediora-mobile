@@ -64,17 +64,18 @@ const EXTERNAL_SCOPES: readonly Scope[] = ['mine', 'assigned', 'accepting', 'wat
 const STATUSES: readonly StatusFilter[] = ['open', 'new', 'in_progress', 'in_acceptance', 'deferred', 'done', 'all'];
 const SORTS: readonly Sort[] = ['due', 'due_desc', 'created', 'activity'];
 
-const obj = (v: unknown): Record<string, unknown> | null =>
+// MM-9b: розбірники спільні з карткою (taskCard.ts).
+export const obj = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-const idStr = (v: unknown): string | null => {
+export const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+export const idStr = (v: unknown): string | null => {
   if (typeof v === 'string') return v !== '' ? v : null;
   if (typeof v === 'number' && Number.isInteger(v)) return String(v);
   return null;
 };
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
 
-function person(v: unknown): Person | null {
+export function person(v: unknown): Person | null {
   const o = obj(v);
   if (!o) return null;
   const id = idStr(o.id);
@@ -208,6 +209,19 @@ export const STATUS_TITLES: Record<string, string> = {
   done: 'Завершено',
   deferred: 'Відкладено',
 };
+
+// MM-9b (Л7): значок статусу — спільний для рядка списку й картки (назва Ionicons і токен кольору).
+export type StatusIcon = { name: 'ellipse-outline' | 'contrast' | 'radio-button-on' | 'checkmark-circle' | 'pause-circle-outline'; color: 'textMuted' | 'warning' | 'accentText' | 'success' };
+const STATUS_ICONS: Record<string, StatusIcon> = {
+  new: { name: 'ellipse-outline', color: 'textMuted' },
+  in_progress: { name: 'contrast', color: 'warning' },
+  in_acceptance: { name: 'radio-button-on', color: 'accentText' },
+  done: { name: 'checkmark-circle', color: 'success' },
+  deferred: { name: 'pause-circle-outline', color: 'textMuted' },
+};
+export function statusIcon(status: string): StatusIcon {
+  return STATUS_ICONS[status] ?? STATUS_ICONS.new;
+}
 
 export const SORT_LABELS: Record<Sort, string> = {
   due: 'За терміном',
