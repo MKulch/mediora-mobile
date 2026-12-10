@@ -3,6 +3,7 @@
 // Статус (§5.13.4): відповідь — не картка, тож після успіху картку перечитуємо.
 // Кожен показ (фокус екрана) — «прочитано» предмета (§5.12.4) і кімната завдання наживо (§5.13.8): subject_activity
 // цього завдання, resync і повернення з фону — тихе перечитування (≤ раз на 1 с, серія — один запит).
+// MM-9d (Л5): правка — edit(fn): без автоповтору, поки йде — editing (повтор ігнорується); успіх — картку перечитуємо (load).
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -15,10 +16,16 @@ import { postReadSubject } from '../notifications/notifyApi';
 import { getWorkItem, postWorkItemStatus } from './tasksApi';
 import { STATUS_TITLES, obj, str } from './tasksCore';
 import { cardError, cardFromRow, getCard, parseCard, putCard, type CardAction, type TaskCard } from './taskCard';
+import { editError, moveFingerprint } from './taskEdit';
 import { useTasks } from './TasksProvider';
 
 const MSG_MS = 3000;
 const LIVE_MS = 1000;
+
+// Підсумок правки: null — успіх; рядок — текст відмови ('' — дію проігноровано, бо попередня ще йде);
+// { moveFingerprint } — 409 space_move_confirm: спитати людину і повторити PATCH з confirm_space_move.
+export type EditResult = null | string | { moveFingerprint: string };
+export type EditOpts = { okMsg?: string; rereadOnError?: boolean };
 
 export type TaskCardState = {
   card: TaskCard | null;
@@ -29,6 +36,10 @@ export type TaskCardState = {
   msg: string | null;
   refresh(): Promise<void>;
   run(action: CardAction, comment?: string): Promise<string | null>;
+  editing: boolean;
+  edit(fn: (token: string) => Promise<unknown>, opts?: EditOpts): Promise<EditResult>;
+  external: boolean;
+  meId: string | null;
 };
 
 export function useTaskCard(id: string): TaskCardState {
@@ -192,5 +203,38 @@ export function useTaskCard(id: string): TaskCardState {
     }
   }, [id, session, load, showMsg]);
 
-  return { card, loading, error, notFound, busy, msg, refresh, run: runAction };
+  // MM-9d (Л5): правка поля чи ролі. ⛔ автоповтор; повторний виклик, поки йде попередній, — ігнорується ('').
+  const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  const edit = useCallback(async (fn: (token: string) => Promise<unknown>, opts?: EditOpts): Promise<EditResult> => {
+    if (editingRef.current || !signedInRef.current) return '';
+    editingRef.current = true;
+    setEditing(true);
+    const forId = id;
+    try {
+      await session.authed(fn);
+      if (!alive.current || forId !== idRef.current) return null;
+      await load('quiet');
+      if (opts?.okMsg) showMsg(opts.okMsg);
+      return null;
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null;
+      const st = e instanceof ApiError ? e.status : null;
+      if (code === 'space_move_confirm' && st === 409) {
+        const fp = moveFingerprint(e instanceof ApiError ? e.body : null);
+        if (fp) return { moveFingerprint: fp };
+      }
+      const message = e instanceof ApiError && e.message !== e.code ? e.message : null;
+      if (alive.current && forId === idRef.current && (code === 'concurrent_update' || opts?.rereadOnError)) await load('quiet');
+      return editError(code, st, { message });
+    } finally {
+      editingRef.current = false;
+      if (alive.current) setEditing(false);
+    }
+  }, [id, session, load, showMsg]);
+
+  return {
+    card, loading, error, notFound, busy, msg, refresh, run: runAction, editing, edit,
+    external: tasks.external, meId: tasks.meId,
+  };
 }

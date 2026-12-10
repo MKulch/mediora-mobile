@@ -1067,14 +1067,15 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   const routes = [...ta.matchAll(/\/work-items[^'`?]*/g)].map((m) => m[0].replace(/\$\{inline $/, ''));
   // MM-9b (Л2): + картка й файли завдання; ⛔ PATCH, ролі, чек-листи, завантаження, історія, TimeWork, обговорення.
   // MM-9c (Л7): + обговорення — discussion, messages, watch, mention-candidates, файли повідомлень.
-  check(`tasksApi.ts: лише десять маршрутів (${routes.join(' ')})`, routes.length === 10 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9d (Л3): + PATCH картки (той самий шлях), теги (підказки, додати, прибрати) — 14 входжень; частина Б — ролі й видалення.
+  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 14 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
     && ta.includes('if (comment !== undefined) body.comment = comment;'));
-  // MM-9c: обговорення відкрито (Л7); ⛔ і далі — PATCH, DELETE, історія, TimeWork, чек-листи, ролі, «Медіа · Файли · Посилання».
-  check('tasksApi.ts: без PATCH / DELETE / history / timework / messages/shared / checklists / roles',
-    !/PATCH|DELETE|history|timework|messages\/shared|checklists|roles/.test(ta.replace(/^\/\/.*$/gm, '')));
+  // MM-9c: обговорення відкрито (Л7); MM-9d: PATCH і DELETE відкрито (Л3); ⛔ і далі — історія, TimeWork, чек-листи, «Медіа · Файли · Посилання».
+  check('tasksApi.ts: без history / timework / agreed-hours / messages/shared / checklists / prefill',
+    !/history|timework|agreed-hours|messages\/shared|checklists|prefill/.test(ta.replace(/^\/\/.*$/gm, '')));
   check('tasksCore.ts: значки статусу — пʼять', ["'ellipse-outline'", "'contrast'", "'radio-button-on'", "'checkmark-circle'", "'pause-circle-outline'"].every((x) => tc.includes(x)));
   check('tasksCore.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(tc));
   check('tasksCore.ts: зовнішньому — без tag / assignee_id / signal', tc.includes('tag: external ? null : filters.tag,') && tc.includes('signal: external ? false : filters.signal,'));
@@ -1289,6 +1290,90 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     ['src/tasks/discussion.ts', "'Зміна в завданні'"],
   ];
   for (const [f, t] of texts) check(`${f}: текст ${t}`, read(f).includes(t));
+}
+
+// MM-9d, частина А (Л2–Л7, Л12, Л13, Л16): правка полів картки на місці.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '');
+  const tk = noComments(read('src/screens/TaskScreen.tsx'));
+  const ta = read('src/tasks/tasksApi.ts');
+  const hook = read('src/tasks/useTaskCard.ts');
+  const ed = read('src/tasks/taskEdit.ts');
+  const files = ['DueSheet.tsx', 'PlanSheet.tsx', 'ClientSheet.tsx', 'SpaceSheet.tsx', 'TagsField.tsx'];
+  check('аркуші 9d на місці', files.every((f) => SCREENS.includes(f)));
+  const sh: Record<string, string> = {};
+  for (const f of files) sh[f] = src[f] ?? '';
+  // Л6, Л12: правка поля — лише під perms.* (гард рядком).
+  for (const g of ["onPress={perms.due ? () => open('due') : undefined}", "onPress={perms.client ? () => open('client') : undefined}",
+    "onPress={perms.space ? () => open('space') : undefined}", '{perms.plan ? (', '{perms.tags ? (', '{perms.important ? (', '{perms.acceptance ? (',
+    ') : card.perms.title ? (']) {
+    check(`TaskScreen.tsx: правка під ${g}`, tk.includes(g));
+  }
+  check('TaskScreen.tsx: «Клієнт» — рядок-кнопка лише з perms.client', tk.split('<Field label="Клієнт"').length - 1 === 1
+    && tk.includes('<Field label="Клієнт" onPress={perms.client ? '));
+  check('TaskScreen.tsx: перемикачі — Switch, простір always — неактивне', tk.includes('<Switch') && tk.includes("card.spaceAcceptanceMode === 'always'")
+    && tk.includes('disabled={always || t.editing}'));
+  check('TaskScreen.tsx: «Змінити» — підказка рядка-кнопки', tk.split('accessibilityHint="Змінити"').length - 1 >= 2);
+  check('TaskScreen.tsx: назва — порожня після trim — «Зберегти» неактивна', tk.includes("const clean = draft?.trim() ?? '';") && tk.includes("disabled={clean === ''}"));
+  check('TaskScreen.tsx: PATCH — лише через t.edit', tk.includes('t.edit((tk) => patchWorkItem(tk, card.id, body))') && !/session\.authed|request\(/.test(tk));
+  // Л3, Л10: маршрути правки — лише в tasksApi.ts.
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  // PATCH месенджера (правка повідомлення, MM-7) — свій маршрут; тут — лише PATCH завдань.
+  check('tasksApi.ts: PATCH завдання — рівно один', ta.split("method: 'PATCH'").length - 1 === 1);
+  for (const x of ['clients/search', '/tags', '/spaces']) {
+    const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
+    check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
+  }
+  // discussion.ts (MM-9c) лише підписує системний рядок «Додано задачу TimeWork» обговорення — маршрутом не є.
+  for (const x of ['timework', 'agreed-hours', '/history', '`${BASE}/users`', "'/api/mediora/users'"]) {
+    const where = srcAll.filter((f) => !(x === 'timework' && f === 'tasks/discussion.ts') && noComments(read('src/' + f)).includes(x));
+    check(`src: без ${x} (${where.join(',')})`, where.length === 0);
+  }
+  check('tasksApi.ts: клієнти — excludeArchived=1', ta.includes('/clients/search?q=${encodeURIComponent(q)}&excludeArchived=1'));
+  check('tasksApi.ts: тег у шляху — encodeURIComponent', ta.includes('/tags/${encodeURIComponent(tag)}'));
+  check('tasksApi.ts: підказки тегів — limit=20', ta.includes('/work-items/tags?q=${encodeURIComponent(q)}&limit=20'));
+  // Л5: без автоповтору; повтор, поки йде, — ігнорується; успіх — load.
+  check('useTaskCard.ts: edit — повтор ігнорується', hook.includes("if (editingRef.current || !signedInRef.current) return '';"));
+  check('useTaskCard.ts: edit — успіх → перечитати', hook.includes('await session.authed(fn);') && hook.includes("      await load('quiet');\n      if (opts?.okMsg)"));
+  check('useTaskCard.ts: edit — space_move_confirm → відбиток', hook.includes("code === 'space_move_confirm' && st === 409"));
+  // Л7: термін — dueIso (з поясом), «Прибрати» → null; дні ≥ 40.
+  const ds = sh['DueSheet.tsx'];
+  check('DueSheet.tsx: збереження — dueIso', ds.includes('save({ due_at: dueIso(day, time) })') && ds.includes('save({ due_at: null })'));
+  check('DueSheet.tsx: «Прибрати» — лише коли термін є', ds.includes('{dueAt ? ('));
+  check('DueSheet.tsx: день — ≥ 40', ds.includes('const DAY = 40;'));
+  check('DueSheet.tsx: Modal + scrim', ds.includes('<Modal') && ds.includes('c.scrim'));
+  // Л6: пошук клієнта — від 2 знаків, 300 мс, стара відповідь — геть; простір — підтвердження переносу.
+  const cs = sh['ClientSheet.tsx'];
+  check('ClientSheet.tsx: 2 знаки, 300 мс, seq', cs.includes('text.length < 2') && cs.includes('const PAUSE = 300;') && cs.includes('if (my === seq.current)'));
+  const ss = sh['SpaceSheet.tsx'];
+  check('SpaceSheet.tsx: перенос — лише після «Перенести»', ss.includes("{ text: 'Перенести', onPress: () => send({ space_id: body.space_id, confirm_space_move: fp }) }")
+    && ss.split('confirm_space_move:').length - 1 === 1);
+  const tf = sh['TagsField.tsx'];
+  check('TagsField.tsx: підказки — від 1 знака, 300 мс, seq', tf.includes('q.length < 1') && tf.includes('const PAUSE = 300;') && tf.includes('if (my === seq.current)'));
+  check('TagsField.tsx: правка — через edit', tf.includes('edit((t) => addTag(t, taskId, tag))') && tf.includes('edit((t) => removeTag(t, taskId, tag))'));
+  // Аркуші: помилка — текст, аркуш лишається (onClose лише при null).
+  for (const f of ['DueSheet.tsx', 'PlanSheet.tsx', 'ClientSheet.tsx', 'SpaceSheet.tsx']) {
+    check(`${f}: закривається лише при успіху`, sh[f].includes('if (r === null) onClose();'));
+  }
+  check('taskEdit.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(ed));
+  // Л16 / Л13: тексти дослівно.
+  const ui = tk + Object.values(sh).join('') + ed;
+  for (const x of ['"Змінити"', 'label="Зберегти"', 'label="Скасувати"', '>Прибрати<', '>Термін<', "'Сьогодні'", "'Завтра'", "'Наступного понеділка'",
+    "'Через тиждень'", '"Попередній місяць"', '"Наступний місяць"', "'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'", '>Час<', "'Без часу'",
+    '`Зберегти · ${saveLabel(day, time)}`', '>Години<', '>Хвилини<', 'label="Важливе"', 'label="З прийняттям"', '"Пошук клієнта"', '>Без клієнта<',
+    '"Пошук простору"', '>Без простору<', "'Перенести завдання?'", "'Після переносу частина людей може втратити доступ до завдання.'", "'Перенести'",
+    '>+ Тег<', '`Прибрати тег ${tag}`',
+    "'Немає права на цю зміну.'", "'Назва — від 1 до 500 знаків.'", "'Не вдалося розібрати термін.'", "'План — ціле число хвилин, більше нуля.'",
+    "'Тег — від 1 до 50 знаків.'", "'Цей клієнт не підходить для простору завдання.'", "'Обслуговування клієнта зупинено.'", "'Простір в архіві.'",
+    "'Завдання на прийнятті — прийняття зараз не змінити.'", "'Завдання щойно змінили — картку оновлено.'", "'Не вдалося зберегти. Спробуй ще раз.'"]) {
+    check(`9d А: текст ${x}`, ui.includes(x));
+  }
+  for (const [f, x] of Object.entries({ ...sh, 'taskEdit.ts': ed })) {
+    const all = x.split('console.').length - 1;
+    const guarded = x.split('if (__DEV__) console.log(').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+    check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
+  }
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

@@ -56,3 +56,34 @@ export function getMentionCandidates(token: string, id: string, q: string): Prom
 export function taskMessageFilePath(taskId: string, attId: string | number, inline: boolean): string {
   return `${BASE}/work-items/${encodeURIComponent(taskId)}/messages/attachments/${encodeURIComponent(String(attId))}${inline ? '?inline=1' : ''}`;
 }
+
+// MM-9d (Л3): правка полів (§5.13.10) — тіло рівно з полями, що міняються; відповідь — не картка (картку перечитує хук).
+export function patchWorkItem(token: string, id: string, body: Record<string, unknown>): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}`, { method: 'PATCH', token, body });
+}
+
+// Теги (§5.13.13) — лише співробітнику; повтор POST — без дубля.
+export function getTags(token: string, q: string): Promise<unknown> {
+  return request(`${BASE}/work-items/tags?q=${encodeURIComponent(q)}&limit=20`, { token });
+}
+
+export function addTag(token: string, id: string, tag: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/tags`, { method: 'POST', token, body: { tag } });
+}
+
+export function removeTag(token: string, id: string, tag: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`, { method: 'DELETE', token });
+}
+
+// Довідники (§5.13.16): простори (архівні відкидає застосунок), учасники простору (люди зовнішнього), клієнти — лише співробітнику.
+export function getSpaces(token: string): Promise<unknown> {
+  return request(`${BASE}/spaces`, { token });
+}
+
+export function getSpaceMembers(token: string, spaceId: string): Promise<unknown> {
+  return request(`${BASE}/spaces/${encodeURIComponent(spaceId)}/members`, { token });
+}
+
+export function searchClients(token: string, q: string): Promise<unknown> {
+  return request(`${BASE}/clients/search?q=${encodeURIComponent(q)}&excludeArchived=1`, { token });
+}

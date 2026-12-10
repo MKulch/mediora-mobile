@@ -1,10 +1,12 @@
 // MM-9b (Л7): картка завдання `/task/<id>` (артборд 3 ескізу): батьківське, назва й пігулки, поля, опис
 // (RichDocView), чек-листи й підзавдання (перегляд), файли (відкрити / поділитись), співвиконавці й спостерігачі,
-// нижня панель — рівно дії, дозволені сервером. Правка полів, чек-листів і файлів — MM-9d; обговорення — MM-9c.
+// нижня панель — рівно дії, дозволені сервером. Обговорення — MM-9c.
+// MM-9d (Л6, Л12): правка полів на місці — лише під прапорцями картки (card.perms); запити — через t.edit (без автоповтору,
+// після успіху — перечитування картки). Помилка — текст під полем чи в аркуші; успіх — аркуш закривається.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { openAttachment, shareAttachment } from '../media/fileShare';
@@ -14,23 +16,31 @@ import { fileSize } from '../messenger/threadCore';
 import { discussionRoute } from '../tasks/discussion';
 import { docIsEmpty, parseDoc, plainBlocks } from '../tasks/richDoc';
 import { CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardFile, type TaskCard } from '../tasks/taskCard';
-import { workItemFileUrl } from '../tasks/tasksApi';
+import { patchBody } from '../tasks/taskEdit';
+import { patchWorkItem, workItemFileUrl } from '../tasks/tasksApi';
 import { GROUP_TITLES, dueWords, statusIcon } from '../tasks/tasksCore';
 import type { Person } from '../tasks/tasksCore';
-import { useTaskCard } from '../tasks/useTaskCard';
+import { useTaskCard, type EditResult, type TaskCardState } from '../tasks/useTaskCard';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { ClientSheet } from './ClientSheet';
+import { DueSheet } from './DueSheet';
 import { FileBadge } from './FileBadge';
+import { PlanSheet } from './PlanSheet';
 import { RichDocView } from './RichDocView';
+import { SpaceSheet } from './SpaceSheet';
+import { TagsField } from './TagsField';
 import { TaskReturnSheet } from './TaskReturnSheet';
 
 const AVATAR = 24;
 const THUMB = 56;
 const NOTE_MS = 3000;
+
+type Editor = 'due' | 'plan' | 'client' | 'space';
 
 export function TaskScreen({ id }: { id: string | null }) {
   if (!id) {
@@ -50,6 +60,7 @@ function TaskCardView({ id }: { id: string }) {
   const t = useTaskCard(id);
   const { card, notFound, error, loading, busy } = t;
   const [sheet, setSheet] = useState(false);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showNote = (text: string) => {
@@ -87,6 +98,8 @@ function TaskCardView({ id }: { id: string }) {
     if (a === 'return') setSheet(true);
     else void t.run(a);
   };
+  // Правка полів картки — тіло PATCH рівно з полями, що міняються (§5.13.10).
+  const patch = (body: Record<string, unknown>): Promise<EditResult> => t.edit((tk) => patchWorkItem(tk, card.id, body));
 
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
@@ -98,7 +111,7 @@ function TaskCardView({ id }: { id: string }) {
             progressBackgroundColor={c.surface} />
         }
       >
-        <Head card={card} now={now} />
+        <Head card={card} now={now} t={t} patch={patch} />
         {card.partial ? (
           error ? (
             <View style={{ gap: theme.space.md }}>
@@ -108,7 +121,7 @@ function TaskCardView({ id }: { id: string }) {
           ) : <ActivityIndicator color={c.accent} />
         ) : (
           <>
-            <Fields card={card} now={now} />
+            <Fields card={card} now={now} t={t} patch={patch} open={setEditor} />
             <Description card={card} onFail={showNote} />
             {card.checklists.map((cl) => <ChecklistView key={cl.id} cl={cl} />)}
             <Children list={card.children} now={now} />
@@ -135,6 +148,18 @@ function TaskCardView({ id }: { id: string }) {
       </View>
       {sheet ? (
         <TaskReturnSheet busy={busy === 'return'} onSubmit={(comment) => t.run('return', comment)} onClose={() => setSheet(false)} />
+      ) : null}
+      {editor === 'due' ? (
+        <DueSheet title={card.title} dueAt={card.dueAt} busy={t.editing} onSave={patch} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'plan' ? (
+        <PlanSheet minutes={card.plannedMinutes} busy={t.editing} onSave={patch} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'client' ? (
+        <ClientSheet current={card.clientId} busy={t.editing} onSave={patch} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'space' ? (
+        <SpaceSheet current={card.spaceId} busy={t.editing} onSave={patch} onClose={() => setEditor(null)} />
       ) : null}
     </View>
   );
@@ -195,11 +220,23 @@ function DiscussionButton({ unread, onPress }: { unread: number; onPress(): void
   );
 }
 
-function Head({ card, now }: { card: TaskCard; now: Date }) {
+function Head({ card, now, t, patch }: { card: TaskCard; now: Date; t: TaskCardState; patch(body: Record<string, unknown>): Promise<EditResult> }) {
   const theme = useTheme();
   const c = theme.colors;
   const icon = statusIcon(card.status);
   const due = dueWords(card.dueAt, card.isOpen, now);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+  const clean = draft?.trim() ?? '';
+  const saveTitle = () => {
+    if (clean === '' || t.editing) return;
+    if (clean === card.title) { setDraft(null); return; }
+    setFail(null);
+    void patch(patchBody('title', clean)).then((r) => {
+      if (r === null) setDraft(null);
+      else if (typeof r === 'string' && r !== '') setFail(r);
+    });
+  };
   return (
     <View style={{ gap: theme.space.sm }}>
       {card.parent ? (
@@ -207,7 +244,33 @@ function Head({ card, now }: { card: TaskCard; now: Date }) {
           <AppText color="accentText" numberOfLines={2}>{`↑ ${card.parent.title}`}</AppText>
         </Pressable>
       ) : null}
-      <AppText variant="subtitle" accessibilityRole="header" selectable>{card.title}</AppText>
+      {draft !== null ? (
+        <View style={{ gap: theme.space.sm }}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            autoFocus
+            multiline
+            maxLength={500}
+            style={[styles.titleInput, {
+              backgroundColor: c.surface, borderColor: c.fieldBorder, borderRadius: theme.radius.md,
+              paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, color: c.text, fontSize: theme.type.subtitle.fontSize,
+            }, theme.fontsLoaded ? { fontFamily: theme.type.subtitle.fontFamily } : null]}
+          />
+          {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
+          <View style={[styles.row, { gap: theme.space.sm }]}>
+            <View style={styles.fill}><Button label="Зберегти" onPress={saveTitle} disabled={clean === ''} busy={t.editing} /></View>
+            <View style={styles.fill}><Button label="Скасувати" variant="secondary" onPress={() => { setDraft(null); setFail(null); }} /></View>
+          </View>
+        </View>
+      ) : card.perms.title ? (
+        <Pressable accessibilityRole="button" accessibilityHint="Змінити" onPress={() => setDraft(card.title)}
+          style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}>
+          <AppText variant="subtitle" accessibilityRole="header">{card.title}</AppText>
+        </Pressable>
+      ) : (
+        <AppText variant="subtitle" accessibilityRole="header" selectable>{card.title}</AppText>
+      )}
       <View style={[styles.row, styles.wrap, { gap: theme.space.sm }]}>
         <Pill>
           <Ionicons name={icon.name} size={14} color={c[icon.color]} />
@@ -248,12 +311,35 @@ function Section({ title, extra, children }: { title: string; extra?: string; ch
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+// MM-9d (Л6): поле з правом — рядок-кнопка (≥ minTouch, підказка «Змінити»); без права — як у 9b.
+function Field({ label, children, onPress }: { label: string; children: ReactNode; onPress?: () => void }) {
   const theme = useTheme();
-  return (
-    <View style={[styles.row, styles.field, { gap: theme.space.md, borderBottomColor: theme.colors.border }]}>
+  const inner = (
+    <>
       <AppText color="textMuted" style={styles.fieldLabel}>{label}</AppText>
       <View style={[styles.fill, styles.fieldValue]}>{children}</View>
+    </>
+  );
+  if (!onPress) {
+    return <View style={[styles.row, styles.field, { gap: theme.space.md, borderBottomColor: theme.colors.border }]}>{inner}</View>;
+  }
+  return (
+    <Pressable accessibilityRole="button" accessibilityHint="Змінити" onPress={onPress}
+      style={({ pressed }) => [styles.row, styles.field, { gap: theme.space.md, borderBottomColor: theme.colors.border }, pressed ? styles.pressed : null]}>
+      {inner}
+    </Pressable>
+  );
+}
+
+// MM-9d (Л6): «Важливе» і «З прийняттям» — перемикачі; простір always — прийняття увімкнено й неактивне.
+function SwitchField({ label, value, disabled, onChange }: { label: string; value: boolean; disabled: boolean; onChange(v: boolean): void }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  return (
+    <View style={[styles.row, styles.field, { gap: theme.space.md, borderBottomColor: c.border }]}>
+      <AppText color="textMuted" style={styles.fill}>{label}</AppText>
+      <Switch value={value} disabled={disabled} onValueChange={onChange} accessibilityLabel={label}
+        trackColor={{ true: c.accent, false: c.fieldBorder }} />
     </View>
   );
 }
@@ -270,20 +356,42 @@ function PersonChip({ p }: { p: Person | null }) {
   );
 }
 
-function Fields({ card, now }: { card: TaskCard; now: Date }) {
+function Fields({ card, now, t, patch, open }: {
+  card: TaskCard; now: Date; t: TaskCardState; patch(body: Record<string, unknown>): Promise<EditResult>; open(e: Editor): void;
+}) {
   const theme = useTheme();
   const p = card.people;
+  const perms = card.perms;
   const day = dueWords(card.dueAt, false, now);
   const plan = planText(card.plannedMinutes);
+  const [fail, setFail] = useState<string | null>(null);
+  const always = card.spaceAcceptanceMode === 'always';
+  const flip = (field: 'is_important' | 'needs_acceptance', v: boolean) => {
+    if (t.editing) return;
+    setFail(null);
+    void patch(patchBody(field, v)).then((r) => { if (typeof r === 'string' && r !== '') setFail(r); });
+  };
   return (
     <View>
       <Field label="Відповідальний"><PersonChip p={p.assignee} /></Field>
       <Field label="Поставив"><PersonChip p={p.author} /></Field>
       {card.needsAcceptance || p.acceptor ? <Field label="Приймає"><PersonChip p={p.acceptor} /></Field> : null}
-      <Field label="Термін"><AppText>{day ? day.text : GROUP_TITLES.none}</AppText></Field>
-      <Field label="Клієнт"><AppText>{card.clientName ?? '—'}</AppText></Field>
-      <Field label="Простір"><AppText>{card.spaceName ?? '—'}</AppText></Field>
-      {card.tags.length > 0 ? (
+      <Field label="Термін" onPress={perms.due ? () => open('due') : undefined}><AppText>{day ? day.text : GROUP_TITLES.none}</AppText></Field>
+      <Field label="Клієнт" onPress={perms.client ? () => open('client') : undefined}><AppText>{card.clientName ?? '—'}</AppText></Field>
+      <Field label="Простір" onPress={perms.space ? () => open('space') : undefined}><AppText>{card.spaceName ?? '—'}</AppText></Field>
+      {perms.important ? (
+        <SwitchField label="Важливе" value={card.isImportant} disabled={t.editing} onChange={(v) => flip('is_important', v)} />
+      ) : null}
+      {perms.acceptance ? (
+        <SwitchField label="З прийняттям" value={always || card.needsAcceptance} disabled={always || t.editing}
+          onChange={(v) => flip('needs_acceptance', v)} />
+      ) : null}
+      {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
+      {perms.tags ? (
+        <Field label="Теги">
+          <TagsField taskId={card.id} tags={card.tags} busy={t.editing} edit={t.edit} />
+        </Field>
+      ) : card.tags.length > 0 ? (
         <Field label="Теги">
           <View style={[styles.row, styles.wrap, styles.end, { gap: theme.space.xs }]}>
             {card.tags.map((tag) => (
@@ -294,7 +402,9 @@ function Fields({ card, now }: { card: TaskCard; now: Date }) {
           </View>
         </Field>
       ) : null}
-      {plan ? <Field label="План"><AppText>{plan}</AppText></Field> : null}
+      {perms.plan ? (
+        <Field label="План" onPress={() => open('plan')}><AppText>{plan ?? '—'}</AppText></Field>
+      ) : plan ? <Field label="План"><AppText>{plan}</AppText></Field> : null}
     </View>
   );
 }
@@ -438,6 +548,7 @@ const styles = StyleSheet.create({
   field: { minHeight: minTouch, borderBottomWidth: StyleSheet.hairlineWidth },
   fieldLabel: { minWidth: 120 },
   fieldValue: { alignItems: 'flex-end' },
+  titleInput: { minHeight: minTouch, maxHeight: 200, borderWidth: 1 },
   tag: { minHeight: 28, justifyContent: 'center' },
   bar: { height: 6, borderRadius: 3, overflow: 'hidden' },
   barFill: { height: 6 },

@@ -152,5 +152,26 @@ check('пам\'ять: clearCards', getCard('1') === null && getCard('11') === n
   check('9c: зовнішній — discussion null', parseCard({ ...EXT, discussion: { conversation_id: '77', is_participant: true, unread_count: 2 } }, true)?.discussion === null);
 }
 
+// MM-9d (Л4, Л14): права, id клієнта й простору, мої ролі, removable зовнішнього.
+{
+  const st = parseCard({ ...STAFF, can_edit: true, can_set_acceptor: false, can_delete: true, space_acceptance_mode: 'always' }, false) as TaskCard;
+  check('9d: perms співробітника — з прапорців', st.perms.title && st.perms.client && st.perms.tags && !st.perms.acceptor && st.perms.delete);
+  check('9d: без прапорців — perms усі false', Object.values((parseCard({ id: 1, title: 'T' }, false) as TaskCard).perms).every((v) => v === false));
+  check('9d: clientId / spaceId — рядками', st.clientId === '3' && st.spaceId === '2');
+  check('9d: spaceAcceptanceMode, descriptionRev', st.spaceAcceptanceMode === 'always' && st.descriptionRev === 4);
+  check('9d: myRoles', eq(st.myRoles, ['assignee']));
+  check('9d: співробітник — removable false (навіть якщо прийшло true)',
+    parseCard({ ...STAFF, roles: [{ user_id: 6, role: 'watcher', name: 'Ніна', removable: true }] }, false)?.people.watchers[0]?.removable === false);
+  const ex = parseCard({
+    ...EXT, can_edit: true, can_set_acceptor: true, can_transfer_author: true, can_add_watcher: true, can_edit_due: true,
+    roles: [...EXT.roles, { user_id: 9, role: 'watcher', name: 'Оля', avatar_url: null, removable: true }, { user_id: 10, role: 'watcher', name: 'Ніна', removable: false }],
+  }, true) as TaskCard;
+  check('9d: зовнішній — removable з roles[]', ex.people.watchers.map((p) => `${p.id}:${p.removable}`).join() === '9:true,10:false');
+  check('9d: зовнішній — acceptor / transferAuthor / tags — false', !ex.perms.acceptor && !ex.perms.transferAuthor && !ex.perms.tags && !ex.perms.client);
+  check('9d: зовнішній — title / due / addWatcher з вітрини', ex.perms.title && ex.perms.due && ex.perms.addWatcher);
+  check('9d: зовнішній — myRoles, clientId', eq(ex.myRoles, ['acceptor']) && ex.clientId === '3' && ex.spaceId === '2');
+  check('9d: заготовка — perms усі false, id з рядка', Object.values(pre.perms).every((v) => v === false) && pre.myRoles.length === 0 && pre.descriptionRev === null);
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

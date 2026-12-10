@@ -6,6 +6,7 @@ import {
   type Person, type StatusAction, type TaskRow,
 } from './tasksCore.ts';
 import { parseDiscussion, type Discussion } from './discussion.ts';
+import { NO_PERMS, parsePerms, type Perms } from './taskEdit.ts';
 
 export type CardAction = StatusAction | 'defer' | 'return';
 
@@ -20,12 +21,14 @@ const KNOWN_ACTIONS = new Set<string>(Object.keys(CARD_ACTION_LABELS));
 export type CardChild = { id: string; title: string; status: string; isOpen: boolean; dueAt: string | null; assignee: Person | null };
 export type CardChecklist = { id: string; title: string; items: { id: string; title: string; done: boolean }[]; done: number; total: number };
 export type CardFile = { id: string; original_filename: string | null; mime_type: string | null; byte_size: number | null };
+// MM-9d (Л4): removable — зовнішньому з roles[].removable (спостерігач, якого додав він сам); співробітнику — false (право — perms.removeOther).
+export type CardPerson = Person & { removable: boolean };
 export type CardPeople = {
-  author: Person | null;
-  assignee: Person | null;
-  acceptor: Person | null;
-  collaborators: Person[];
-  watchers: Person[];
+  author: CardPerson | null;
+  assignee: CardPerson | null;
+  acceptor: CardPerson | null;
+  collaborators: CardPerson[];
+  watchers: CardPerson[];
 };
 
 export type TaskCard = {
@@ -53,23 +56,32 @@ export type TaskCard = {
   partial: boolean;
   // MM-9c (Л13): блок обговорення співробітника (§5.13.6); зовнішньому й заготовці — null.
   discussion: Discussion | null;
+  // MM-9d (Л4): права правки — лише прапорці картки; id клієнта й простору — рядками; режим прийняття простору; ревізія опису (9g).
+  perms: Perms;
+  clientId: string | null;
+  spaceId: string | null;
+  spaceAcceptanceMode: string | null;
+  descriptionRev: number | null;
+  myRoles: string[];
 };
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const titleOf = (status: string): string => STATUS_TITLES[status] ?? status;
 
-function rolePerson(v: Record<string, unknown>): Person | null {
+function rolePerson(v: Record<string, unknown>, external: boolean): CardPerson | null {
   const id = idStr(v.user_id);
   if (!id) return null;
-  return { id, name: str(v.name) ?? '', avatar_url: str(v.avatar_url) };
+  return { id, name: str(v.name) ?? '', avatar_url: str(v.avatar_url), removable: external && v.removable === true };
 }
 
-function people(v: unknown): CardPeople {
+const withFlag = (p: Person | null): CardPerson | null => (p ? { ...p, removable: false } : null);
+
+function people(v: unknown, external: boolean): CardPeople {
   const out: CardPeople = { author: null, assignee: null, acceptor: null, collaborators: [], watchers: [] };
   for (const r of list(v)) {
     const o = obj(r);
     if (!o) continue;
-    const p = rolePerson(o);
+    const p = rolePerson(o, external);
     if (!p) continue;
     switch (o.role) {
       case 'author': if (!out.author) out.author = p; break;
@@ -181,7 +193,7 @@ export function parseCard(data: unknown, external: boolean): TaskCard | null {
     spaceName: str(o.space_name),
     parent: parent(o.parent),
     children: list(o.children).map(child).filter((c): c is CardChild => c !== null),
-    people: people(o.roles),
+    people: people(o.roles, external),
     checklists: list(o.checklists).map(checklist).filter((c): c is CardChecklist => c !== null),
     tags: external ? [] : tags(o.tags),
     files: list(o.attachments).map(file).filter((f): f is CardFile => f !== null),
@@ -190,6 +202,12 @@ export function parseCard(data: unknown, external: boolean): TaskCard | null {
     description: typeof o.description === 'string' ? o.description : null,
     partial: false,
     discussion: external ? null : parseDiscussion(o.discussion),
+    perms: parsePerms(o, external),
+    clientId: idStr(o.client_id),
+    spaceId: idStr(o.space_id),
+    spaceAcceptanceMode: str(o.space_acceptance_mode),
+    descriptionRev: typeof o.description_rev === 'number' && Number.isSafeInteger(o.description_rev) && o.description_rev >= 0 ? o.description_rev : null,
+    myRoles: list(o.my_roles).filter((r): r is string => typeof r === 'string' && r !== ''),
   };
 }
 
@@ -198,8 +216,9 @@ export function cardFromRow(r: TaskRow): TaskCard {
   return {
     id: r.id, title: r.title, status: r.status, statusTitle: r.status_title ?? titleOf(r.status), isOpen: r.is_open, dueAt: r.due_at,
     isImportant: r.is_important, needsAcceptance: false, plannedMinutes: null, clientName: r.client_name, spaceName: r.space_name,
-    parent: null, children: [], people: { author: r.author, assignee: r.assignee, acceptor: null, collaborators: [], watchers: [] },
+    parent: null, children: [], people: { author: withFlag(r.author), assignee: withFlag(r.assignee), acceptor: null, collaborators: [], watchers: [] },
     checklists: [], tags: [], files: [], actions: [], doc: null, description: null, partial: true, discussion: null,
+    perms: NO_PERMS, clientId: r.client_id, spaceId: r.space_id, spaceAcceptanceMode: null, descriptionRev: null, myRoles: [],
   };
 }
 

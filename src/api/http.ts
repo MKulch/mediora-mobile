@@ -12,14 +12,17 @@ export class ApiError extends Error {
   readonly status: number;
   readonly retryAfter?: number;
   readonly minVersion?: string;
+  // MM-9d: тіло відповіді з помилкою (409 space_move_confirm несе move.fingerprint, §5.13.10).
+  readonly body?: unknown;
 
-  constructor(code: string, status: number, message?: string, retryAfter?: number, minVersion?: string) {
+  constructor(code: string, status: number, message?: string, retryAfter?: number, minVersion?: string, body?: unknown) {
     super(message ?? code);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.retryAfter = retryAfter;
     this.minVersion = minVersion;
+    this.body = body;
   }
 }
 
@@ -87,7 +90,7 @@ function finish<T>(status: number, text: string, retryAfter: string | null): T {
   }
   if (status < 200 || status > 299) {
     const eb = parseErrorBody(status, data);
-    throw new ApiError(eb.code, status, eb.message, parseRetryAfter(retryAfter), eb.minVersion);
+    throw new ApiError(eb.code, status, eb.message, parseRetryAfter(retryAfter), eb.minVersion, data);
   }
   return data as T;
 }
