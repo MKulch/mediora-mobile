@@ -69,12 +69,14 @@ function timeworkSide(label: unknown, value: unknown): string {
   return m ? `«${m[2].trim()}» (#${m[1]})` : t;
 }
 
-type Row = { field: string; old_value: unknown; new_value: unknown; old_label: unknown; new_label: unknown; masked: boolean };
+// MM-9e (Л9): той самий рядок — і запис «Історії» завдання (§5.13.17); фраза й актор — єдине джерело (historyPhrase, historyActor).
+export type HistoryRow = { field: string; old_value: unknown; new_value: unknown; old_label: unknown; new_label: unknown; masked: boolean };
+type Row = HistoryRow;
 
 const ROLE_FIELDS: Record<string, string> = { assignee: 'Відповідальний', acceptor: 'Приймаючий', author: 'Постановник' };
 const PLACE_FIELDS: Record<string, string> = { space_id: 'Простір', client_id: 'Клієнт' };
 
-function phrase(r: Row): string {
+export function historyPhrase(r: Row): string {
   const { field } = r;
   const empty = (v: unknown) => s(v).trim() === '';
   switch (field) {
@@ -133,15 +135,40 @@ export function changeText(body: string | null): string {
   const phrases: string[] = [];
   for (const raw of data.rows) {
     if (!isObj(raw) || typeof raw.field !== 'string' || raw.field === '') continue;
-    phrases.push(phrase({
+    phrases.push(historyPhrase({
       field: raw.field, old_value: raw.old_value, new_value: raw.new_value, old_label: raw.old_label, new_label: raw.new_label,
       masked: raw.masked === true,
     }));
   }
   if (phrases.length === 0) return CHANGE_FALLBACK;
-  const kind = s(data.actor_kind);
-  const actor = kind === 'auto_accept' ? 'Автоприйняття' : kind === 'import' ? 'Перенесено з Bitrix' : s(data.actor_name).trim() || 'Система';
-  return `${actor}: ${phrases.join('; ')}`;
+  return `${historyActor(data.actor_kind, data.actor_name)}: ${phrases.join('; ')}`;
+}
+
+export function historyActor(kind: unknown, name: unknown): string {
+  const k = s(kind);
+  return k === 'auto_accept' ? 'Автоприйняття' : k === 'import' ? 'Перенесено з Bitrix' : s(name).trim() || 'Система';
+}
+
+// MM-9e (Л9): сторінка «Історії» (§5.13.17): { items, limit, offset, has_more }, найновіші першими. Сміття — порожня сторінка.
+export type HistoryEntry = { id: string; row: HistoryRow; actor: string; changedAt: string };
+export type HistoryPage = { items: HistoryEntry[]; nextOffset: number; hasMore: boolean };
+
+export function parseHistoryPage(data: unknown, offset: number): HistoryPage {
+  const items: HistoryEntry[] = [];
+  const raw = isObj(data) && Array.isArray(data.items) ? data.items : [];
+  for (const r of raw) {
+    if (!isObj(r) || typeof r.field !== 'string' || r.field === '') continue;
+    const id = s(r.id).trim();
+    if (id === '') continue;
+    items.push({
+      id,
+      row: { field: r.field, old_value: r.old_value, new_value: r.new_value, old_label: r.old_label, new_label: r.new_label, masked: r.masked === true },
+      actor: historyActor(r.actor_kind, r.actor_name),
+      changedAt: s(r.changed_at),
+    });
+  }
+  const at = isObj(data) && typeof data.offset === 'number' && Number.isSafeInteger(data.offset) && data.offset >= 0 ? data.offset : offset;
+  return { items, nextOffset: at + raw.length, hasMore: isObj(data) && data.has_more === true && raw.length > 0 };
 }
 
 // ── Згадки ───────────────────────────────────────────────────────────────────────────────────────

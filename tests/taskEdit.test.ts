@@ -184,5 +184,27 @@ check('moveFingerprint', moveFingerprint({ error: 'space_move_confirm', move: { 
   check('9e editError: вичерпано повтори — NO_LINK', NO_LINK === "Немає зв'язку з Медіорою.");
 }
 
+// MM-9e (Л13, коміт Б): файли й батьківське.
+{
+  const L13B: [string, number, string][] = [
+    ['too_large', 400, 'Файл завеликий — до 25 МБ.'],
+    ['too_many', 400, 'За раз — до 10 файлів.'],
+    ['upload_error', 400, 'Не вдалося завантажити файл.'],
+    ['bad_attachment_name', 400, 'Назва файлу — до 255 знаків, без / і \\.'],
+    ['ext_blocked', 400, 'Такий тип файлу не можна додати.'],
+    ['attachment_not_found', 404, 'Цей файл уже видалено.'],
+    ['parent_cycle', 400, 'Не можна: це завдання — серед підзавдань вибраного.'],
+    ['parent_not_found', 404, 'Завдання не знайдено або тобі його не видно.'],
+    ['bad_parent_id', 400, 'Не вдалося змінити батьківське завдання.'],
+    ['inline_attachment', 409, EDIT_FALLBACK],
+    ['budget_changed', 409, EDIT_FALLBACK],
+    ['agreed_request_open', 409, EDIT_FALLBACK],
+    ['agreed_client_only', 409, EDIT_FALLBACK],
+    ['agreed_reparent_blocked', 409, EDIT_FALLBACK],
+  ];
+  for (const [code, st, text] of L13B) check(`9e editError ${code}`, editError(code, st) === text);
+  check('9e editError: тексти 9d — без змін', editError('bad_title', 400) === 'Назва — від 1 до 500 знаків.' && editError('not_found', 404) === 'Завдання не знайдено або тобі його не видно.');
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

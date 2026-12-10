@@ -1,6 +1,7 @@
 // MM-9d (Л9, Л11): «Ще» картки завдання і «Ще» рядка списку. Зразок — MessageActions: Modal transparent, scrim, аркуш surface.
 // Пункти — лише з правом (прапорці картки, правило 403): «Стежити» (жодної ролі), «Перестати стежити» (я — спостерігач),
 // «Вийти зі співвиконавців» (perms.leaveCollaborator), «Передати постановника» (perms.transferAuthor), «Видалити завдання» (perms.delete).
+// MM-9e (Л9, Л10): «Історія» (perms.history) і «Змінити батьківське» (perms.parent) — лише співробітнику; Sheet / Item — експорт.
 import type { ReactNode } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,7 +15,8 @@ import { AppText } from '../ui/AppText';
 
 // Чи є в «Ще» хоч один пункт — інакше кнопки «Ще» немає.
 export function hasMore(perms: Perms, myRoles: readonly string[]): boolean {
-  return myRoles.length === 0 || myRoles.includes('watcher') || perms.leaveCollaborator || perms.transferAuthor || perms.delete;
+  return myRoles.length === 0 || myRoles.includes('watcher') || perms.leaveCollaborator || perms.transferAuthor || perms.delete
+    || perms.history || perms.parent;
 }
 
 // Після виходу зі співвиконавців чи передачі постановника: стати спостерігачем / вийти / скасувати (null).
@@ -37,7 +39,7 @@ export function askDelete(): Promise<boolean> {
   });
 }
 
-export type MoreAction = 'watch' | 'unwatch' | 'leave' | 'transfer' | 'delete';
+export type MoreAction = 'watch' | 'unwatch' | 'leave' | 'transfer' | 'history' | 'parent' | 'delete';
 
 export function TaskMoreSheet({ perms, myRoles, onPick, onClose }: {
   perms: Perms;
@@ -52,6 +54,8 @@ export function TaskMoreSheet({ perms, myRoles, onPick, onClose }: {
       {myRoles.includes('watcher') ? <Item label="Перестати стежити" onPress={() => pick('unwatch')} /> : null}
       {perms.leaveCollaborator ? <Item label="Вийти зі співвиконавців" onPress={() => pick('leave')} /> : null}
       {perms.transferAuthor ? <Item label="Передати постановника" onPress={() => pick('transfer')} /> : null}
+      {perms.history ? <Item label="Історія" onPress={() => pick('history')} /> : null}
+      {perms.parent ? <Item label="Змінити батьківське" onPress={() => pick('parent')} /> : null}
       {perms.delete ? <Item label="Видалити завдання" danger onPress={() => pick('delete')} /> : null}
     </Sheet>
   );

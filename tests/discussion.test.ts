@@ -1,6 +1,7 @@
 // MM-9c Т1 (Л5): чисте ядро обговорення завдання. Запуск: node --experimental-strip-types tests/discussion.test.ts
 import { MENTION_LIST_MAX, mentionCandidates, type MentionCandidate } from '../src/messenger/actionsCore.ts';
 import { CHANGE_FALLBACK, changeText, chatMode, discussionRoute, mergeMentions, parseDiscussion } from '../src/tasks/discussion.ts';
+import { historyActor, historyPhrase, parseHistoryPage } from '../src/tasks/discussion.ts';
 
 let pass = 0;
 let fail = 0;
@@ -123,6 +124,33 @@ check('discussionRoute(5, 9) числа → /task-chat/5?m=9', discussionRoute(5
 check("discussionRoute('5') → /task-chat/5", discussionRoute('5') === '/task-chat/5');
 check("discussionRoute('5', 'x') → без ?m", discussionRoute('5', 'x') === '/task-chat/5');
 check("discussionRoute('x') → /tasks", discussionRoute('x') === '/tasks' && discussionRoute('') === '/tasks' && discussionRoute('0') === '/tasks');
+
+// MM-9e (Л9, Л14): «Історія» — фраза й актор з того самого джерела, що службовий рядок обговорення.
+{
+  const row = (field: string, o: Record<string, unknown> = {}) => ({ field, old_value: null, new_value: null, old_label: null, new_label: null, masked: false, ...o });
+  check('9e: historyPhrase експортовано — назва', historyPhrase(row('title', { old_value: 'А', new_value: 'Б' })) === 'Назва: А → Б');
+  check('9e: historyPhrase — файл', historyPhrase(row('attachment', { new_label: 'акт.pdf' })) === 'Додано файл акт.pdf');
+  check('9e: historyPhrase — батьківське', historyPhrase(row('parent_id', { old_label: '—', new_label: 'Річний' })) === 'Батьківське: — → Річний');
+  check('9e: historyPhrase — TimeWork як є', historyPhrase(row('timework', { new_label: '#12 Звіт' })) === 'Додано задачу TimeWork «Звіт» (#12)');
+  check('9e: historyActor', historyActor('auto_accept', 'x') === 'Автоприйняття' && historyActor('import', null) === 'Перенесено з Bitrix'
+    && historyActor('user', ' Олена ') === 'Олена' && historyActor('user', '') === 'Система' && historyActor(null, undefined) === 'Система');
+  // changeText — той самий результат через ті самі функції.
+  const body = JSON.stringify({ actor_kind: 'user', actor_name: 'Олена', rows: [row('title', { old_value: 'А', new_value: 'Б' }), row('is_important', { new_value: 'true' })] });
+  check('9e: changeText = historyActor + historyPhrase', changeText(body) === `${historyActor('user', 'Олена')}: ${historyPhrase(row('title', { old_value: 'А', new_value: 'Б' }))}; ${historyPhrase(row('is_important', { new_value: 'true' }))}`);
+  // parseHistoryPage.
+  const P = parseHistoryPage({ items: [
+    { id: 5, field: 'status', old_value: 'new', new_value: 'in_progress', old_label: null, new_label: null, actor_kind: 'user', actor_user_id: 1, actor_name: 'Іван', changed_at: '2026-12-10T10:00:00Z' },
+    { id: 4, field: '', actor_name: 'x' }, null, { field: 'title' },
+    { id: '3', field: 'created', actor_kind: 'import', changed_at: '2026-12-09T10:00:00Z' },
+  ], limit: 50, offset: 0, has_more: true }, 0);
+  check('9e: parseHistoryPage — валідні записи', P.items.map((x) => x.id).join() === '5,3' && P.items[0].actor === 'Іван' && P.items[1].actor === 'Перенесено з Bitrix');
+  check('9e: parseHistoryPage — фраза запису', historyPhrase(P.items[0].row) === 'Статус: Нове → В роботі' && P.items[0].changedAt === '2026-12-10T10:00:00Z');
+  check('9e: parseHistoryPage — наступний offset за сирою довжиною', P.nextOffset === 5 && P.hasMore === true);
+  check('9e: parseHistoryPage — offset зі сторінки', parseHistoryPage({ items: [{ id: 1, field: 'created' }], offset: 50, has_more: false }, 0).nextOffset === 51);
+  const E = parseHistoryPage({ items: [], has_more: true }, 100);
+  check('9e: parseHistoryPage — порожня сторінка: has_more не вірити', E.items.length === 0 && E.hasMore === false && E.nextOffset === 100);
+  check('9e: parseHistoryPage — сміття', parseHistoryPage(null, 0).items.length === 0 && parseHistoryPage('x', 0).hasMore === false);
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

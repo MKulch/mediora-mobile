@@ -1072,15 +1072,16 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // MM-9d (Л3): + PATCH картки (той самий шлях), теги (підказки, додати, прибрати), ролі (assignee, acceptor, roles ×2, author,
   // leave-collaborator), DELETE картки (той самий шлях) — 21 входження.
   // MM-9e (Л6, коміт А): + чек-листи — POST / PATCH / DELETE списку (3), POST пункту, PATCH і DELETE пункту (2) — 27.
-  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 27 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9e (Л6, коміт Б): + файли завдання — POST, PATCH і DELETE (3), історія — 31.
+  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 31 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
     && ta.includes('if (comment !== undefined) body.comment = comment;'));
   // MM-9c: обговорення відкрито (Л7); MM-9d: PATCH і DELETE відкрито (Л3); ⛔ і далі — історія, TimeWork, чек-листи, «Медіа · Файли · Посилання».
-  // MM-9e (коміт А): чек-листи відкрито (Л6).
-  check('tasksApi.ts: без history / timework / agreed-hours / messages/shared / prefill',
-    !/history|timework|agreed-hours|messages\/shared|prefill/.test(ta.replace(/^\/\/.*$/gm, '')));
+  // MM-9e: чек-листи (коміт А) і історія (коміт Б) відкрито (Л6).
+  check('tasksApi.ts: без timework / agreed-hours / messages/shared / prefill',
+    !/timework|agreed-hours|messages\/shared|prefill/.test(ta.replace(/^\/\/.*$/gm, '')));
   check('tasksCore.ts: значки статусу — пʼять', ["'ellipse-outline'", "'contrast'", "'radio-button-on'", "'checkmark-circle'", "'pause-circle-outline'"].every((x) => tc.includes(x)));
   check('tasksCore.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(tc));
   check('tasksCore.ts: зовнішньому — без tag / assignee_id / signal', tc.includes('tag: external ? null : filters.tag,') && tc.includes('signal: external ? false : filters.signal,'));
@@ -1146,7 +1147,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('RichDocView.tsx: таблиця — мін. ширина клітинки 96', rdCode.includes('const CELL_MIN = 96;'));
   // Картка: без історії, TimeWork, згадок; правки немає. MM-9c: обговорення — лише кнопкою (discussionRoute), без маршрутів API.
   const tkCode = noComments(tk);
-  for (const x of ['history', 'timework', 'mention-candidates', '/discussion`', 'openDiscussion']) {
+  // MM-9e: «Історія» — окремий екран (router.push(`/task-history/…`)); маршрутів історії API в картці немає.
+  for (const x of ['getTaskHistory', '/history', 'timework', 'mention-candidates', '/discussion`', 'openDiscussion']) {
     check(`TaskScreen.tsx: без ${x}`, !tkCode.includes(x));
   }
   check('TaskScreen.tsx: без прямих викликів API', !/session\.authed|request\(/.test(tkCode + noComments(rd) + noComments(rs)));
@@ -1154,19 +1156,21 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('TaskScreen.tsx: «Повернути в роботу» — аркуш', tkCode.includes("if (a === 'return') setSheet(true);") && tkCode.includes('<TaskReturnSheet'));
   check('TaskScreen.tsx: смужка — polite', tkCode.includes('accessibilityLiveRegion="polite"'));
   check('TaskScreen.tsx: значок статусу — спільний statusIcon', tkCode.includes('statusIcon(card.status)') && tkCode.includes('statusIcon(x.status)'));
-  check('TaskScreen.tsx: файли — useMedioraImage(workItemFileUrl(…, false)), open / share', tkCode.includes('useMedioraImage(workItemFileUrl(taskId, f.id, false))')
-    && tkCode.includes('run(openAttachment)') && tkCode.includes('run(shareAttachment)'));
+  // MM-9e: рядок файлу перенесено в TaskFilesBlock.tsx.
+  const fbCode = noComments(src['TaskFilesBlock.tsx'] ?? '');
+  check('TaskFilesBlock.tsx: файли — useMedioraImage(workItemFileUrl(…, false)), open / share', fbCode.includes('useMedioraImage(workItemFileUrl(taskId, f.id, false))')
+    && fbCode.includes('run(openAttachment)') && fbCode.includes('run(shareAttachment)') && tkCode.includes('<TaskFilesBlock card={card} parts={parts} onFail={showNote} />'));
   check('TaskScreen.tsx: підзавдання й батьківське — router.push(/task/…)', tkCode.includes('router.push(`/task/${x.id}`)')
     && tkCode.includes("router.push(`/task/${card.parent?.id ?? ''}`)"));
   check('TaskReturnSheet.tsx: «Повернути» неактивна з порожнім коментарем', rs.includes('const comment = text.trim();')
     && rs.includes("disabled={comment === ''}") && rs.includes("if (comment === '' || busy) return;"));
   check('TaskReturnSheet.tsx: аркуш — Modal + scrim, useKeyboardInset', rs.includes('<Modal') && rs.includes('c.scrim') && rs.includes('useKeyboardInset()'));
   // Л11: тексти дослівно.
-  // MM-9e: чек-листи — ChecklistBlock.tsx.
-  const ui = tk + rd + rs + card + (src['ChecklistBlock.tsx'] ?? '');
+  // MM-9e: чек-листи — ChecklistBlock.tsx, файли — TaskFilesBlock.tsx.
+  const ui = tk + rd + rs + card + (src['ChecklistBlock.tsx'] ?? '') + (src['TaskFilesBlock.tsx'] ?? '');
   for (const x of ['Завдання недоступне.', 'Завдання не знайдено або тобі його не видно.', 'label="Назад"', '"Відповідальний"', '"Поставив"', '"Приймає"',
     '"Термін"', '"Клієнт"', '"Простір"', '"Теги"', '"План"', 'GROUP_TITLES.none', '>—<', '} год ${m} хв', '} год`', '} хв`', '>Важливе<', '"Опис"',
-    "'Чек-лист'", '"Підзавдання"', '"Файли"', '"Співвиконавці"', '"Спостерігачі"', "'Показати повністю'", "'Згорнути'", "'Зображення'",
+    "'Чек-лист'", '"Підзавдання"', '>Файли<', '"Співвиконавці"', '"Спостерігачі"', "'Показати повністю'", "'Згорнути'", "'Зображення'",
     'accessibilityLabel="Поділитись"', "'Відкласти'", "'Повернути в роботу'", 'label="Повернути"', 'label="Скасувати"', '"Що треба доробити?"',
     "'Напиши, що треба доробити.'", 'Не вдалося завантажити завдання.', 'label="Спробувати ще"', "'Не вдалося відкрити файл.'"]) {
     check(`картка: текст ${x}`, ui.includes(x));
@@ -1325,15 +1329,17 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // Л3, Л10: маршрути правки — лише в tasksApi.ts.
   const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
   // PATCH месенджера (правка повідомлення, MM-7) — свій маршрут; тут — лише PATCH завдань.
-  // MM-9e: + назва списку й пункт чек-листа (§5.13.12).
-  check('tasksApi.ts: PATCH завдання — картка, список, пункт (3)', ta.split("method: 'PATCH'").length - 1 === 3);
+  // MM-9e: + назва списку й пункт чек-листа (§5.13.12), назва файлу (§5.13.14).
+  check('tasksApi.ts: PATCH завдання — картка, список, пункт, файл (4)', ta.split("method: 'PATCH'").length - 1 === 4);
   for (const x of ['clients/search', '/tags', '/spaces']) {
     const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
     check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
   }
   // discussion.ts (MM-9c) лише підписує системний рядок «Додано задачу TimeWork» обговорення — маршрутом не є.
+  // MM-9e: /history — історія завдання (§5.13.17) лише в tasksApi.ts.
   for (const x of ['timework', 'agreed-hours', '/history', '`${BASE}/users`', "'/api/mediora/users'"]) {
-    const where = srcAll.filter((f) => !(x === 'timework' && f === 'tasks/discussion.ts') && noComments(read('src/' + f)).includes(x));
+    const where = srcAll.filter((f) => !(x === 'timework' && f === 'tasks/discussion.ts') && !(x === '/history' && f === 'tasks/tasksApi.ts')
+      && noComments(read('src/' + f)).includes(x));
     check(`src: без ${x} (${where.join(',')})`, where.length === 0);
   }
   check('tasksApi.ts: клієнти — excludeArchived=1', ta.includes('/clients/search?q=${encodeURIComponent(q)}&excludeArchived=1'));
@@ -1439,8 +1445,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const where = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && noComments(read('src/' + f)).includes(x));
     check(`src: ${x} — лише в tasks/tasksApi.ts (${where.join(',')})`, where.length === 0 && ta.includes(x));
   }
-  // MM-9e: + список і пункт чек-листа.
-  check('tasksApi.ts: DELETE — теги, ролі, картка, список, пункт (5)', ta.split("method: 'DELETE'").length - 1 === 5);
+  // MM-9e: + список і пункт чек-листа, файл завдання.
+  check('tasksApi.ts: DELETE — теги, ролі, картка, список, пункт, файл (6)', ta.split("method: 'DELETE'").length - 1 === 6);
   const delWhere = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && /method: 'DELETE'/.test(read('src/' + f)) && read('src/' + f).includes('work-items'));
   check(`src: DELETE для /work-items/ — лише в tasksApi.ts (${delWhere.join(',')})`, delWhere.length === 0);
   check('tasksApi.ts: роль у шляху — лише collaborator | watcher', ta.includes("export type ExtraRole = 'collaborator' | 'watcher';"));
@@ -1550,6 +1556,109 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     check(`9e А: текст ${x}`, cb.includes(x));
   }
   for (const [f, x] of Object.entries({ 'intentKey.ts': ik, 'useTaskParts.ts': tp, 'ChecklistBlock.tsx': cb })) {
+    const all = x.split('console.').length - 1;
+    const guarded = x.split('if (__DEV__) console.log(').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+    check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
+  }
+}
+
+// MM-9e, частина Б (Л6, Л8–Л14, Л16): файли, історія, батьківське.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '');
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const ta = noComments(read('src/tasks/tasksApi.ts'));
+  const fb = src['TaskFilesBlock.tsx'] ?? '';
+  const fbCode = noComments(fb);
+  const hs = src['TaskHistoryScreen.tsx'] ?? '';
+  const hsCode = noComments(hs);
+  const ps = src['ParentSheet.tsx'] ?? '';
+  const psCode = noComments(ps);
+  const ms = noComments(src['TaskMoreSheet.tsx'] ?? '');
+  const tk = noComments(src['TaskScreen.tsx'] ?? '');
+  const cb = noComments(src['ChecklistBlock.tsx'] ?? '');
+  check('TaskFilesBlock.tsx, TaskHistoryScreen.tsx, ParentSheet.tsx на місці', ['TaskFilesBlock.tsx', 'TaskHistoryScreen.tsx', 'ParentSheet.tsx'].every((x) => SCREENS.includes(x)));
+  // Л6: файли й історія — лише в tasksApi.ts.
+  const fnBody = (name: string) => { const at = ta.indexOf(`export function ${name}(`); return at < 0 ? '' : ta.slice(at, ta.indexOf('\n}', at)); };
+  check('tasksApi.ts: uploadTaskFiles — requestForm, client_key + files, POST …/attachments', fnBody('uploadTaskFiles').includes("const parts: FormPart[] = [{ name: 'client_key', value: key }];")
+    && fnBody('uploadTaskFiles').includes("parts.push({ name: 'files', file: { uri: f.uri, name: f.name, mime: f.mime } })")
+    && fnBody('uploadTaskFiles').includes('/attachments`, parts, { token, onProgress })'));
+  check('tasksApi.ts: renameTaskFile — PATCH { name }', fnBody('renameTaskFile').includes("{ method: 'PATCH', token, body: { name } }"));
+  check('tasksApi.ts: deleteTaskFile — DELETE', fnBody('deleteTaskFile').includes("{ method: 'DELETE', token }"));
+  check('tasksApi.ts: getTaskHistory — limit і offset', fnBody('getTaskHistory').includes('/history?limit=${limit}&offset=${offset}`, { token }'));
+  const up = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && /requestForm\(/.test(noComments(read('src/' + f))) && read('src/' + f).includes('work-items'));
+  check(`src: завантаження файлів завдання — лише в tasksApi.ts (${up.join(',')})`, up.length === 0);
+  const attMut = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && /\/attachments/.test(noComments(read('src/' + f))) && /method: '(POST|PATCH|DELETE)'/.test(read('src/' + f))
+    && read('src/' + f).includes('work-items'));
+  check(`src: /attachments з POST / PATCH / DELETE — лише в tasksApi.ts (${attMut.join(',')})`, attMut.length === 0);
+  check('tasksApi.ts: requestForm — рівно раз (uploadTaskFiles)', ta.split('requestForm(').length - 1 === 1);
+  // Л8, Л11, Л12: «+ Файл» — під perms.attach; дії з файлом — під canManage.
+  check('TaskFilesBlock.tsx: «+ Файл» і AttachSheet — під perms.attach', fbCode.includes('const canAttach = card.perms.attach;')
+    && fbCode.includes('{canAttach ? (') && fbCode.includes('{attach && canAttach ? <AttachSheet') && fbCode.indexOf('{canAttach ? (') < fbCode.indexOf('>+ Файл<'));
+  check('TaskFilesBlock.tsx: дії з файлом — під canManage', fbCode.includes('onMore={f.canManage ? () => setMenu(f) : undefined}')
+    && fbCode.includes('{menu && menu.canManage ? (') && fbCode.includes('{onMore ? (') && fbCode.includes('onLongPress={onMore}'));
+  check('TaskFilesBlock.tsx: вибір — pickMedia(MAX_PICKED) / takePhoto / pickFiles, addPicked', fbCode.includes("kind === 'media' ? pickMedia(MAX_PICKED) : kind === 'camera' ? takePhoto() : pickFiles()")
+    && fbCode.includes('const { list, dropped } = addPicked([], r.files);'));
+  check('TaskFilesBlock.tsx: пачка — один намір на вибір', fbCode.includes("const intent = intentFor(null, `files:${taskId}`, list.map((f) => f.uri).join('\\n'));"));
+  check('TaskFilesBlock.tsx: по одній пачці в дорозі', fbCode.includes("if (queue.some((b) => b.status === 'sending')) return;"));
+  check('TaskFilesBlock.tsx: «Спробувати ще» — ті самі файли й ключ', fbCode.includes("onRetry={() => patch(b.intent.key, (x) => ({ ...x, status: 'waiting', reason: null }))}"));
+  check('TaskFilesBlock.tsx: завантаження — parts.create, applyFiles', fbCode.includes('void parts.create(next.intent, (tk, k) => {')
+    && fbCode.includes('return uploadTaskFiles(tk, taskId, next.files, k, onProgress(k));') && fbCode.includes('}, parts.applyFiles).then((r) => {'));
+  check('TaskFilesBlock.tsx: conflict — пачку геть, текст', fbCode.includes('if (parts.keep(next.intent) === null) {'));
+  check('TaskFilesBlock.tsx: прогрес — ≥ 200 мс і ≥ 1 %', fbCode.includes('const PROGRESS_MS = 200;') && fbCode.includes('Math.abs(p - last.p) < 0.01'));
+  check('TaskFilesBlock.tsx: успіх — пачку геть (посилань на файли не тримаємо)', fbCode.includes('if (r === null) { setQueue((q) => q.filter((b) => b.intent.key !== key)); return; }'));
+  check('TaskFilesBlock.tsx: файли — лише кеш (без FileSystem / MediaLibrary / documentDirectory)', !/FileSystem|MediaLibrary|documentDirectory|AsyncStorage/.test(fbCode));
+  check('TaskFilesBlock.tsx: PATCH / DELETE — лише parts.act', fbCode.split('parts.act(').length - 1 === 2 && !/session\.authed|request\(/.test(fbCode));
+  check('TaskFilesBlock.tsx: перейменування — виділено назву без розширення; «Зберегти» неактивна', fbCode.includes("const dot = start.lastIndexOf('.');")
+    && fbCode.includes("disabled={clean === '' || clean === start}"));
+  // client_key — три маршрути, усі через parts.create.
+  check('create( для трьох маршрутів з client_key', cb.split('parts.create(').length - 1 === 2 && fbCode.split('parts.create(').length - 1 === 1
+    && (ta.match(/client_key/g) ?? []).length === 4);
+  // Л9: «Історія» — «Ще» під perms.history; екран — getTaskHistory сторінками по 50; фраза — з discussion.ts.
+  check('TaskMoreSheet.tsx: «Історія» — під perms.history', ms.includes('{perms.history ? <Item label="Історія" onPress={() => pick(\'history\')} /> : null}')
+    && ms.split('"Історія"').length - 1 === 1);
+  check('TaskMoreSheet.tsx: «Змінити батьківське» — під perms.parent', ms.includes('{perms.parent ? <Item label="Змінити батьківське" onPress={() => pick(\'parent\')} /> : null}')
+    && ms.split('"Змінити батьківське"').length - 1 === 1);
+  check('TaskMoreSheet.tsx: hasMore — з history і parent', ms.includes('|| perms.history || perms.parent;'));
+  check('TaskScreen.tsx: «Історія» → /task-history/<id>', tk.includes("else if (a === 'history') router.push(`/task-history/${card.id}`);"));
+  check('TaskHistoryScreen.tsx: сторінки по 50 — getTaskHistory, has_more, жест — з першої', hsCode.includes('const PAGE = 50;')
+    && hsCode.includes('getTaskHistory(t, id, PAGE, from)') && hsCode.includes('if (more && !loading) void load(next);') && hsCode.includes('onRefresh={() => void load(0)}'));
+  check('TaskHistoryScreen.tsx: фраза — historyPhrase з discussion.ts (своєї немає)', hsCode.includes("import { historyPhrase, parseHistoryPage, type HistoryEntry } from '../tasks/discussion';")
+    && hsCode.includes('historyPhrase(item.e.row)') && !/switch \(|'Назва: '|Додано файл/.test(hsCode));
+  check('TaskHistoryScreen.tsx: дні й час — dayLabel / clockLabel з threadCore', hsCode.includes("import { clockLabel, dayLabel } from '../messenger/threadCore';"));
+  check('TaskHistoryScreen.tsx: 403 / 404 — «не знайдено або не видно»', hsCode.includes("setError(st === 403 || st === 404 ? 'hidden' : 'load');"));
+  check('маршрут task-history/[id] — тонка обгортка', ROUTES.includes('task-history/[id].tsx') && (route['task-history/[id].tsx'] ?? '').includes('/^[1-9][0-9]{0,15}$/.test(raw) ? raw : null'));
+  check('_layout.tsx: Stack.Screen task-history/[id] — «Історія», після task-chat', /name="task-history\/\[id\]"\s*options=\{\{\s*title: 'Історія'/.test(route['_layout.tsx'])
+    && route['_layout.tsx'].indexOf('name="task-chat/[id]"') < route['_layout.tsx'].indexOf('name="task-history/[id]"'));
+  const fp = read('src/tasks/discussion.ts');
+  check('discussion.ts: historyPhrase / historyActor — експорт, changeText через них', fp.includes('export function historyPhrase(r: Row): string {')
+    && fp.includes('export function historyActor(kind: unknown, name: unknown): string {') && fp.includes('phrases.push(historyPhrase({')
+    && fp.includes('return `${historyActor(data.actor_kind, data.actor_name)}: ${phrases.join(\'; \')}`;') && !fp.includes('function phrase('));
+  // Л10: батьківське — під perms.parent; пошук — наявний список; без автоповтору (t.edit).
+  check('TaskScreen.tsx: ParentSheet — під perms.parent, PATCH parent_id через t.edit', tk.includes("{editor === 'parent' && perms.parent ? (")
+    && tk.includes('t.edit((tk) => patchWorkItem(tk, card.id, { parent_id: parentId }))'));
+  check('ParentSheet.tsx: пошук — getWorkItems, scope all, open, limit 20, parseList', psCode.includes("scope: 'all', status: 'open'") && psCode.includes('limit: 20, offset: 0')
+    && psCode.includes('getWorkItems(t, query(text))') && psCode.includes('parseList(raw).items'));
+  check('ParentSheet.tsx: 2 знаки, 300 мс, стара відповідь — геть', psCode.includes('text.length < 2') && psCode.includes('const PAUSE = 300;') && psCode.includes('if (my === seq.current)'));
+  check('ParentSheet.tsx: без самого завдання, батька й дітей', psCode.includes('const skip = new Set<string>([card.id, ...(card.parent ? [card.parent.id] : []), ...card.children.map((x) => x.id)]);'));
+  check('ParentSheet.tsx: «Без батьківського» — лише коли батько є → null', psCode.includes('{card.parent ? (') && psCode.includes('onPress={() => save(null)}'));
+  check('ParentSheet.tsx: закривається лише при успіху', psCode.includes('if (r === null) onClose();'));
+  // Л11: зовнішній — без файлів, історії, батьківського (прапорці; UI правил ролей не має).
+  for (const [f, x] of Object.entries({ 'TaskFilesBlock.tsx': fbCode, 'ParentSheet.tsx': psCode, 'TaskHistoryScreen.tsx': hsCode, 'ChecklistBlock.tsx': cb })) {
+    check(`${f}: без власних правил ролей (external / myRoles / is_external)`, !/\bexternal\b|myRoles|is_external/.test(x));
+  }
+  // Л16: тексти дослівно.
+  const ui = fb + hs + ps + (src['TaskMoreSheet.tsx'] ?? '') + read('src/tasks/taskEdit.ts');
+  for (const x of ['>+ Файл<', '"Дії з файлом"', '"Видалити файл"', "'Видалити файл?'", "'Файл зникне із завдання.'", '} і ще ${', "'Не надіслано'", '`Не надіслано. ${',
+    '"Історія"', '>Змін ще не було.<', '"Змінити батьківське"', '>Батьківське завдання<', '"Пошук завдання"', '>Без батьківського<', 'label="Спробувати ще"',
+    'label="Прибрати"', 'label="Перейменувати"', "'Немає доступу до камери. Дозволь його в налаштуваннях телефона.'", "'За раз — до 10 файлів.'",
+    "'Файл завеликий — до 25 МБ.'", "'Не вдалося завантажити файл.'", "'Назва файлу — до 255 знаків, без / і \\\\.'", "'Такий тип файлу не можна додати.'",
+    "'Цей файл уже видалено.'", "'Не можна: це завдання — серед підзавдань вибраного.'", "'Не вдалося змінити батьківське завдання.'", "'Цей чек-лист уже видалено.'",
+    "'Цей пункт уже видалено.'", 'Завдання не знайдено або тобі його не видно.', '>Не вдалося завантажити.<']) {
+    check(`9e Б: текст ${x}`, ui.includes(x));
+  }
+  check("_layout.tsx: «Історія»", route['_layout.tsx'].includes("title: 'Історія'"));
+  for (const [f, x] of Object.entries({ 'TaskFilesBlock.tsx': fb, 'TaskHistoryScreen.tsx': hs, 'ParentSheet.tsx': ps })) {
     const all = x.split('console.').length - 1;
     const guarded = x.split('if (__DEV__) console.log(').length - 1;
     check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);

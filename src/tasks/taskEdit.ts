@@ -171,6 +171,16 @@ const EDIT_TEXTS: Record<string, string> = {
   bad_checklist_title: 'Назва — від 1 до 500 знаків.',
   checklist_not_found: 'Цей чек-лист уже видалено.',
   checklist_item_not_found: 'Цей пункт уже видалено.',
+  // MM-9e (Л13): файли (§5.13.14) і батьківське (§5.13.10). inline_attachment і 409 галузевого шару — загальний текст.
+  too_large: 'Файл завеликий — до 25 МБ.',
+  too_many: 'За раз — до 10 файлів.',
+  upload_error: 'Не вдалося завантажити файл.',
+  bad_attachment_name: 'Назва файлу — до 255 знаків, без / і \\.',
+  ext_blocked: 'Такий тип файлу не можна додати.',
+  attachment_not_found: 'Цей файл уже видалено.',
+  parent_cycle: 'Не можна: це завдання — серед підзавдань вибраного.',
+  parent_not_found: 'Завдання не знайдено або тобі його не видно.',
+  bad_parent_id: 'Не вдалося змінити батьківське завдання.',
 };
 export const EDIT_FALLBACK = 'Не вдалося зберегти. Спробуй ще раз.';
 export const NO_LINK = "Немає зв'язку з Медіорою.";

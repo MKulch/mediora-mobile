@@ -4,24 +4,22 @@
 // MM-9d (Л6, Л12): правка полів на місці — лише під прапорцями картки (card.perms); запити — через t.edit (без автоповтору,
 // після успіху — перечитування картки). Помилка — текст під полем чи в аркуші; успіх — аркуш закривається.
 // MM-9d (Л8, Л9): люди — PeoplePicker (зовнішньому — учасники простору), «Ще» в заголовку — TaskMoreSheet, видалення.
+// MM-9e (Л7–Л10): чек-листи — ChecklistBlock, файли — TaskFilesBlock (дії — useTaskParts); «Історія» і «Змінити батьківське» — у «Ще».
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, router } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { openAttachment, shareAttachment } from '../media/fileShare';
 import { useMedioraImage } from '../media/useMedioraImage';
-import { fileKind } from '../messenger/richText';
-import { fileSize } from '../messenger/threadCore';
 import { discussionRoute } from '../tasks/discussion';
 import { docIsEmpty, parseDoc, plainBlocks } from '../tasks/richDoc';
 import {
-  CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardFile, type CardPerson, type TaskCard,
+  CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardPerson, type TaskCard,
 } from '../tasks/taskCard';
 import { patchBody } from '../tasks/taskEdit';
 import {
-  addRole, leaveCollaborator, patchWorkItem, removeRole, setAcceptor, setAssignee, transferAuthor, watchTask, workItemFileUrl,
+  addRole, leaveCollaborator, patchWorkItem, removeRole, setAcceptor, setAssignee, transferAuthor, watchTask,
   type ExtraRole,
 } from '../tasks/tasksApi';
 import { GROUP_TITLES, dueWords, statusIcon } from '../tasks/tasksCore';
@@ -37,20 +35,20 @@ import { Screen } from '../ui/Screen';
 import { ChecklistBlock } from './ChecklistBlock';
 import { ClientSheet } from './ClientSheet';
 import { DueSheet } from './DueSheet';
-import { FileBadge } from './FileBadge';
+import { ParentSheet } from './ParentSheet';
 import { PeoplePicker } from './PeoplePicker';
 import { PlanSheet } from './PlanSheet';
 import { RichDocView } from './RichDocView';
 import { SpaceSheet } from './SpaceSheet';
 import { TagsField } from './TagsField';
+import { TaskFilesBlock } from './TaskFilesBlock';
 import { TaskMoreSheet, askAfter, askDelete, hasMore, type MoreAction } from './TaskMoreSheet';
 import { TaskReturnSheet } from './TaskReturnSheet';
 
 const AVATAR = 24;
-const THUMB = 56;
 const NOTE_MS = 3000;
 
-type Editor = 'due' | 'plan' | 'client' | 'space' | 'assignee' | 'acceptor' | 'collaborator' | 'watcher' | 'transfer' | 'more';
+type Editor = 'due' | 'plan' | 'client' | 'space' | 'assignee' | 'acceptor' | 'collaborator' | 'watcher' | 'transfer' | 'parent' | 'more';
 type Patch = (body: Record<string, unknown>) => Promise<EditResult>;
 
 // Підсумок правки для PeoplePicker: рядок — текст відмови ('' — без тексту), null — успіх (вікно закривається).
@@ -134,6 +132,8 @@ function TaskCardView({ id }: { id: string }) {
     if (a === 'watch') void t.edit((tk) => watchTask(tk, card.id)).then(report);
     else if (a === 'unwatch' && meId) void t.edit((tk) => removeRole(tk, card.id, 'watcher', meId)).then(report);
     else if (a === 'transfer') setEditor('transfer');
+    else if (a === 'history') router.push(`/task-history/${card.id}`);
+    else if (a === 'parent') setEditor('parent');
     else if (a === 'leave') {
       void askAfter('Вийти зі співвиконавців').then((after) => {
         if (after) void t.edit((tk) => leaveCollaborator(tk, card.id, after)).then(report);
@@ -182,7 +182,7 @@ function TaskCardView({ id }: { id: string }) {
             <Description card={card} onFail={showNote} />
             <ChecklistBlock card={card} parts={parts} />
             <Children list={card.children} now={now} />
-            <Files list={card.files} taskId={card.id} onFail={showNote} />
+            <TaskFilesBlock card={card} parts={parts} onFail={showNote} />
             <People title="Співвиконавці" list={p.collaborators} busy={t.editing}
               onAdd={perms.addCollaborator && canPick ? () => setEditor('collaborator') : undefined}
               canRemove={(x) => !t.external && (perms.removeOther || x.id === meId)} onRemove={(x) => removePerson('collaborator', x)} />
@@ -245,6 +245,10 @@ function TaskCardView({ id }: { id: string }) {
             if (!after) return '';
             return asText(await t.edit((tk) => transferAuthor(tk, card.id, String(ids[0]), after)));
           }} onClose={() => setEditor(null)} />
+      ) : null}
+      {editor === 'parent' && perms.parent ? (
+        <ParentSheet card={card} busy={t.editing} onSave={(parentId) => t.edit((tk) => patchWorkItem(tk, card.id, { parent_id: parentId }))}
+          onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'more' ? (
         <TaskMoreSheet perms={perms} myRoles={card.myRoles} onPick={onMore} onClose={() => setEditor((e) => (e === 'more' ? null : e))} />
@@ -542,53 +546,6 @@ function ChildRow({ x, now }: { x: CardChild; now: Date }) {
         <Avatar name={x.assignee.name} pictureUrl={src?.uri ?? null} headers={src?.headers} colorKey={Number(x.assignee.id)} size={AVATAR} />
       ) : null}
     </Pressable>
-  );
-}
-
-function Files({ list, taskId, onFail }: { list: CardFile[]; taskId: string; onFail(text: string): void }) {
-  if (list.length === 0) return null;
-  return (
-    <Section title="Файли">
-      {list.map((f) => <FileRow key={f.id} f={f} taskId={taskId} onFail={onFail} />)}
-    </Section>
-  );
-}
-
-function FileRow({ f, taskId, onFail }: { f: CardFile; taskId: string; onFail(text: string): void }) {
-  const theme = useTheme();
-  const c = theme.colors;
-  const k = fileKind(f);
-  const thumb = useMedioraImage(k.kind === 'image' ? workItemFileUrl(taskId, f.id, true) : null);
-  const file = useMedioraImage(workItemFileUrl(taskId, f.id, false));
-  const going = useRef(false);
-  const att = { id: Number(f.id), original_filename: f.original_filename, mime_type: f.mime_type, byte_size: f.byte_size };
-  const run = (fn: typeof openAttachment) => {
-    if (!file || going.current) return;
-    going.current = true;
-    void fn(file, att).then((r) => {
-      going.current = false;
-      if (r === 'failed') onFail('Не вдалося відкрити файл.');
-    });
-  };
-  const size = fileSize(f.byte_size);
-  return (
-    <View style={[styles.row, { gap: theme.space.sm }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={[k.name, size].filter(Boolean).join(', ')} onPress={() => run(openAttachment)}
-        style={({ pressed }) => [styles.row, styles.fill, styles.touch, { gap: theme.space.sm }, pressed ? styles.pressed : null]}>
-        {thumb ? (
-          <Image source={thumb} style={{ width: THUMB, height: THUMB, borderRadius: theme.radius.sm, backgroundColor: c.bubbleOther }}
-            accessibilityIgnoresInvertColors />
-        ) : <FileBadge kind={k.kind} label={k.label} size={THUMB} />}
-        <View style={styles.fill}>
-          <AppText numberOfLines={2}>{k.name}</AppText>
-          {size ? <AppText variant="caption" color="textMuted">{size}</AppText> : null}
-        </View>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Поділитись" onPress={() => run(shareAttachment)}
-        style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}>
-        <Ionicons name="share-outline" size={20} color={c.accentText} />
-      </Pressable>
-    </View>
   );
 }
 

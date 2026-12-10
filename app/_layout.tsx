@@ -159,6 +159,17 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="task-history/[id]"
+          options={{
+            title: 'Історія',
+            headerShown: true,
+            headerStyle: { backgroundColor: c.surface },
+            headerTintColor: c.accentText,
+            headerTitleStyle: { color: c.text, ...(theme.fontsLoaded ? { fontFamily: theme.type.subtitle.fontFamily } : null) },
+            headerBackButtonDisplayMode: 'minimal',
+          }}
+        />
+        <Stack.Screen
           name="task/[id]"
           options={{
             title: 'Завдання',

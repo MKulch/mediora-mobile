@@ -2,7 +2,8 @@
 // MM-9b (Л2): картка (§5.13.3) і файли завдання (§5.13.5). Усі відкриті й зовнішньому (§5.14.3 / §5.14.4);
 // правка, ролі, чек-листи, завантаження файлів, історія, TimeWork і обговорення — ⛔ (MM-9c…9f).
 // MM-9e: + чек-листи, файли завдання, історія; ⛔ і далі — TimeWork, галузевий шар, ?inline=1 і ready_ids завантаження.
-import { request } from '../api/http';
+import { request, requestForm, type FormPart } from '../api/http';
+import type { Picked } from '../messenger/sendCore';
 import { listQueryString, type ListQuery } from './tasksCore';
 import type { CardAction } from './taskCard';
 
@@ -152,4 +153,25 @@ export function patchChecklistItem(token: string, id: string, itemId: string,
 
 export function deleteChecklistItem(token: string, id: string, itemId: string): Promise<unknown> {
   return request(`${BASE}/work-items/${encodeURIComponent(id)}/checklist/${encodeURIComponent(itemId)}`, { method: 'DELETE', token });
+}
+
+// MM-9e (Л6, коміт Б): файли завдання (§5.13.14) — лише співробітнику (зовнішньому закрито, §5.14.3). Відповідь — { attachments }.
+// Завантаження — multipart через requestForm: поле client_key (одна пачка одного вибору — один ключ) і files (≤ 10).
+export function uploadTaskFiles(token: string, id: string, files: readonly Picked[], key: string, onProgress?: (p: number) => void): Promise<unknown> {
+  const parts: FormPart[] = [{ name: 'client_key', value: key }];
+  for (const f of files) parts.push({ name: 'files', file: { uri: f.uri, name: f.name, mime: f.mime } });
+  return requestForm(`${BASE}/work-items/${encodeURIComponent(id)}/attachments`, parts, { token, onProgress });
+}
+
+export function renameTaskFile(token: string, id: string, attId: string, name: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attId)}`, { method: 'PATCH', token, body: { name } });
+}
+
+export function deleteTaskFile(token: string, id: string, attId: string): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attId)}`, { method: 'DELETE', token });
+}
+
+// Історія (§5.13.17) — лише співробітнику; найновіші першими; { items, limit, offset, has_more }.
+export function getTaskHistory(token: string, id: string, limit: number, offset: number): Promise<unknown> {
+  return request(`${BASE}/work-items/${encodeURIComponent(id)}/history?limit=${limit}&offset=${offset}`, { token });
 }
