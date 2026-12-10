@@ -188,7 +188,8 @@ function TaskCardView({ id }: { id: string }) {
             <Fields card={card} now={now} t={t} patch={patch} open={setEditor} canPick={canPick} />
             <Description card={card} onFail={showNote} />
             <ChecklistBlock card={card} parts={parts} />
-            <Children list={card.children} now={now} />
+            <Children list={card.children} now={now}
+              onAdd={!t.external ? () => router.push(`/task-new?parent=${card.id}&parentTitle=${encodeURIComponent(card.title)}`) : undefined} />
             <TaskFilesBlock card={card} parts={parts} onFail={showNote} />
             <People title="Співвиконавці" list={p.collaborators} busy={t.editing}
               onAdd={perms.addCollaborator && canPick ? () => setEditor('collaborator') : undefined}
@@ -525,12 +526,19 @@ function Description({ card, onFail }: { card: TaskCard; onFail(text: string): v
   );
 }
 
-function Children({ list, now }: { list: CardChild[]; now: Date }) {
-  if (list.length === 0) return null;
+// MM-9f (Л9): «+ Підзавдання» — рядок у кінці (лише співробітнику, onAdd); з ним розділ показується й порожнім.
+function Children({ list, now, onAdd }: { list: CardChild[]; now: Date; onAdd?: () => void }) {
+  const theme = useTheme();
+  if (list.length === 0 && !onAdd) return null;
   const done = list.filter((x) => !x.isOpen).length;
   return (
-    <Section title="Підзавдання" extra={`${done}/${list.length}`}>
+    <Section title="Підзавдання" extra={list.length > 0 ? `${done}/${list.length}` : undefined}>
       {list.map((x) => <ChildRow key={x.id} x={x} now={now} />)}
+      {onAdd ? (
+        <Pressable accessibilityRole="button" onPress={onAdd} style={({ pressed }) => [styles.touch, { gap: theme.space.sm }, pressed ? styles.pressed : null]}>
+          <AppText variant="label" color="accentText">+ Підзавдання</AppText>
+        </Pressable>
+      ) : null}
     </Section>
   );
 }

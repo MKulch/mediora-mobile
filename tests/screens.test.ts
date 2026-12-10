@@ -1081,8 +1081,9 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     && ta.includes('if (comment !== undefined) body.comment = comment;'));
   // MM-9c: обговорення відкрито (Л7); MM-9d: PATCH і DELETE відкрито (Л3); ⛔ і далі — історія, TimeWork, чек-листи, «Медіа · Файли · Посилання».
   // MM-9e: чек-листи (коміт А) і історія (коміт Б) відкрито (Л6).
-  check('tasksApi.ts: без timework / agreed-hours / messages/shared / prefill',
-    !/timework|agreed-hours|messages\/shared|prefill/.test(ta.replace(/^\/\/.*$/gm, '')));
+  // MM-9f (Л5): передзаповнення відкрито (коміт Б) — його перевіряє блок 9f.
+  check('tasksApi.ts: без timework / agreed-hours / messages/shared',
+    !/timework|agreed-hours|messages\/shared/.test(ta.replace(/^\/\/.*$/gm, '')));
   check('tasksCore.ts: значки статусу — пʼять', ["'ellipse-outline'", "'contrast'", "'radio-button-on'", "'checkmark-circle'", "'pause-circle-outline'"].every((x) => tc.includes(x)));
   check('tasksCore.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(tc));
   check('tasksCore.ts: зовнішньому — без tag / assignee_id / signal', tc.includes('tag: external ? null : filters.tag,') && tc.includes('signal: external ? false : filters.signal,'));
@@ -1756,6 +1757,42 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const guardedLogs = x.split('if (__DEV__) console.log(').length - 1;
     check(`${f}: кожен console.log — під __DEV__ (${guardedLogs}/${all})`, all === guardedLogs);
     check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
+  }
+}
+
+// MM-9f (Л5, Л9–Л11, Л14, Л16, коміт Б): підзавдання з картки і «Створити завдання» з повідомлення.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+  const ta = noComments(read('src/tasks/tasksApi.ts'));
+  const tk = noComments(src['TaskScreen.tsx'] ?? '');
+  const ma = noComments(src['MessageActions.tsx'] ?? '');
+  const ch = noComments(src['ChatScreen.tsx'] ?? '');
+  const nw = noComments(src['TaskNewScreen.tsx'] ?? '');
+  // Л5: передзаповнення — лише в tasksApi.ts.
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const pf = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && read('src/' + f).includes('/work-item-subjects'));
+  check(`src: /work-item-subjects/prefill — лише в tasks/tasksApi.ts (${pf.join(',')})`, pf.length === 0 && ta.includes('`${BASE}/work-item-subjects/prefill?${q}`'));
+  check('tasksApi.ts: getPrefill — type, id, anchor', ta.includes('const q = `type=${type}&id=${encodeURIComponent(id)}&anchor=${encodeURIComponent(anchor)}`;'));
+  // Л9: «+ Підзавдання» — лише співробітнику.
+  check('TaskScreen.tsx: «+ Підзавдання» — під !t.external', tk.includes('onAdd={!t.external ? () => router.push(`/task-new?parent=${card.id}&parentTitle=${encodeURIComponent(card.title)}`) : undefined}'));
+  check('TaskScreen.tsx: розділ «Підзавдання» — порожній лише з onAdd', tk.includes('if (list.length === 0 && !onAdd) return null;') && tk.includes('>+ Підзавдання<'));
+  // Л10: «Створити завдання» — лише коли є onCreateTask; після «Переслати».
+  check('MessageActions.tsx: рядок — лише з onCreateTask', ma.includes('let actions: Row[] = base;\n  if (onCreateTask) {') && ma.includes("[...base.slice(0, at + 1), 'createTask', ...base.slice(at + 1)]")
+    && ma.includes("const CREATE_TASK = { icon: 'checkbox-outline', label: 'Створити завдання' } as const;") && ma.split("'createTask'").length - 1 === 5);
+  check('ChatScreen.tsx: from=work_item — лише під !external', ch.split('from=work_item').length - 1 === 1
+    && ch.includes('if (task) return !external ? go(`/task-new?from=work_item&id=${task.id}&anchor=${m.id}`) : undefined;'));
+  check('ChatScreen.tsx: from=conversation — звичайне повідомлення з id', ch.includes('if (!canReact(m) || !(m.id > 0)) return undefined;')
+    && ch.includes('go(`/task-new?from=conversation&id=${convId}&anchor=${m.id}`)'));
+  check('ChatScreen.tsx: MessageActions отримує onCreateTask', ch.includes('onCreateTask={createTaskFrom(actionsFor)}'));
+  // Л10: форма з from — спершу prefill, стара відповідь — геть, помилка — «Спробувати ще».
+  check('TaskNewScreen.tsx: prefill — getPrefill, fromPrefill поверх emptyForm', nw.includes('getPrefill(t, type, id, anchor)') && nw.includes('fromPrefill(raw, init.empty, external)'));
+  check('TaskNewScreen.tsx: відповідь для іншого повідомлення — геть (live)', nw.includes('if (!live) return;') && nw.includes('return () => { live = false; };'));
+  check('TaskNewScreen.tsx: поля — лише після prefill; «Створити» неактивна до того', nw.includes("{pre === 'ready' ? (<>") && nw.includes("const ready = canCreate(form, external) && pre === 'ready';"));
+  check('TaskNewScreen.tsx: помилка prefill — createError і «Спробувати ще»', nw.includes('setPre({ error: createError(') && nw.includes('<Button label="Спробувати ще" variant="secondary" onPress={() => setTick((n) => n + 1)} />'));
+  check('TaskNewScreen.tsx: відповідь створення — лише id (subject ігнорується)', !/subject/.test(nw) && !/subject/.test(noComments(read('src/tasks/useTaskCreate.ts'))));
+  // Л16: тексти дослівно.
+  for (const [x, where] of [['>+ Підзавдання<', tk], ["label: 'Створити завдання'", ma], ['>З повідомлення<', nw]] as const) {
+    check(`9f Б: текст ${x}`, where.includes(x));
   }
 }
 

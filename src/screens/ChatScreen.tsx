@@ -16,7 +16,7 @@ import { isExternal } from '../auth/session';
 import { useSession } from '../auth/SessionProvider';
 import { useMedioraImage } from '../media/useMedioraImage';
 import {
-  applyMention, codeText, copyText, editText, mentionCandidates, mentionQuery, messageActions, replyPreview, MENTION_LIST_MAX,
+  applyMention, canReact, codeText, copyText, editText, mentionCandidates, mentionQuery, messageActions, replyPreview, MENTION_LIST_MAX,
   type MentionCandidate, type MessageAction,
 } from '../messenger/actionsCore';
 import { getSofiUserId } from '../messenger/messengerApi';
@@ -241,6 +241,14 @@ export function ChatScreen({ id, focusId = null, task }: { id: number | null; fo
         else router.replace(taskId !== null ? '/task/' + taskId : '/');
       });
     }
+  };
+  // MM-9f (Л10): «Створити завдання» — звичайне (не службове, не видалене) повідомлення з id. Чат — і зовнішньому (право —
+  // на сервері: subject_forbidden); обговорення — лише співробітнику (from: work_item зовнішньому закрито).
+  const createTaskFrom = (m: Message): (() => void) | undefined => {
+    if (!canReact(m) || !(m.id > 0)) return undefined;
+    const go = (path: string) => () => { setActionsFor(null); router.push(path); };
+    if (task) return !external ? go(`/task-new?from=work_item&id=${task.id}&anchor=${m.id}`) : undefined;
+    return convId !== null ? go(`/task-new?from=conversation&id=${convId}&anchor=${m.id}`) : undefined;
   };
   const onReact = (m: Message, glyph: string) => void t.react(m.id, glyph).then(showNote);
   // MM-9c (Л9): не учасник — тап по реакції нічого; довгий тап — лише копіювання (без аркуша дій).
@@ -635,7 +643,9 @@ export function ChatScreen({ id, focusId = null, task }: { id: number | null; fo
             </Pressable>
           </View>
           {attach ? <AttachSheet onPick={onPick} onClose={() => setAttach(false)} /> : null}
-          {actionsFor ? <MessageActions m={actionsFor} onAction={onAction} onReact={onReact} onClose={() => setActionsFor(null)} /> : null}
+          {actionsFor ? (
+            <MessageActions m={actionsFor} onAction={onAction} onReact={onReact} onClose={() => setActionsFor(null)} onCreateTask={createTaskFrom(actionsFor)} />
+          ) : null}
           {forwarding && convId !== null ? (
             <ForwardSheet message={forwarding} fromId={convId} onDone={(text) => { setForwarding(null); showNote(text); }}
               onClose={() => setForwarding(null)} />

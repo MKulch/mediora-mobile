@@ -10,14 +10,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { docIsEmpty, parseDoc } from '../tasks/richDoc';
-import { planText } from '../tasks/taskCard';
+import { parseCard, planText } from '../tasks/taskCard';
 import {
-  canCreate, emptyForm, formSig, putCardNote, takeDraft, type NewTaskCtx, type NewTaskForm, type Pick as Who,
+  canCreate, createError, emptyForm, formSig, fromPrefill, putCardNote, takeDraft, type NewTaskCtx, type NewTaskForm, type Pick as Who,
 } from '../tasks/taskCreate';
 import { filterByName, parseMembers, type Member } from '../tasks/taskEdit';
-import { getSpaceMembers } from '../tasks/tasksApi';
+import { getPrefill, getSpaceMembers, getWorkItem, type PrefillType } from '../tasks/tasksApi';
 import { GROUP_TITLES, dueWords } from '../tasks/tasksCore';
 import { useTasks } from '../tasks/TasksProvider';
 import { useTaskCreate } from '../tasks/useTaskCreate';
@@ -71,7 +72,7 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
     const me: Who | null = state.kind === 'signedIn' ? { id: state.user.id, name: state.user.name, avatar_url: null } : null;
     const empty = emptyForm(me, external);
     const draft = takeDraft();
-    return { form: draft ?? empty, draft: draft !== null, base: formSig(empty) };
+    return { form: draft ?? empty, empty, draft: draft !== null, base: formSig(empty) };
   });
   const [form, setForm] = useState<NewTaskForm>(init.form);
   const base = useRef(init.base);
@@ -79,7 +80,46 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
   const [fail, setFail] = useState<string | null>(null);
   const { submit, busy } = useTaskCreate();
   const done = useRef(false);
-  const ready = canCreate(form, external);
+
+  // MM-9f (Л10, коміт Б): з повідомлення — спершу передзаповнення сервера (колесо замість полів); помилка — текст і «Спробувати ще».
+  // Відповідь для іншого повідомлення (інший ключ) — геть; передзаповнене — нова точка відліку «введеного».
+  const fromKey = ctx.kind === 'conversation' || ctx.kind === 'work_item' ? `${ctx.kind}|${ctx.id}|${ctx.anchor}` : null;
+  const [pre, setPre] = useState<'loading' | 'ready' | { error: string }>(fromKey ? 'loading' : 'ready');
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!fromKey) return undefined;
+    const [type, id, anchor] = fromKey.split('|') as [PrefillType, string, string];
+    let live = true;
+    setPre('loading');
+    session.authed((t) => getPrefill(t, type, id, anchor)).then((raw) => {
+      if (!live) return;
+      const next = fromPrefill(raw, init.empty, external);
+      const clean = next.doc !== null && docIsEmpty(parseDoc(next.doc)) ? { ...next, doc: null } : next;
+      base.current = formSig(clean);
+      setForm(clean);
+      setPre('ready');
+    }, (e: unknown) => {
+      if (!live) return;
+      const er = e instanceof ApiError ? e : null;
+      setPre({ error: createError(er?.code ?? null, er?.status ?? null, { message: er && er.message !== er.code ? er.message : null }) });
+    });
+    return () => { live = false; };
+  }, [fromKey, tick, session, external, init.empty]);
+
+  // Підзавдання без назви батька в параметрі — назва з картки батька.
+  const [parentTitle, setParentTitle] = useState<string | null>(ctx.kind === 'sub' ? ctx.parentTitle : null);
+  const parentId = ctx.kind === 'sub' && !ctx.parentTitle ? ctx.parentId : null;
+  useEffect(() => {
+    if (!parentId) return undefined;
+    let live = true;
+    session.authed((t) => getWorkItem(t, parentId)).then((raw) => {
+      const card = parseCard(raw, external);
+      if (live && card) setParentTitle(card.title);
+    }, () => {});
+    return () => { live = false; };
+  }, [parentId, session, external]);
+
+  const ready = canCreate(form, external) && pre === 'ready';
   const upd = (patch: Partial<NewTaskForm>) => { setFail(null); setForm((f) => ({ ...f, ...patch })); };
 
   // Вихід з введеним — питання; після успішного створення — без питання.
@@ -147,9 +187,18 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
       <Stack.Screen options={{ title: ctx.kind === 'sub' ? 'Нове підзавдання' : 'Нове завдання', headerRight: () => createBtn }} />
       <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: theme.space.lg, gap: theme.space.lg, paddingBottom: (kb > 0 ? kb : insets.bottom) + theme.space.xl }}>
-        {ctx.kind === 'sub' && ctx.parentTitle ? (
-          <AppText variant="caption" color="textMuted" numberOfLines={2}>{`↑ ${ctx.parentTitle}`}</AppText>
+        {ctx.kind === 'sub' && parentTitle ? (
+          <AppText variant="caption" color="textMuted" numberOfLines={2}>{`↑ ${parentTitle}`}</AppText>
         ) : null}
+        {fromKey ? <AppText variant="caption" color="textMuted">З повідомлення</AppText> : null}
+        {pre === 'loading' ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : null}
+        {typeof pre === 'object' ? (
+          <View style={{ gap: theme.space.md }}>
+            <AppText color="danger" accessibilityLiveRegion="polite">{pre.error}</AppText>
+            <Button label="Спробувати ще" variant="secondary" onPress={() => setTick((n) => n + 1)} />
+          </View>
+        ) : null}
+        {pre === 'ready' ? (<>
         <Section title="Назва">
           <TextInput
             value={form.title}
@@ -217,6 +266,7 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
         </View>
         {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
         <Button label="Створити" onPress={create} disabled={!ready} busy={busy} />
+        </>) : null}
       </ScrollView>
       {editor === 'due' ? (
         <DueSheet title={form.title.trim() || 'Нове завдання'} dueAt={form.dueAt} busy={false}

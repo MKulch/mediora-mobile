@@ -66,6 +66,15 @@ export function createWorkItem(token: string, body: Record<string, unknown>, key
   return request(`${BASE}/work-items`, { method: 'POST', token, body: { ...body, client_key: key } });
 }
 
+// MM-9f (Л5, коміт Б): передзаповнення форми з повідомлення (§5.13.9) — значення для форми, не перевірені; право — як при
+// створенні. Зовнішньому — лише type=conversation (екран work_item йому не відкриває).
+export type PrefillType = 'conversation' | 'work_item';
+
+export function getPrefill(token: string, type: PrefillType, id: string, anchor: string): Promise<unknown> {
+  const q = `type=${type}&id=${encodeURIComponent(id)}&anchor=${encodeURIComponent(anchor)}`;
+  return request(`${BASE}/work-item-subjects/prefill?${q}`, { token });
+}
+
 // MM-9d (Л3): правка полів (§5.13.10) — тіло рівно з полями, що міняються; відповідь — не картка (картку перечитує хук).
 export function patchWorkItem(token: string, id: string, body: Record<string, unknown>): Promise<unknown> {
   return request(`${BASE}/work-items/${encodeURIComponent(id)}`, { method: 'PATCH', token, body });

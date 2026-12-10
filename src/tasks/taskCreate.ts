@@ -124,7 +124,7 @@ export function ctxFromParams(p: Record<string, unknown>): NewTaskCtx | null {
 const PREFILL_KEYS = new Set(['title', 'description', 'description_doc', 'client_id', 'due_at', 'assignee_id', 'acceptor_id',
   'collaborator_ids', 'watcher_ids', 'needs_acceptance']);
 
-// Відповідь GET /work-item-subjects/prefill поверх base: лише ключі переліку; люди — з labels.people (без підпису — «—»);
+// Відповідь передзаповнення (getPrefill) поверх base: лише ключі переліку; люди — з labels.people (без підпису — «—»);
 // клієнт — з labels.client_name; зовнішньому — без клієнта й людей, хоч би що прийшло; description_doc — у doc як є.
 export function fromPrefill(data: unknown, base: NewTaskForm, external: boolean): NewTaskForm {
   const o = obj(data);

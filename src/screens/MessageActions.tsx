@@ -23,13 +23,23 @@ const ROWS: Record<MessageAction, { icon: Icon; label: string }> = {
   unread: { icon: 'mail-unread-outline', label: 'Позначити непрочитаним' },
 };
 
-export function MessageActions({ m, onAction, onReact, onClose }: {
+// MM-9f (Л10): onCreateTask — є: рядок «Створити завдання» після «Переслати» (немає «Переслати» — у кінці); немає — як було.
+type Row = MessageAction | 'createTask';
+const CREATE_TASK = { icon: 'checkbox-outline', label: 'Створити завдання' } as const;
+
+export function MessageActions({ m, onAction, onReact, onClose, onCreateTask }: {
   m: Message; onAction(action: MessageAction, m: Message): void; onReact(m: Message, glyph: string): void; onClose(): void;
+  onCreateTask?: () => void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
-  const actions = messageActions(m);
+  const base = messageActions(m);
+  let actions: Row[] = base;
+  if (onCreateTask) {
+    const at = base.indexOf('forward');
+    actions = at >= 0 ? [...base.slice(0, at + 1), 'createTask', ...base.slice(at + 1)] : [...base, 'createTask'];
+  }
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.fill}>
@@ -63,16 +73,17 @@ export function MessageActions({ m, onAction, onReact, onClose }: {
           ) : null}
           {actions.map((a) => {
             const danger = a === 'delete';
+            const row = a === 'createTask' ? CREATE_TASK : ROWS[a];
             return (
               <Pressable
                 key={a}
                 accessibilityRole="button"
-                accessibilityLabel={ROWS[a].label}
-                onPress={() => onAction(a, m)}
+                accessibilityLabel={row.label}
+                onPress={() => (a === 'createTask' ? onCreateTask?.() : onAction(a, m))}
                 style={({ pressed }) => [styles.row, { gap: theme.space.md }, pressed ? styles.pressed : null]}
               >
-                <Ionicons name={ROWS[a].icon} size={24} color={danger ? c.danger : c.accentText} />
-                <AppText variant="body" color={danger ? 'danger' : 'text'} style={styles.shrink}>{ROWS[a].label}</AppText>
+                <Ionicons name={row.icon} size={24} color={danger ? c.danger : c.accentText} />
+                <AppText variant="body" color={danger ? 'danger' : 'text'} style={styles.shrink}>{row.label}</AppText>
               </Pressable>
             );
           })}
