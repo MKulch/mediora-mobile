@@ -125,7 +125,8 @@ check('feedSeen: лише tier ≠ 0 непрочитані, без надісл
 // rowTarget
 check('rowTarget: розмова → /chat/12', rowTarget('conversation', '12') === '/chat/12');
 check('rowTarget: розмова з кривим id → null', rowTarget('conversation', 'x') === null && rowTarget('conversation', null) === null && rowTarget('conversation', '0') === null);
-check('rowTarget: завдання → /tasks', rowTarget('work_item', '5') === '/tasks');
+check('rowTarget: завдання → /task/5', rowTarget('work_item', '5') === '/task/5');
+check('rowTarget: завдання з кривим id → /tasks', rowTarget('work_item', 'x') === '/tasks' && rowTarget('work_item', null) === '/tasks' && rowTarget('work_item', '0') === '/tasks');
 check('rowTarget: подія → null', rowTarget('event', '5') === null && rowTarget('space', '1') === null);
 
 // mode

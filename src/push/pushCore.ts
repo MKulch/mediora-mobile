@@ -25,7 +25,7 @@ function mentionChat(url: unknown): number | null {
 }
 
 // MM-8a (Л2): тап по пушу (§5.10, §5.12.6): `notification_id` — спершу прочитати; далі маршрут за data.type —
-// повідомлення — у розмову за conversation_id (MM-7b), завдання — вкладка (картка — MM-9b), сповіщення — згадка
+// повідомлення — у розмову за conversation_id (MM-7b), завдання — картка work_item_id (MM-9b), сповіщення — згадка
 // в чаті з адреси або «Сповіщення»; тихі (`read`, `attention_read`) — нічого.
 export function pushTap(data: unknown): { readId: string | null; route: string | null } {
   const t = pushType(data);
@@ -39,8 +39,11 @@ export function pushTap(data: unknown): { readId: string | null; route: string |
       const id = posInt(d.conversation_id);
       return { readId, route: id !== null ? '/chat/' + id : '/' };
     }
-    case 'task':
-      return { readId, route: '/tasks' };
+    case 'task': {
+      // MM-9b (Л9): картка work_item_id (§5.13.7); без цілого id — вкладка «Мої завдання».
+      const id = posInt((data as { work_item_id?: unknown }).work_item_id);
+      return { readId, route: id !== null ? '/task/' + id : '/tasks' };
+    }
     case 'notification': {
       const chat = mentionChat(d.url);
       return { readId, route: chat !== null ? '/chat/' + chat : '/notifications' };

@@ -74,6 +74,11 @@ export function postReadBatch(token: string, ids: readonly string[]): Promise<un
   return request(BASE + '/notifications/read-batch', { method: 'POST', token, body: { ids } });
 }
 
+// MM-9b (Л9): «прочитано» предмета при показі (§5.12.4, §5.13.3); відкрито й зовнішньому (§5.14.2).
+export function postReadSubject(token: string, subjectType: string, subjectId: string): Promise<unknown> {
+  return request(BASE + '/notifications/read-subject', { method: 'POST', token, body: { subject_type: subjectType, subject_id: subjectId } });
+}
+
 // Тіло — лише задані ключі: без вкладки — усе, як було.
 export function postReadAll(token: string, tab?: 'important' | 'activity', source?: 'work_items'): Promise<unknown> {
   const body: { tab?: string; source?: string } = {};

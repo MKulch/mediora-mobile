@@ -1,6 +1,8 @@
 // MM-7d (Л8): рівно один потік подій GET /api/mediora/events (§5.11.4) — лише поки enabled (вхід, передній
 // план, є адреса Медіори). Після кожного conn — підписка на всі розмови пачками по 300; обрив — пауза backoffMs
 // і знову; 401 / 426 обробляє session.authed — потік не відновлюється. Токен — лише в заголовках authHeaders.
+// MM-9b (Л10): на кожному conn — ще й кімнати предметів з реєстру liveRooms; зміна реєстру — add / remove тим самим
+// conn_id; кімнату, якої не дали (forbidden / subject_not_found), не повторюємо до наступного conn.
 import Constants from 'expo-constants';
 import { fetch } from 'expo/fetch';
 import { useCallback, useEffect, useRef } from 'react';
@@ -11,13 +13,14 @@ import { ApiError, apiBaseUrl } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { authHeaders } from '../media/imageSource';
 import { emitLive } from './liveBus';
-import { subscribeBatch } from './messengerApi';
+import { roomKey, roomsDiff, roomsSkipped, roomsSnapshot, onRoomsChange } from './liveRooms';
+import { subscribeBatch, subscribeRooms } from './messengerApi';
 import { backoffMs, chunk, parseConn, parseEnvelope, sseParser, utf8Decoder } from './sseCore';
 
 const EVENTS_PATH = '/api/mediora/events';
 const BATCH = 300;
 
-type Conn = { connId: string; subscribed: Set<number>; ctrl: AbortController };
+type Conn = { connId: string; subscribed: Set<number>; ctrl: AbortController; rooms: Set<string>; blocked: Set<string>; roomsQ: Promise<void> };
 
 function failStatus(e: unknown): number | null {
   if (e instanceof ApiError) return e.status;
@@ -52,6 +55,26 @@ export function useLiveStream(enabled: boolean, conversationIds: readonly number
     }
   }, [session]);
 
+  // Кімнати предметів — черга на conn (запити не обганяють один одного).
+  const syncRooms = useCallback((conn: Conn) => {
+    conn.roomsQ = conn.roomsQ.then(async () => {
+      if (connRef.current !== conn) return;
+      const { add, remove, removeKeys } = roomsDiff(roomsSnapshot(), conn.rooms, conn.blocked);
+      if (add.length === 0 && remove.length === 0) return;
+      const addKeys = add.map((r) => roomKey(r.subject_type, r.subject_id));
+      for (const k of addKeys) conn.rooms.add(k);
+      for (const k of removeKeys) conn.rooms.delete(k);
+      try {
+        const res = await session.authed((t) => subscribeRooms(t, conn.connId, add, remove));
+        const sk = roomsSkipped(res);
+        if (sk.connGone) { conn.ctrl.abort(); return; }
+        for (const k of sk.refused) { conn.rooms.delete(k); conn.blocked.add(k); }
+      } catch {
+        for (const k of addKeys) conn.rooms.delete(k);
+      }
+    });
+  }, [session]);
+
   useEffect(() => {
     if (!enabled) return;
     const base = apiBaseUrl();
@@ -65,11 +88,12 @@ export function useLiveStream(enabled: boolean, conversationIds: readonly number
 
     const onConn = (connId: string, ctrl: AbortController) => {
       attempt = 0;
-      const conn: Conn = { connId, subscribed: new Set(), ctrl };
+      const conn: Conn = { connId, subscribed: new Set(), ctrl, rooms: new Set(), blocked: new Set(), roomsQ: Promise.resolve() };
       connRef.current = conn;
       const resync = everConnected.current;
       everConnected.current = true;
       void subscribe(conn, idsRef.current).then(() => {
+        syncRooms(conn);
         // Пропущене за час обриву дочитує since (§5.11.5).
         if (resync && !stopped && connRef.current === conn) emitLive({ type: 'resync', data: {} });
       });
@@ -133,7 +157,13 @@ export function useLiveStream(enabled: boolean, conversationIds: readonly number
       current = null;
       connRef.current = null;
     };
-  }, [enabled, session, subscribe]);
+  }, [enabled, session, subscribe, syncRooms]);
+
+  // Реєстр кімнат змінився (картку відкрито чи закрито) — дописати / зняти тим самим conn_id.
+  useEffect(() => onRoomsChange(() => {
+    const conn = connRef.current;
+    if (conn) syncRooms(conn);
+  }), [syncRooms]);
 
   // Нові розмови в списку — дописати підписку тим самим conn_id.
   const key = conversationIds.join(',');

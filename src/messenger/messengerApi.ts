@@ -72,6 +72,14 @@ export function subscribeBatch(token: string, connId: string, ids: readonly numb
   });
 }
 
+// MM-9b (Л10): кімнати предметів (§5.13.8) — add / remove тим самим conn_id; підписку розмов не чіпає.
+export function subscribeRooms(
+  token: string, connId: string,
+  add: readonly { subject_type: string; subject_id: number | string }[], remove: readonly { subject_type: string; subject_id: number | string }[],
+): Promise<unknown> {
+  return request('/api/mediora/events/subscribe-batch', { method: 'POST', token, body: { conn_id: connId, add, remove } });
+}
+
 export function getSince(token: string, id: number, since: string): Promise<unknown> {
   return request('/api/mediora/conversations/' + id + '/messages?since=' + encodeURIComponent(since), { token });
 }

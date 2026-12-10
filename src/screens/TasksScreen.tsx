@@ -1,8 +1,9 @@
 // MM-9a (Л5): вкладка «Мої завдання» (артборд 1 ескізу): пошук, «Вигляд і фільтри», вкладки за ролями (як веб),
-// групи за терміном, свайп вправо — головна дія статусу (лише де людина має право, canSwipe). Тап по рядку — картка з MM-9b;
+// групи за терміном, свайп вправо — головна дія статусу (лише де людина має право, canSwipe). Тап по рядку — картка (MM-9b:
+// Pressable gesture-handler усередині ReanimatedSwipeable — прокрутка картку не відкриває);
 // свайп вліво («Термін» / «Ще») — з MM-9d. Рядки — memo без контексту; натискання й скрол — gesture-handler (як Р74).
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, SectionList, StyleSheet, TextInput, View, type ScrollViewProps } from 'react-native';
 import { FlatList, Pressable, RefreshControl, ScrollView } from 'react-native-gesture-handler';
@@ -26,6 +27,7 @@ import { TaskFilters } from './TaskFilters';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type OnStatus = (row: TaskRow) => void;
+type OnOpen = (id: string) => void;
 
 const AVATAR = 32;
 const MINUTE_MS = 60000;
@@ -42,6 +44,7 @@ export function TasksScreen() {
   const latest = useRef(t);
   latest.current = t;
   const onStatus = useCallback<OnStatus>((row) => latest.current.changeStatus(row), []);
+  const onOpen = useCallback<OnOpen>((id) => router.push(`/task/${id}`), []);
   const [now, setNow] = useState(() => new Date());
   const [text, setText] = useState(query);
   const [sheet, setSheet] = useState(false);
@@ -86,8 +89,8 @@ export function TasksScreen() {
   }, []);
 
   const renderRow = useCallback(({ item }: { item: TaskRow }) => (
-    <TaskRowView row={item} now={now} scope={view.scope} swipe={canSwipe(item, view.scope, meId, external)} onStatus={onStatus} />
-  ), [now, view.scope, meId, external, onStatus]);
+    <TaskRowView row={item} now={now} scope={view.scope} swipe={canSwipe(item, view.scope, meId, external)} onStatus={onStatus} onOpen={onOpen} />
+  ), [now, view.scope, meId, external, onStatus, onOpen]);
 
   const refreshControl = (
     <RefreshControl
@@ -290,8 +293,8 @@ const GroupHeader = memo(function GroupHeader({ group, title, count, open, onTog
   );
 });
 
-const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus }: {
-  row: TaskRow; now: Date; scope: Scope; swipe: boolean; onStatus: OnStatus;
+const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus, onOpen }: {
+  row: TaskRow; now: Date; scope: Scope; swipe: boolean; onStatus: OnStatus; onOpen: OnOpen;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -324,12 +327,13 @@ const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus
       renderLeftActions={action ? () => <SwipeAction text={ACTION_LABELS[action]} color={tone} /> : undefined}
       onSwipeableOpen={onSwipe}
     >
-      <View
-        accessible
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityActions={action ? [{ name: 'status', label: ACTION_LABELS[action] }] : undefined}
         onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'status') onStatus(row); }}
-        style={[styles.row, styles.touch, { gap: theme.space.md, paddingVertical: theme.space.sm, backgroundColor: c.bg }]}
+        onPress={() => onOpen(row.id)}
+        style={({ pressed }) => [styles.row, styles.touch, { gap: theme.space.md, paddingVertical: theme.space.sm, backgroundColor: c.bg }, pressed ? styles.pressed : null]}
       >
         <Ionicons name={icon.name} size={22} color={c[icon.color]} accessibilityLabel={statusTitle} />
         <View style={[styles.fill, { gap: 2 }]}>
@@ -367,7 +371,7 @@ const TaskRowView = memo(function TaskRowView({ row, now, scope, swipe, onStatus
             </View>
           ) : null}
         </View>
-      </View>
+      </Pressable>
     </ReanimatedSwipeable>
   );
 });

@@ -853,7 +853,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   const api = read('src/notifications/notifyApi.ts');
   const paths = api.match(/BASE \+ '[^']*'|\$\{BASE\}\/[^`?$]*/g) ?? [];
   // MM-8b: +7 маршрутів (сторінки й дії; id у шляху — encodeURIComponent).
-  check(`notifyApi.ts: лише маршрути контракту (${paths.length})`, paths.length === 16 && paths.every((p) => /\/(attention|attention\/|attention\/counts|attention\/seen-batch|attention\/opened|attention\/mute|attention\/unmute|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all)$/.test(p.replace(/'$/, ''))));
+  // MM-9b: +1 — notifications/read-subject (§5.12.4).
+  check(`notifyApi.ts: лише маршрути контракту (${paths.length})`, paths.length === 17 && paths.every((p) => /\/(attention|attention\/|attention\/counts|attention\/seen-batch|attention\/opened|attention\/mute|attention\/unmute|notifications|notifications\/unread-count|notifications\/|notifications\/read-batch|notifications\/read-all|notifications\/read-subject)$/.test(p.replace(/'$/, ''))));
   check('notifyApi.ts: id у шляху — encodeURIComponent', api.includes('/notifications/${encodeURIComponent(id)}/read'));
   for (const s of ['done', 'ack', 'snooze', 'unsnooze']) {
     check(`notifyApi.ts: /attention/:id/${s} — encodeURIComponent`, api.includes('`${BASE}/attention/${encodeURIComponent(id)}/' + s + '`'));
@@ -1019,7 +1020,13 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('TasksScreen.tsx: свайп — лише canSwipe', ts.includes('swipe={canSwipe(item, view.scope, meId, external)}') && ts.includes('const action = swipe ? primaryAction(row.status) : null;')
     && ts.includes('enabled={action !== null}'));
   check('TasksScreen.tsx: дія для читача екрана', ts.includes("accessibilityActions={action ? [{ name: 'status', label: ACTION_LABELS[action] }] : undefined}"));
-  check('TasksScreen.tsx: тап по рядку — нічого (без onPress / onLongPress у рядку)', !/onPress|onLongPress/.test(rowBody));
+  // MM-9b (Л9): тап по рядку — картка; Pressable gesture-handler усередині ReanimatedSwipeable (прокрутка не відкриває).
+  const swAt = rowBody.indexOf('<ReanimatedSwipeable');
+  const prAt = rowBody.indexOf('<Pressable');
+  check('TasksScreen.tsx: рядок — Pressable усередині ReanimatedSwipeable', swAt > 0 && prAt > swAt && rowBody.includes('</Pressable>\n    </ReanimatedSwipeable>'));
+  check('TasksScreen.tsx: тап по рядку — onOpen(row.id), router.push(/task/…)', rowBody.includes('onPress={() => onOpen(row.id)}')
+    && ts.includes("const onOpen = useCallback<OnOpen>((id) => router.push(`/task/${id}`), []);"));
+  check('TasksScreen.tsx: рядок — accessibilityRole="button", без onLongPress', rowBody.includes('accessibilityRole="button"') && !rowBody.includes('onLongPress'));
   check('TasksScreen.tsx: без прямих викликів API', !/tasksApi|session\.authed|work-items/.test(ts + tf));
   check('TasksScreen.tsx: фокус — провайдеру', ts.includes('useFocusEffect(') && ts.includes('setFocused(true);') && ts.includes('setFocused(false);'));
   check('TasksScreen.tsx: пошук — clampQ за 400 мс', ts.includes('const SEARCH_PAUSE = 400;') && ts.includes('setQuery(clampQ(text))'));
@@ -1157,6 +1164,37 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const guarded = x.split('if (__DEV__) console.log(`[tasks] ').length - 1;
     check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
     check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
+  }
+}
+
+// MM-9b (Л6, Л9, Л10): шляхи в картку, «прочитано» предмета, кімната наживо.
+{
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const rsUse = srcAll.filter((f) => f !== 'notifications/notifyApi.ts' && read('src/' + f).includes('read-subject'));
+  check(`src: read-subject — лише в notifyApi.ts (${rsUse.join(',')})`, rsUse.length === 0);
+  const srUse = srcAll.filter((f) => read('src/' + f).includes('subscribeRooms')).sort();
+  check(`src: subscribeRooms — лише в messengerApi.ts і useLiveStream.ts (${srUse.join(',')})`,
+    srUse.length === 2 && srUse[0] === 'messenger/messengerApi.ts' && srUse[1] === 'messenger/useLiveStream.ts');
+  const api = read('src/messenger/messengerApi.ts');
+  check('messengerApi.ts: subscribeBatch — сигнатура без змін', api.includes('export function subscribeBatch(token: string, connId: string, ids: readonly number[]): Promise<unknown> {')
+    && api.includes("add: ids.map((id) => ({ subject_type: 'conversation', subject_id: id })), remove: []"));
+  const ls = read('src/messenger/useLiveStream.ts');
+  check('useLiveStream.ts: кімнати на кожному conn і при зміні реєстру', ls.includes('syncRooms(conn);') && ls.includes('onRoomsChange(() => {')
+    && ls.includes('roomsDiff(roomsSnapshot(), conn.rooms, conn.blocked)'));
+  check('useLiveStream.ts: відмова кімнаті — не повторювати до наступного conn', ls.includes('conn.blocked.add(k)') && ls.includes('blocked: new Set()'));
+  check('useLiveStream.ts: conn_gone кімнат — закрити потік', ls.includes('if (sk.connGone) { conn.ctrl.abort(); return; }'));
+  const lr = read('src/messenger/liveRooms.ts');
+  check('liveRooms.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(lr));
+  const hook = read('src/tasks/useTaskCard.ts');
+  check('useTaskCard.ts: показ — useFocusEffect, read-subject, лічильники', hook.includes('useFocusEffect(useCallback(() => {')
+    && hook.includes("postReadSubject(t, 'work_item', forId)") && hook.includes("emitLive({ type: 'notification_read_local', data: {} })")
+    && hook.includes('tasksRef.current.refreshCounts()'));
+  check('useTaskCard.ts: кімната — лише поки у фокусі', hook.includes("const unwatch = watchRoom('work_item', id);") && hook.includes('unwatch();'));
+  check('useTaskCard.ts: subject_activity цього завдання — рядком; ≤ 1 с', hook.includes("d.subject_type === 'work_item' && String(d.subject_id) === idRef.current")
+    && hook.includes('const LIVE_MS = 1000;'));
+  check('useTaskCard.ts: resync і фон — перечитати', hook.includes("if (ev.type === 'resync') { liveReload(); return; }") && hook.includes("if (st === 'active') liveReload();"));
+  for (const [f, x] of Object.entries({ 'src/messenger/liveRooms.ts': lr })) {
+    check(`${f}: без console.log`, !x.includes('console.'));
   }
 }
 

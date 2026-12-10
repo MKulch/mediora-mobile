@@ -311,10 +311,11 @@ export function feedSeen(visible: readonly FeedItem[], sent: ReadonlySet<string>
   return out;
 }
 
-// Куди веде рядок: розмова — чат, завдання — «Мої завдання»; решта — поки нікуди (браузер — MM-8c).
+// Куди веде рядок: розмова — чат, завдання — картка (MM-9b; кривий id — «Мої завдання»); решта — поки нікуди.
 export function rowTarget(subjectType: string, subjectId: string | null): string | null {
-  if (subjectType === 'conversation') return subjectId !== null && /^[1-9][0-9]{0,15}$/.test(subjectId) ? '/chat/' + subjectId : null;
-  if (subjectType === 'work_item') return '/tasks';
+  const ok = subjectId !== null && /^[1-9][0-9]{0,15}$/.test(subjectId);
+  if (subjectType === 'conversation') return ok ? '/chat/' + subjectId : null;
+  if (subjectType === 'work_item') return ok ? '/task/' + subjectId : '/tasks';
   return null;
 }
 

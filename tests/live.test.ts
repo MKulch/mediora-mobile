@@ -7,6 +7,7 @@ import {
 } from '../src/messenger/liveCore.ts';
 import type { Typing } from '../src/messenger/liveCore.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
+import { onRoomsChange, resetRoomsForTest, roomKey, roomsDiff, roomsSkipped, roomsSnapshot, watchRoom } from '../src/messenger/liveRooms.ts';
 
 let pass = 0;
 let fail = 0;
@@ -251,6 +252,40 @@ check('readBumpAnon: піднімає', readBumpAnon(ra, 8).get(-1) === 8);
 check('readBumpAnon: сміття — без змін', readBumpAnon(ra, null) === ra);
 check('viewedLabel(3)', viewedLabel(3) === 'Переглянули: 3');
 check('receipt: синтетичний ключ → «Прочитано» в особистій', receipt(mine, new Map([[-1, 2]]), false)?.label === 'Прочитано');
+
+// MM-9b (Л10): реєстр кімнат предметів з лічильником посилань.
+{
+  resetRoomsForTest();
+  let calls = 0;
+  const off = onRoomsChange(() => { calls++; });
+  const a1 = watchRoom('work_item', '5');
+  check('rooms: перша підписка — кімната є, сповіщення', roomsSnapshot().length === 1 && calls === 1
+    && JSON.stringify(roomsSnapshot()[0]) === '{"subject_type":"work_item","subject_id":5}');
+  const a2 = watchRoom('work_item', '5');
+  check('rooms: друга підписка тієї самої — без дублів і без сповіщення', roomsSnapshot().length === 1 && calls === 1);
+  a1();
+  check('rooms: одне зняття з двох — кімната лишається', roomsSnapshot().length === 1 && calls === 1);
+  a1();
+  check('rooms: повторне зняття тим самим — без ефекту', roomsSnapshot().length === 1);
+  a2();
+  check('rooms: останнє зняття — кімнати немає, сповіщення', roomsSnapshot().length === 0 && calls === 2);
+  const b = watchRoom('work_item', '6');
+  const c = watchRoom('work_item', '7');
+  check('rooms: дві різні — дві кімнати', roomsSnapshot().length === 2 && calls === 4);
+  off();
+  b(); c();
+  check('rooms: відписаний слухач не кличеться', calls === 4 && roomsSnapshot().length === 0);
+  check('roomKey', roomKey('work_item', 5) === 'work_item:5' && roomKey('work_item', '5') === 'work_item:5');
+  const want = [{ subject_type: 'work_item', subject_id: 5 }, { subject_type: 'work_item', subject_id: 6 }, { subject_type: 'work_item', subject_id: 8 }];
+  const d = roomsDiff(want, new Set(['work_item:5', 'work_item:9']), new Set(['work_item:8']));
+  check('roomsDiff: add — нові без заблокованих', JSON.stringify(d.add) === '[{"subject_type":"work_item","subject_id":6}]');
+  check('roomsDiff: remove — зняті', JSON.stringify(d.remove) === '[{"subject_type":"work_item","subject_id":9}]' && JSON.stringify(d.removeKeys) === '["work_item:9"]');
+  const sk = roomsSkipped({ ok: true, skipped: [{ subject_type: 'work_item', subject_id: 6, reason: 'forbidden' },
+    { subject_type: 'work_item', subject_id: '7', reason: 'subject_not_found' }, { subject_type: 'work_item', subject_id: 8, reason: 'other' }] });
+  check('roomsSkipped: forbidden / subject_not_found', JSON.stringify(sk.refused) === '["work_item:6","work_item:7"]' && !sk.connGone);
+  check('roomsSkipped: conn_gone', roomsSkipped({ skipped: [{ reason: 'conn_gone' }] }).connGone && !roomsSkipped(null).connGone && roomsSkipped('x').refused.length === 0);
+  resetRoomsForTest();
+}
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

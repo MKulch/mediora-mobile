@@ -16,7 +16,7 @@ for (const [name, v] of [['без conversation_id', undefined], ["'1'", '1'], ['
   check(`message з conversation_id ${name} → /`, pushRoute({ type: 'message', conversation_id: v, message_id: 2 }) === '/');
 }
 check('message_mention з conversation_id 42 → /chat/42', pushRoute({ type: 'message_mention', conversation_id: 42 }) === '/chat/42');
-check('task → /tasks', pushRoute({ type: 'task', url: '/mediora/work-items?wi=5' }) === '/tasks');
+check('task без work_item_id → /tasks', pushRoute({ type: 'task', url: '/mediora/work-items?wi=5' }) === '/tasks');
 check('notification → /notifications', pushRoute({ type: 'notification', url: '/x' }) === '/notifications');
 check('read → null', pushRoute({ type: 'read', conversation_id: 1, up_to_message_id: 2 }) === null);
 check("невідомий type 'foo' → /notifications", pushRoute({ type: 'foo' }) === '/notifications');
@@ -147,12 +147,20 @@ check('8a: pushTap notification без згадки → /notifications',
   JSON.stringify(pushTap({ type: 'notification', notification_id: 5, url: '/mediora/?n=5&e=task_assigned&sid=12' })) === '{"readId":"5","route":"/notifications"}');
 check('8a: pushTap notification sid не число → /notifications',
   pushTap({ type: 'notification', url: '/mediora/?e=message_mention&sid=x' }).route === '/notifications');
-check('8a: pushTap task з notification_id', JSON.stringify(pushTap({ type: 'task', notification_id: 6, work_item_id: 3 })) === '{"readId":"6","route":"/tasks"}');
+check('8a/9b: pushTap task з notification_id', JSON.stringify(pushTap({ type: 'task', notification_id: 6, work_item_id: 3 })) === '{"readId":"6","route":"/task/3"}');
 check('8a: pushTap message без notification_id', JSON.stringify(pushTap({ type: 'message', conversation_id: 4, message_id: 1 })) === '{"readId":null,"route":"/chat/4"}');
 check('8a: pushTap attention_read → обидва null', JSON.stringify(pushTap(ar)) === '{"readId":null,"route":null}');
 check('8a: pushTap read → обидва null', JSON.stringify(pushTap({ type: 'read', notification_id: 5 })) === '{"readId":null,"route":null}');
 check("8a: pushTap notification_id '5' рядком → readId null", pushTap({ type: 'notification', notification_id: '5' }).readId === null);
 check('8a: pushTap null → обидва null', JSON.stringify(pushTap(null)) === '{"readId":null,"route":null}');
+
+// MM-9b (Л9): пуш task — картка work_item_id; без цілого id — вкладка.
+check('9b: task з work_item_id 5 → /task/5', pushRoute({ type: 'task', work_item_id: 5 }) === '/task/5');
+check('9b: task без work_item_id → /tasks', pushRoute({ type: 'task', notification_id: 7 }) === '/tasks');
+check('9b: task з work_item_id "5" (рядок) → /tasks', pushRoute({ type: 'task', work_item_id: '5' }) === '/tasks');
+check('9b: task з work_item_id 0 / -1 / 1.5 → /tasks', [0, -1, 1.5].every((v) => pushRoute({ type: 'task', work_item_id: v }) === '/tasks'));
+check('9b: task — readId як був', pushTap({ type: 'task', notification_id: 9, work_item_id: 5 }).readId === '9'
+  && pushTap({ type: 'task', work_item_id: 5 }).readId === null);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

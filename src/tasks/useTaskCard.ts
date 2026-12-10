@@ -1,16 +1,24 @@
 // MM-9b (Л6): хук картки завдання. Показ одразу — з пам'яті карток чи заготовка з рядка списку, далі тихо
 // запит картки (getWorkItem, §5.13.3). Відповіді для іншого id чи після виходу — відкидаються (номер запиту й alive).
 // Статус (§5.13.4): відповідь — не картка, тож після успіху картку перечитуємо.
+// Кожен показ (фокус екрана) — «прочитано» предмета (§5.12.4) і кімната завдання наживо (§5.13.8): subject_activity
+// цього завдання, resync і повернення з фону — тихе перечитування (≤ раз на 1 с, серія — один запит).
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
+import { emitLive, onLive } from '../messenger/liveBus';
+import { watchRoom } from '../messenger/liveRooms';
+import { postReadSubject } from '../notifications/notifyApi';
 import { getWorkItem, postWorkItemStatus } from './tasksApi';
 import { STATUS_TITLES, obj, str } from './tasksCore';
 import { cardError, cardFromRow, getCard, parseCard, putCard, type CardAction, type TaskCard } from './taskCard';
 import { useTasks } from './TasksProvider';
 
 const MSG_MS = 3000;
+const LIVE_MS = 1000;
 
 export type TaskCardState = {
   card: TaskCard | null;
@@ -103,6 +111,56 @@ export function useTaskCard(id: string): TaskCardState {
   }, [load]);
 
   const refresh = useCallback(async () => { await load('gesture'); }, [load]);
+
+  // Тихе перечитування наживо: не частіше раз на 1 с; серія подій — один запит.
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveLast = useRef(0);
+  const focused = useRef(false);
+  const liveReload = useCallback(() => {
+    if (liveTimer.current || !focused.current) return;
+    liveTimer.current = setTimeout(() => {
+      liveTimer.current = null;
+      liveLast.current = Date.now();
+      if (focused.current && alive.current) void load('quiet');
+    }, Math.max(0, liveLast.current + LIVE_MS - Date.now()));
+  }, [load]);
+
+  // Показ: «прочитано» предмета → лічильники «Сповіщень» і завдань; кімната — поки екран у фокусі.
+  const shown = useRef(false);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    if (shown.current) liveReload();
+    shown.current = true;
+    if (signedInRef.current) {
+      const forId = id;
+      session.authed((t) => postReadSubject(t, 'work_item', forId)).then(() => {
+        if (!signedInRef.current) return;
+        emitLive({ type: 'notification_read_local', data: {} });
+        tasksRef.current.refreshCounts();
+      }, () => {});
+    }
+    const unwatch = watchRoom('work_item', id);
+    return () => {
+      focused.current = false;
+      unwatch();
+    };
+  }, [id, session, liveReload]));
+
+  useEffect(() => onLive((ev) => {
+    if (ev.type === 'resync') { liveReload(); return; }
+    if (ev.type !== 'subject_activity') return;
+    const d = ev.data;
+    if (d.subject_type === 'work_item' && String(d.subject_id) === idRef.current) liveReload();
+  }), [liveReload]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') liveReload(); });
+    return () => {
+      sub.remove();
+      if (liveTimer.current) clearTimeout(liveTimer.current);
+      liveTimer.current = null;
+    };
+  }, [liveReload]);
 
   // Зміна статусу: без повтору, поки йде запит. Повертає текст відмови (null — успіх).
   const runAction = useCallback(async (action: CardAction, comment?: string): Promise<string | null> => {
