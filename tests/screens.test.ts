@@ -1796,5 +1796,90 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   }
 }
 
+// MM-9g (Л14, коміт А): редактор опису — DOM-компонент, схема, екран правки, панель, картка.
+{
+  const ed = read('src/richEditor/DescEditor.tsx');
+  const schemaSrc = read('src/richEditor/schema.ts');
+  const core = read('src/richEditor/docCore.ts');
+  const desc = src['TaskDescScreen.tsx'] ?? '';
+  const bar = src['EditorToolbar.tsx'] ?? '';
+  const card = src['TaskScreen.tsx'];
+  check('9g: нові екрани на місці', ['TaskDescScreen.tsx', 'EditorToolbar.tsx'].every((f) => SCREENS.includes(f)));
+  check('9g DescEditor: перший рядок — use dom', ed.startsWith("'use dom';"));
+  check('9g DescEditor: без react-native', !/from 'react-native/.test(ed));
+  check('9g DescEditor: без ../api, ../auth', !/from '\.\.\/(api|auth)/.test(ed));
+  check('9g DescEditor: без expo-', !/from 'expo-/.test(ed));
+  check('9g DescEditor: без Bearer / Authorization / token', !/Bearer|Authorization|token/.test(ed));
+  check('9g DescEditor: без console', !/console\./.test(ed));
+  check('9g DescEditor: без useDOMImperativeHandle', !ed.includes('useDOMImperativeHandle'));
+  check('9g DescEditor: без мережі (fetch / XMLHttpRequest / http-адрес)', !/fetch\(|XMLHttpRequest|https?:\/\//.test(ed));
+  check('9g DescEditor: імпорти — лише React, Tiptap, ./schema, ./docCore', (ed.match(/from '([^']+)'/g) ?? [])
+    .every((m) => /from '(react|@tiptap\/[a-z-]+|\.\/schema|\.\/docCore)'/.test(m)));
+  check('9g DescEditor: розширення — richTextExtensions + Placeholder', ed.includes('richTextExtensions.map(') && ed.includes('Placeholder.configure({ placeholder })'));
+  check('9g DescEditor: підказка згадки — лише коли mentions', ed.includes("x.name === 'mention') return mentions ? mentionExt(ask) : x"));
+  check('9g DescEditor: кандидати — від 2 знаків, до 8', ed.includes('query.length < 2') && ed.includes('MENTION_ROWS = 8'));
+  check('9g DescEditor: картинка — вузол-перегляд з images', ed.includes('addNodeView()') && ed.includes('imageStore.map[id]'));
+  for (const k of ["'bold'", "'italic'", "'underline'", "'strike'", "'code'", "'heading'", "'bulletList'", "'orderedList'", "'blockquote'",
+    "'codeBlock'", "'link'", "'mention'", "'image'", "'undo'", "'redo'", "'focus'"]) {
+    check(`9g DescEditor: команда ${k}`, ed.includes(`case ${k}:`));
+  }
+  check('9g DescEditor: посилання — лише isAllowedHref', ed.includes('if (!isAllowedHref(arg)) break;'));
+  check('9g schema.ts: без docVar / TaskList / taskList / UniqueID / src:', !/docVar|TaskList|taskList|UniqueID|src:/.test(schemaSrc));
+  check('9g schema.ts: без CodeBlockLowlight / docTextExtensions', !/CodeBlockLowlight|docTextExtensions/.test(schemaSrc));
+  check('9g schema.ts: без react-native і DOM-компонента', !/react-native|use dom/.test(schemaSrc));
+  check('9g schema.ts: шапка — джерело й «діє з»', schemaSrc.includes('web/src/lib/richText/schema.js') && schemaSrc.includes('ce54f2c1')
+    && schemaSrc.includes('«діє з»'));
+  check('9g docCore.ts: без Tiptap / RN / expo', !/@tiptap|react-native|from 'expo/.test(core));
+  // Збереження: PATCH опису — лише через saveBody (description_doc + description_rev); тексту description — ніде.
+  check('9g TaskDescScreen: PATCH — patchWorkItem(tk, id, saveBody(doc, rev))', desc.includes('patchWorkItem(tk, id, saveBody(doc, rev))'));
+  check('9g saveBody: шле description_rev', core.includes('return { description_doc: isEmptyDoc(doc) ? null : doc, description_rev: rev };'));
+  for (const [f, s] of [['docCore.ts', core], ['schema.ts', schemaSrc], ['DescEditor.tsx', ed], ['TaskDescScreen.tsx', desc]]) {
+    check(`9g ${f}: без description: (текстом)`, !/[^_]description:/.test(s));
+  }
+  check('9g TaskDescScreen: версія — при відкритті (card.descriptionRev)', desc.includes('rev: cd.descriptionRev'));
+  check('9g TaskDescScreen: 409 description_conflict — Alert з conflictText', desc.includes("code === 'description_conflict' && st === 409")
+    && desc.includes('Alert.alert(conflictText(body, new Date())'));
+  check('9g TaskDescScreen: «Зберегти мою» — нова версія з картки', desc.includes('void submit(doc, fresh.descriptionRev)'));
+  check('9g TaskDescScreen: ⛔ автозбереження (submit лише з save і «Зберегти мою»)', (desc.match(/void submit\(/g) ?? []).length === 2);
+  check('9g TaskDescScreen: «Зберегти» неактивна без змін', desc.includes('const canSave = !!opened && dirty && !saving'));
+  check('9g TaskDescScreen: dirty — sameDoc з початковим', desc.includes('setDirty(!sameDoc(d, base.current))'));
+  check('9g TaskDescScreen: вихід з введеним — beforeRemove', desc.includes("navigation.addListener('beforeRemove'"));
+  check('9g TaskDescScreen: завеликий — без запиту', desc.includes('if (docBytes(doc) > DESC_MAX_BYTES) { setFail(DESC_TOO_LARGE); return; }'));
+  check('9g TaskDescScreen: невідомі вузли — питання перед правкою', desc.includes('unknownIn(raw).length > 0') && desc.includes('stripUnknown(raw)'));
+  check('9g TaskDescScreen: панель над клавіатурою', desc.includes('useKeyboardInset()') && desc.includes('paddingBottom: kb > 0 ? kb : insets.bottom'));
+  check('9g TaskDescScreen: без console', !/console\./.test(desc));
+  check('9g TaskDescScreen: dom — flex 1, scrollEnabled', desc.includes("dom={{ style: { flex: 1 }, scrollEnabled: true }}"));
+  check('9g EditorToolbar: useKeyboardInset у аркуші посилання, ScrollView horizontal', bar.includes('<ScrollView horizontal') && bar.includes('useKeyboardInset()'));
+  check('9g EditorToolbar: «Згадка» — лише коли mentions', bar.includes("{mentions ? btn('Згадка'"));
+  check('9g EditorToolbar: адреса без схеми — https://', bar.includes("'https://' + t"));
+  // Картка: «Змінити опис» і «+ Опис» — лише під perms.description.
+  const dfn = card.slice(card.indexOf('function Description('), card.indexOf('function Children('));
+  check('9g TaskScreen: Description — canEdit = card.perms.description', dfn.includes('const canEdit = card.perms.description && !card.partial;'));
+  check('9g TaskScreen: «+ Опис» — під if (!canEdit) return null', /if \(!canEdit\) return null;[\s\S]*\+ Опис/.test(dfn));
+  check('9g TaskScreen: «Змінити опис» — під canEdit ?', /right=\{canEdit \? \([\s\S]*accessibilityLabel="Змінити опис"/.test(dfn));
+  check('9g TaskScreen: «Змінити опис» і «+ Опис» — лише в Description',
+    card.split('Змінити опис').length === 2 && card.split('+ Опис').length === 2);
+  check('9g TaskScreen: create-outline і /task-desc/', dfn.includes('"create-outline"') && dfn.includes('`/task-desc/${card.id}`'));
+  hasRoute('_layout.tsx', ['name="task-desc/[id]"', "title: 'Опис'"]);
+  hasRoute('task-desc/[id].tsx', ['<TaskDescScreen', '/^[1-9][0-9]{0,15}$/']);
+  // Тексти Л16 (частина А) і Л13.
+  for (const x of ['«Немає права на цю зміну.»'.slice(1, -1), 'У описі є елементи, яких застосунок не знає', 'Під час правки їх буде прибрано.', "'Правити'",
+    'Відкинути зміни в описі?', "'Введене не збережеться.'", "'Лишитись'", "'Відкинути'", "'Показати нову версію'", "'Зберегти мою'",
+    'placeholder="Опис завдання…"', '>Скасувати<', '>Зберегти<']) {
+    check(`9g TaskDescScreen: текст ${x}`, desc.includes(x));
+  }
+  for (const x of ["'Жирний'", "'Курсив'", "'Підкреслений'", "'Закреслений'", "'Заголовок'", "'Звичайний текст'", "'Заголовок 1'", "'Заголовок 2'",
+    "'Заголовок 3'", "'Маркований список'", "'Нумерований список'", "'Цитата'", "'Код'", "'Блок коду'", "'Посилання'", '"Адреса посилання"',
+    '"Готово"', '"Прибрати посилання"', "'Адреса має починатися з http://, https://, mailto: чи tel:'", "'Згадка'", "'Картинка'",
+    "'Скасувати дію'", "'Повторити дію'"]) {
+    check(`9g EditorToolbar: текст ${x}`, bar.includes(x));
+  }
+  for (const x of ['Опис змінено: ', 'Твої зміни ще не збережено.', "'Опис завеликий.'", 'Картинка не з цього завдання — прибери її і збережи ще раз.',
+    'Медіора не прийняла опис. Спробуй прибрати незвичне форматування.', 'Медіора зараз не може зберегти опис. Спробуй пізніше.',
+    "'Можна вставити лише зображення.'", "'Софі'"]) {
+    check(`9g docCore: текст ${x}`, core.includes(x));
+  }
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

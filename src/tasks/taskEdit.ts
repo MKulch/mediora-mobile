@@ -9,6 +9,8 @@ export type Perms = {
   transferAuthor: boolean; leaveCollaborator: boolean; delete: boolean;
   // MM-9e (Л5): чек-листи (усе), відмітка пункту, додати файл, батьківське, «Історія».
   checklist: boolean; tick: boolean; attach: boolean; parent: boolean; history: boolean;
+  // MM-9g (Л11): опис (§5.13.10, §5.13.20): свій — can_edit; зовнішній — can_edit (постановник свого «Нового», §5.14.4).
+  description: boolean;
 };
 
 export const NO_PERMS: Perms = {
@@ -16,6 +18,7 @@ export const NO_PERMS: Perms = {
   assignee: false, acceptor: false, addCollaborator: false, addWatcher: false, removeOther: false,
   transferAuthor: false, leaveCollaborator: false, delete: false,
   checklist: false, tick: false, attach: false, parent: false, history: false,
+  description: false,
 };
 
 export function parsePerms(data: unknown, external: boolean): Perms {
@@ -35,6 +38,7 @@ export function parsePerms(data: unknown, external: boolean): Perms {
       delete: on('can_delete'),
       checklist,
       tick: checklist || on('can_tick'),
+      description: on('can_edit'),
     };
   }
   const edit = on('can_edit');
@@ -43,7 +47,7 @@ export function parsePerms(data: unknown, external: boolean): Perms {
     title: edit, due: edit, plan: edit, important: edit, acceptance: edit, client: edit, space: edit, tags: edit,
     assignee: edit, acceptor: on('can_set_acceptor'), addCollaborator: edit, addWatcher: edit, removeOther: edit,
     transferAuthor: on('can_transfer_author'), leaveCollaborator: on('can_leave_collaborator'), delete: on('can_delete'),
-    checklist, tick: checklist, attach: on('can_attach'), parent: edit, history: true,
+    checklist, tick: checklist, attach: on('can_attach'), parent: edit, history: true, description: edit,
   };
 }
 

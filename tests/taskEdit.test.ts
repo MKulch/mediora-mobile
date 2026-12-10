@@ -216,5 +216,15 @@ check('moveFingerprint', moveFingerprint({ error: 'space_move_confirm', move: { 
   check('9e editError: тексти 9d — без змін', editError('bad_title', 400) === 'Назва — від 1 до 500 знаків.' && editError('not_found', 404) === 'Завдання не знайдено або тобі його не видно.');
 }
 
+// MM-9g (Л11, Л14): правка опису — perms.description.
+{
+  check('9g свій з can_edit — опис так', parsePerms({ can_edit: true }, false).description);
+  check('9g свій без can_edit — опис ні', !parsePerms({ can_edit: false, can_attach: true, can_checklist: true }, false).description);
+  check('9g свій: can_edit не true (рядок) — ні', !parsePerms({ can_edit: 'true' }, false).description);
+  check('9g зовнішній з can_edit — опис так', parsePerms({ can_edit: true }, true).description);
+  check('9g зовнішній без can_edit — опис ні', !parsePerms({ can_edit_due: true, can_checklist: true }, true).description);
+  check('9g NO_PERMS / відсутні прапорці — ні', !parsePerms({}, false).description && !parsePerms(null, true).description);
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

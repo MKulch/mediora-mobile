@@ -402,11 +402,12 @@ function Pill({ children }: { children: ReactNode }) {
 }
 
 // MM-9f (Л8): Section, Field, SwitchField, PersonChip — спільні з формою нового завдання (TaskNewScreen), без копій.
-export function Section({ title, extra, children }: { title: string; extra?: string; children: ReactNode }) {
+export function Section({ title, extra, right, children }: { title: string; extra?: string; right?: ReactNode; children: ReactNode }) {
   const theme = useTheme();
+  const head = <AppText variant="label" accessibilityRole="header" style={right ? styles.fill : null}>{extra ? `${title} ${extra}` : title}</AppText>;
   return (
     <View style={{ gap: theme.space.sm }}>
-      <AppText variant="label" accessibilityRole="header">{extra ? `${title} ${extra}` : title}</AppText>
+      {right ? <View style={styles.row}>{head}{right}</View> : head}
       {children}
     </View>
   );
@@ -512,15 +513,32 @@ function Fields({ card, now, t, patch, open, canPick }: {
   );
 }
 
+// MM-9g (Л10): правка опису — лише perms.description: кнопка-олівець праворуч від заголовка, без опису — рядок-кнопка
+// (обидві → /task-desc/<id>). Показ — RichDocView, як був.
 function Description({ card, onFail }: { card: TaskCard; onFail(text: string): void }) {
+  const theme = useTheme();
   const blocks = useMemo(() => {
     const doc = parseDoc(card.doc);
     if (!docIsEmpty(doc)) return doc;
     return plainBlocks(card.description);
   }, [card.doc, card.description]);
-  if (docIsEmpty(blocks)) return null;
+  const canEdit = card.perms.description && !card.partial;
+  const openEditor = () => router.push(`/task-desc/${card.id}`);
+  if (docIsEmpty(blocks)) {
+    if (!canEdit) return null;
+    return (
+      <Pressable accessibilityRole="button" onPress={openEditor} style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}>
+        <AppText variant="label" color="accentText">+ Опис</AppText>
+      </Pressable>
+    );
+  }
   return (
-    <Section title="Опис">
+    <Section title="Опис" right={canEdit ? (
+      <Pressable accessibilityRole="button" accessibilityLabel="Змінити опис" onPress={openEditor} hitSlop={theme.space.xs}
+        style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}>
+        <Ionicons name="create-outline" size={20} color={theme.colors.accentText} />
+      </Pressable>
+    ) : undefined}>
       <RichDocView blocks={blocks} taskId={card.id} onFail={onFail} />
     </Section>
   );
