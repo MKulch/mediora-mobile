@@ -239,14 +239,23 @@ export function seenHeads(messages: readonly Message[], reads: ReadonlyMap<numbe
 // MM-7g2 (Л2): мініаватари — під серією. ends: messageId → id останнього повідомлення його серії.
 // Джерела обходяться від більшого id до меншого: читачі пізнішого повідомлення мають більший last_read,
 // тож порядок seenHeads зберігається; повтори відкидаються; вхідні мапи не змінюються.
-export function liftToSeriesEnd(heads: ReadonlyMap<number, number[]>, ends: ReadonlyMap<number, number>): Map<number, number[]> {
+// MM-7h10 (Л2): під кінець серії — лише хто дочитав до кінця (reads[uid] ≥ end); інакше — під своїм k.
+export function liftToSeriesEnd(
+  heads: ReadonlyMap<number, number[]>,
+  ends: ReadonlyMap<number, number>,
+  reads: ReadonlyMap<number, number>,
+): Map<number, number[]> {
   const out = new Map<number, number[]>();
   const keys = [...heads.keys()].sort((a, b) => b - a);
   for (const k of keys) {
-    const to = ends.get(k) ?? k;
-    const list = out.get(to) ?? [];
-    for (const uid of heads.get(k) ?? []) if (!list.includes(uid)) list.push(uid);
-    out.set(to, list);
+    const end = ends.get(k);
+    for (const uid of heads.get(k) ?? []) {
+      const last = reads.get(uid);
+      const to = end !== undefined && last !== undefined && last >= end ? end : k;
+      const list = out.get(to) ?? [];
+      if (!list.includes(uid)) list.push(uid);
+      out.set(to, list);
+    }
   }
   return out;
 }

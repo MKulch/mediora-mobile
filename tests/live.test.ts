@@ -194,25 +194,35 @@ check('throttle: перший', typingThrottle(null, 0, 'а') === true);
 check('throttle: 2999', typingThrottle(1000, 3999, 'а') === false);
 check('throttle: 3000', typingThrottle(1000, 4000, 'а') === true);
 
-// MM-7g2 (Л2): liftToSeriesEnd — мініаватари під останньою бульбашкою серії.
+// MM-7g2 (Л2) / MM-7h10 (Л3): liftToSeriesEnd — під кінцем серії лише хто дочитав до кінця (reads[uid] ≥ end).
 const ends4 = new Map([[1, 4], [2, 4], [3, 4], [4, 4]]);
 const show = (m: Map<number, number[]>) => JSON.stringify([...m.entries()].sort((a, b) => a[0] - b[0]));
-check('lift: читач на 2 → під 4', show(liftToSeriesEnd(new Map([[2, [7]]]), ends4)) === '[[4,[7]]]');
-// seenHeads: 9 (last 3) і 8 (last 3) — під 3, 7 (last 2) — під 2 → під 4: 8, 9 (порядок seenHeads), далі 7.
+const lift = (h: Map<number, number[]>, e: Map<number, number>, r: [number, number][]) => show(liftToSeriesEnd(h, e, new Map(r)));
+check('lift: (а) читач на 2, last_read 2 → лишається під 2 (інцидент 10.12)', lift(new Map([[2, [7]]]), ends4, [[7, 2]]) === '[[2,[7]]]');
+check('lift: (б) читач на 4, last_read 4 → під 4', lift(new Map([[4, [7]]]), ends4, [[7, 4]]) === '[[4,[7]]]');
+check('lift: (в) ключ 2 < end, last_read 4 (3–4 службові) → під 4', lift(new Map([[2, [7]]]), ends4, [[7, 4]]) === '[[4,[7]]]');
+check('lift: (г) двоє на 2: last 2 → під 2, last 4 → під 4', lift(new Map([[2, [7, 8]]]), ends4, [[7, 2], [8, 4]]) === '[[2,[7]],[4,[8]]]');
+check('lift: (ґ) count, синтетичний -1, last 2 → під 2', lift(new Map([[2, [-1]]]), ends4, [[-1, 2]]) === '[[2,[-1]]]');
+check('lift: (ґ) count, синтетичний -1, last 4 → під 4', lift(new Map([[2, [-1]]]), ends4, [[-1, 4]]) === '[[4,[-1]]]');
+check('lift: (д) reads без ключа читача → без переносу', lift(new Map([[2, [7]]]), ends4, []) === '[[2,[7]]]');
+// seenHeads: 9 (last 3) і 8 (last 3) — під 3, 7 (last 2) — під 2; ніхто не дочитав до 4 → на місцях.
 const twoReads = new Map([[7, 2], [9, 3], [8, 3]]);
 const twoMsgs = [1, 2, 3, 4].map((id) => ({ id } as Message));
 const twoHeads = seenHeads(twoMsgs, twoReads);
-check('lift: два читачі на 2 і 3 → під 4 у порядку seenHeads', show(liftToSeriesEnd(twoHeads, ends4)) === '[[4,[8,9,7]]]');
-check('lift: без повторів', show(liftToSeriesEnd(new Map([[2, [7, 5]], [3, [7]]]), ends4)) === '[[4,[7,5]]]');
-check('lift: читач на останньому — лишається', show(liftToSeriesEnd(new Map([[4, [7]]]), ends4)) === '[[4,[7]]]');
-check('lift: ends без ключа — на місці', show(liftToSeriesEnd(new Map([[9, [7]], [2, [5]]]), ends4)) === '[[4,[5]],[9,[7]]]');
+check('lift: два читачі на 2 і 3, не дочитали → на місцях', show(liftToSeriesEnd(twoHeads, ends4, twoReads)) === '[[2,[7]],[3,[8,9]]]');
+// 9 і 8 (last 4, але під 3 — 4 службове в ends) → під 4 у порядку seenHeads, далі 7 (last 4) з ключа 2.
+check('lift: дочитали — під 4 у порядку seenHeads', show(liftToSeriesEnd(new Map([[3, [8, 9]], [2, [7]]]), ends4, new Map([[7, 4], [8, 4], [9, 4]]))) === '[[4,[8,9,7]]]');
+check('lift: без повторів', lift(new Map([[2, [7, 5]], [3, [7]]]), ends4, [[7, 4], [5, 4]]) === '[[4,[7,5]]]');
+check('lift: ends без ключа — на місці', lift(new Map([[9, [7]], [2, [5]]]), ends4, [[7, 9], [5, 4]]) === '[[4,[5]],[9,[7]]]');
 const hIn = new Map([[2, [7]], [3, [8]], [4, [9]]]);
 const eIn = new Map(ends4);
+const rIn = new Map([[7, 4], [8, 3], [9, 4]]);
 const hSnap = show(hIn);
 const eSnap = JSON.stringify([...eIn]);
-liftToSeriesEnd(hIn, eIn);
-check('lift: вхідні мапи не змінені', show(hIn) === hSnap && JSON.stringify([...eIn]) === eSnap);
-check('lift: дві серії — кожна під своїм кінцем', show(liftToSeriesEnd(new Map([[1, [5]], [3, [6]]]), new Map([[1, 2], [2, 2], [3, 4], [4, 4]]))) === '[[2,[5]],[4,[6]]]');
+const rSnap = JSON.stringify([...rIn]);
+liftToSeriesEnd(hIn, eIn, rIn);
+check('lift: вхідні мапи не змінені', show(hIn) === hSnap && JSON.stringify([...eIn]) === eSnap && JSON.stringify([...rIn]) === rSnap);
+check('lift: дві серії — кожна під своїм кінцем', lift(new Map([[1, [5]], [3, [6]]]), new Map([[1, 2], [2, 2], [3, 4], [4, 4]]), [[5, 2], [6, 4]]) === '[[2,[5]],[4,[6]]]');
 
 // MM-7h9 (Л8): режим «Хто прочитав повідомлення» (§5.14.7).
 check('receiptsMode: свій → names попри none', receiptsMode({ read_receipts: 'none' }, false) === 'names');

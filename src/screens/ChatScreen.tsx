@@ -95,13 +95,16 @@ export function ChatScreen({ id, focusId = null }: { id: number | null; focusId?
       run.push(it.m.id);
       if (it.last) { for (const mid of run) ends.set(mid, it.m.id); run = []; }
     }
+    // MM-7h10 (Л2): переносимо лише тих, хто дочитав до кінця серії; reads === null — без переносу.
+    const reads: ReadonlyMap<number, number> = t.reads ?? new Map();
     const at = new Map<number, number>();
-    for (const k of t.heads.keys()) {
-      const to = ends.get(k) ?? k;
-      at.set(to, Math.min(at.get(to) ?? k, k));
+    for (const [k, uids] of t.heads) {
+      const to = ends.get(k);
+      if (to === undefined || to === k) continue;
+      if (uids.some((uid) => (reads.get(uid) ?? -Infinity) >= to)) at.set(to, Math.min(at.get(to) ?? to, k));
     }
-    return { heads: liftToSeriesEnd(t.heads, ends), anchor: at };
-  }, [thread, t.heads]);
+    return { heads: liftToSeriesEnd(t.heads, ends, reads), anchor: at };
+  }, [thread, t.heads, t.reads]);
   const [draft, setDraft] = useState('');
   // MM-7h7 (Л7): згадки «@» — лише в групі; каретка з onSelectionChange; обрані цього разу (id → ім'я) — на сервер маркером.
   const [caret, setCaret] = useState(0);
