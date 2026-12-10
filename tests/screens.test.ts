@@ -1073,7 +1073,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // leave-collaborator), DELETE картки (той самий шлях) — 21 входження.
   // MM-9e (Л6, коміт А): + чек-листи — POST / PATCH / DELETE списку (3), POST пункту, PATCH і DELETE пункту (2) — 27.
   // MM-9e (Л6, коміт Б): + файли завдання — POST, PATCH і DELETE (3), історія — 31.
-  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 31 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+  // MM-9f (Л5): + створення — POST /work-items (той самий шлях, що список) — 32. Передзаповнення — /work-item-subjects (не /work-items).
+  check(`tasksApi.ts: лише відомі маршрути (${routes.length}: ${routes.join(' ')})`, routes.length === 32 &&routes.includes('/work-items') && routes.includes('/work-items/unread-count')
     && routes.includes('/work-items/${encodeURIComponent(id)}/status') && routes.includes('/work-items/${encodeURIComponent(id)}')
     && routes.includes('/work-items/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attId)}'));
   check('tasksApi.ts: тіло статусу — { action } і comment лише коли задано', ta.includes('const body: { action: CardAction; comment?: string } = { action };')
@@ -1491,8 +1492,9 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('tasksApi.ts: пункт — /checklist/:itemId (однина) PATCH і DELETE', fnBody('patchChecklistItem').includes("/checklist/${encodeURIComponent(itemId)}`, { method: 'PATCH'")
     && fnBody('deleteChecklistItem').includes("/checklist/${encodeURIComponent(itemId)}`, { method: 'DELETE'"));
   // client_key — у src/tasks і екранах завдань лише в tasksApi.ts (код без коментарів).
-  const taskFiles = srcAll.filter((f) => f.startsWith('tasks/') || /^screens\/(Task|Checklist|Parent)/.test(f));
-  const ck = taskFiles.filter((f) => f !== 'tasks/tasksApi.ts' && /client_key(?!_)/.test(noComments(read('src/' + f))));
+  // MM-9f: коди відмов (bad_client_key, client_key_conflict) — тексти taskCreate.ts, не поле запиту.
+  const taskFiles = srcAll.filter((f) => f.startsWith('tasks/') || /^screens\/(Task|Checklist|Parent|QuickTask)/.test(f));
+  const ck = taskFiles.filter((f) => f !== 'tasks/tasksApi.ts' && /(?<!bad_)client_key(?!_)/.test(noComments(read('src/' + f))));
   check(`src/tasks і екрани завдань: client_key — лише в tasksApi.ts (${ck.join(',')})`, ck.length === 0 && ta.includes('client_key'));
   // ⛔ TimeWork, галузевий шар, inline-завантаження, ready_ids.
   for (const x of ['timework', 'agreed-hours', 'by-timework', 'ready_ids']) check(`tasksApi.ts: без ${x}`, !ta.includes(x));
@@ -1611,9 +1613,9 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('TaskFilesBlock.tsx: PATCH / DELETE — лише parts.act', fbCode.split('parts.act(').length - 1 === 2 && !/session\.authed|request\(/.test(fbCode));
   check('TaskFilesBlock.tsx: перейменування — виділено назву без розширення; «Зберегти» неактивна', fbCode.includes("const dot = start.lastIndexOf('.');")
     && fbCode.includes("disabled={clean === '' || clean === start}"));
-  // client_key — три маршрути, усі через parts.create.
+  // client_key — три маршрути, усі через parts.create. MM-9f: + createWorkItem (через useTaskCreate / withRetries) — 5 входжень.
   check('create( для трьох маршрутів з client_key', cb.split('parts.create(').length - 1 === 2 && fbCode.split('parts.create(').length - 1 === 1
-    && (ta.match(/client_key/g) ?? []).length === 4);
+    && (ta.match(/client_key/g) ?? []).length === 5);
   // Л9: «Історія» — «Ще» під perms.history; екран — getTaskHistory сторінками по 50; фраза — з discussion.ts.
   check('TaskMoreSheet.tsx: «Історія» — під perms.history', ms.includes('{perms.history ? <Item label="Історія" onPress={() => pick(\'history\')} /> : null}')
     && ms.split('"Історія"').length - 1 === 1);
@@ -1662,6 +1664,97 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const all = x.split('console.').length - 1;
     const guarded = x.split('if (__DEV__) console.log(').length - 1;
     check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+    check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
+  }
+}
+
+// MM-9f (Л2–Л8, Л11–Л16, коміт А): створення завдання — ядро, «Нове завдання», повна форма.
+{
+  const noComments = (x: string) => x.replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+  const ta = read('src/tasks/tasksApi.ts');
+  const taCode = noComments(ta);
+  const tc = read('src/tasks/taskCreate.ts');
+  const uc = read('src/tasks/useTaskCreate.ts');
+  const ucCode = noComments(uc);
+  const ik = read('src/tasks/intentKey.ts');
+  const nw = src['TaskNewScreen.tsx'] ?? '';
+  const nwCode = noComments(nw);
+  const qs = src['QuickTaskSheet.tsx'] ?? '';
+  const qsCode = noComments(qs);
+  const ts = noComments(src['TasksScreen.tsx'] ?? '');
+  const lay = route['_layout.tsx'] ?? '';
+  check('9f: TaskNewScreen.tsx, QuickTaskSheet.tsx, маршрут task-new на місці', nw !== '' && qs !== '' && ROUTES.includes('task-new.tsx'));
+  // Л5: createWorkItem — POST /work-items з client_key у тілі.
+  const fnBody = (name: string) => { const at = taCode.indexOf(`export function ${name}(`); return at < 0 ? '' : taCode.slice(at, taCode.indexOf('\n}', at)); };
+  check('tasksApi.ts: createWorkItem — POST /work-items, тіло + client_key', fnBody('createWorkItem').includes("`${BASE}/work-items`, { method: 'POST', token, body: { ...body, client_key: key } }"));
+  for (const x of ['draft_id', 'upload-drafts', 'timework', 'agreed-hours', 'by-timework']) {
+    check(`tasksApi.ts: без ${x}`, !taCode.toLowerCase().includes(x));
+  }
+  // Л3, Л4: цикл повторів — лише withRetries; у хуку власного циклу немає.
+  check('intentKey.ts: withRetries — AUTO_RETRIES, retryWait, classify', ik.includes('export async function withRetries<T>(') && ik.includes('for (let attempt = 0; attempt <= AUTO_RETRIES; attempt++)')
+    && ik.includes('await opts.sleep(retryWait(last, opts.now()));') && ik.includes("if (out === 'retry') continue;"));
+  check('useTaskCreate.ts: лише withRetries (без власного циклу й паузи)', ucCode.includes('await withRetries(') && !/for \(let |while \(|AUTO_RETRIES|retryWait/.test(ucCode));
+  check('useTaskCreate.ts: ключ — intentFor(…, createTarget(ctx), formSig(body))', ucCode.includes('intentFor(intent.current, createTarget(ctx), formSig(body))')
+    && ucCode.includes('createWorkItem(tk, body, it.key)'));
+  check('useTaskCreate.ts: conflict — намір скинуто; fail — лишається', ucCode.includes("if (r.outcome === 'conflict') {\n          intent.current = null;")
+    && ucCode.split('intent.current = null;').length - 1 === 2);
+  check('useTaskCreate.ts: поки йде — повторний виклик ігнорується', ucCode.includes("if (running.current) return { error: '' };"));
+  check('useTaskCreate.ts: теги — лише свому, по одному; далі refresh і refreshCounts', ucCode.includes('if (!external) {') && ucCode.includes('for (const tag of form.tags) {')
+    && ucCode.includes('await session.authed((tk) => addTag(tk, id, tag));') && ucCode.includes('void tasksRef.current.refresh();') && ucCode.includes('tasksRef.current.refreshCounts();'));
+  check('taskCreate.ts: без RN, expo і AsyncStorage', !/from 'react|from 'expo|from '@|AsyncStorage/.test(noComments(tc)));
+  check('useTaskCreate.ts: без AsyncStorage', !/AsyncStorage/.test(ucCode));
+  // Л7: кругла кнопка «Нове завдання»; зовнішньому — одразу форма.
+  check('TasksScreen.tsx: кругла кнопка «Нове завдання» (styles.fab, add)', ts.includes('accessibilityLabel="Нове завдання"') && ts.includes('[styles.fab, {')
+    && ts.includes('<Ionicons name="add" size={28} color={c.onAccent} />'));
+  check('TasksScreen.tsx: співробітнику — аркуш, зовнішньому — /task-new', ts.includes("onPress={() => (external ? router.push('/task-new') : setQuick(true))}")
+    && ts.includes('{quick ? <QuickTaskSheet onClose={() => setQuick(false)} /> : null}'));
+  check('TasksScreen.tsx: нижній відступ списку — під кнопку', ts.split('contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}').length - 1 === 2);
+  check('QuickTaskSheet.tsx: «Усі поля» — putDraft і /task-new', qsCode.includes("putDraft(form);\n    onClose();\n    router.push('/task-new');"));
+  check('QuickTaskSheet.tsx: «Створити» — canCreate, успіх — картка', qsCode.includes('disabled={!ready}') && qsCode.includes('router.push(`/task/${r.id}`);'));
+  check('QuickTaskSheet.tsx: помилка — текст, введене лишається', qsCode.includes("if ('error' in r) { if (r.error !== '') setFail(r.error); return; }"));
+  // Л8: повна форма — маршрут, заголовок, beforeRemove, кнопки.
+  check('task-new.tsx: тонка обгортка — ctxFromParams', (route['task-new.tsx'] ?? '').includes('<TaskNewScreen ctx={ctxFromParams(params)} />'));
+  check("_layout.tsx: task-new — «Нове завдання»", /name="task-new"\s*options=\{\{\s*title: 'Нове завдання'/.test(lay));
+  check('TaskNewScreen.tsx: «Нове підзавдання» для parent', nwCode.includes("title: ctx.kind === 'sub' ? 'Нове підзавдання' : 'Нове завдання'"));
+  check('TaskNewScreen.tsx: зовнішньому підзавдання й обговорення — недоступно', nwCode.includes("if (!ctx || (external && (ctx.kind === 'sub' || ctx.kind === 'work_item'))) {"));
+  check('TaskNewScreen.tsx: вихід з введеним — beforeRemove, після успіху — без питання', nwCode.includes("navigation.addListener('beforeRemove', (e) => {")
+    && nwCode.includes('if (done.current || !dirty.current) return;') && nwCode.includes('done.current = true;\n      router.replace(`/task/${r.id}`);'));
+  check('TaskNewScreen.tsx: «Створити» — у заголовку й унизу', nwCode.includes('headerRight: () => createBtn') && nwCode.includes('<Button label="Створити" onPress={create} disabled={!ready} busy={busy} />'));
+  check('TaskNewScreen.tsx: поля — спільні з картки', nw.includes("import { Field, PersonChip, Section, SwitchField } from './TaskScreen';")
+    && !/function (Field|SwitchField|PersonChip|Section)\(/.test(nwCode));
+  check('TaskNewScreen.tsx: простір зовнішнього — required', nwCode.includes('required={external}'));
+  check('TaskNewScreen.tsx: З прийняттям — always увімкнено й неактивне', nwCode.includes('value={always || form.needsAcceptance} disabled={always}'));
+  // Л11: зовнішньому — лише свої поля; «Клієнт», «Приймає», «Співвиконавці», «План», «Важливе», «Теги» — лише в блоках {!external ? ( … ) : null}.
+  const guarded = [...nwCode.matchAll(/\{!external \? \(([\s\S]*?)\) : null\}/g)].map((m) => m[1]).join('\n');
+  const open = nwCode.replace(/\{!external \? \(([\s\S]*?)\) : null\}/g, '');
+  for (const l of ['label="Клієнт"', 'label="Приймає"', 'label="Співвиконавці"', 'label="План"', 'label="Важливе"', 'label="Теги"']) {
+    check(`TaskNewScreen.tsx: ${l} — лише під !external`, guarded.includes(l) && !open.includes(l));
+  }
+  for (const e of ["editor === 'plan' && !external", "editor === 'client' && !external", "editor === 'acceptor' && !external", "editor === 'collaborator' && !external"]) {
+    check(`TaskNewScreen.tsx: ${e}`, nwCode.includes(e));
+  }
+  check('TaskNewScreen.tsx: «Відповідальний» зовнішньому — лише з chooseAssignee', nwCode.includes('{!external || form.space?.chooseAssignee ? ('));
+  check('TaskNewScreen.tsx: люди зовнішнього — учасники простору (getSpaceMembers)', nwCode.includes('if (!external || !spaceId) return undefined;')
+    && nwCode.includes('getSpaceMembers(t, spaceId)'));
+  // Л6: аркуші 9d — мінімальні зміни.
+  const ssh = src['SpaceSheet.tsx'] ?? '';
+  check('SpaceSheet.tsx: required ховає «Без простору»; onSave(body, chosen)', ssh.includes('{current && !required ? (') && ssh.includes('void onSave(body, chosen).then((r) => {'));
+  check('ClientSheet.tsx: onSave(body, chosen)', (src['ClientSheet.tsx'] ?? '').includes('void onSave({ client_id: id }, chosen).then((r) => {'));
+  const tf = src['TagsField.tsx'] ?? '';
+  check('TagsField.tsx: local — без запитів, лише local.onChange', tf.includes('local.onChange([...tags, tag]);') && tf.includes('local.onChange(tags.filter((x) => x !== tag));'));
+  // Л13, Л16: тексти дослівно.
+  const ui = tc + nw + qs + ts + lay;
+  for (const x of ["'Нове завдання'", "'Нове підзавдання'", '"Що треба зробити?"', "'Відповідальний: Я'", 'label="Усі поля"', 'label="Створити"', '>Створити<',
+    'title="Назва"', '>Прибрати опис<', 'label="Приймає"', "'Відкинути нове завдання?'", "'Введене не збережеться.'", "text: 'Лишитись'", "text: 'Відкинути'",
+    "'Завдання створено, але не всі теги додано.'", "'Вибери відповідального.'", "'Цю людину не можна призначити.'", "'Вибери простір.'", "'Простір не знайдено.'",
+    "'Повідомлення не знайдено або тобі його не видно.'", "'З цієї розмови не можна створити завдання.'", "'Не вдалося створити підзавдання.'",
+    'Завдання недоступне.', '"Без простору"'.slice(1, -1)]) {
+    check(`9f А: текст ${x}`, ui.includes(x) || (src['SpaceSheet.tsx'] ?? '').includes(x));
+  }
+  for (const [f, x] of Object.entries({ 'TaskNewScreen.tsx': nw, 'QuickTaskSheet.tsx': qs, 'taskCreate.ts': tc, 'useTaskCreate.ts': uc, 'task-new.tsx': route['task-new.tsx'] ?? '' })) {
+    const all = x.split('console.').length - 1;
+    const guardedLogs = x.split('if (__DEV__) console.log(').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guardedLogs}/${all})`, all === guardedLogs);
     check(`${f}: без Bearer / Authorization`, !/Bearer|Authorization/.test(x));
   }
 }

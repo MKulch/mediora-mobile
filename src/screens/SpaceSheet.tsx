@@ -16,11 +16,14 @@ import { AppText } from '../ui/AppText';
 
 type SpaceBody = { space_id: string | null; confirm_space_move?: string };
 
-export function SpaceSheet({ current, busy, onSave, onClose }: {
+// MM-9f (Л6): форма нового завдання — другий аргумент onSave — вибраний рядок (null — «Без простору»);
+// required — без «Без простору» (зовнішньому простір обов'язковий). На картці — як було.
+export function SpaceSheet({ current, busy, onSave, onClose, required = false }: {
   current: string | null;
   busy: boolean;
-  onSave(body: SpaceBody): Promise<EditResult>;
+  onSave(body: SpaceBody, chosen?: SpaceChoice | null): Promise<EditResult>;
   onClose(): void;
+  required?: boolean;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -41,7 +44,8 @@ export function SpaceSheet({ current, busy, onSave, onClose }: {
   const rows = useMemo(() => (all ? filterByName(all, q) : []), [all, q]);
 
   const send = (body: SpaceBody) => {
-    void onSave(body).then((r) => {
+    const chosen = body.space_id === null ? null : all?.find((x) => x.id === body.space_id) ?? null;
+    void onSave(body, chosen).then((r) => {
       if (r === null) onClose();
       else if (typeof r === 'string') { if (r !== '') setFail(r); }
       else if (!body.confirm_space_move) {
@@ -103,7 +107,7 @@ export function SpaceSheet({ current, busy, onSave, onClose }: {
             paddingHorizontal: theme.space.md, color: c.text, fontSize: theme.type.body.fontSize,
           }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
         />
-        {current ? (
+        {current && !required ? (
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => save(null)}
             style={({ pressed }) => [styles.touch, pressed ? styles.pressed : null]}>
             <AppText color="danger">Без простору</AppText>

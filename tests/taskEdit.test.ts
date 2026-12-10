@@ -140,7 +140,17 @@ check('canSwipeDue: без meId — ні', !canSwipeDue(R('5', '1'), null, false
 
 // Довідники.
 const sp = parseSpaces({ spaces: [{ id: 1, name: 'Бухгалтерія', acceptance_mode: 'always' }, { id: 2, name: 'Архів', is_archived: true }, { id: 3 }, { id: 1, name: 'Дубль' }] });
-check('parseSpaces: архівні й без назви — геть, без дублів', eq(sp, [{ id: '1', name: 'Бухгалтерія', acceptanceMode: 'always' }]));
+check('parseSpaces: архівні й без назви — геть, без дублів', eq(sp, [{
+  id: '1', name: 'Бухгалтерія', acceptanceMode: 'always', chooseAssignee: false, clientMode: null, clientId: null, clientName: null,
+}]));
+// MM-9f (Л6): chooseAssignee — лише true з extranet_choose_assignee; режим і клієнт простору — коли є.
+const sp2 = parseSpaces({ spaces: [
+  { id: 5, name: 'Клієнт А', extranet_choose_assignee: true, client_mode: 'single', client_id: 77, client_name: 'ТОВ «А»' },
+  { id: 6, name: 'Б', extranet_choose_assignee: 'true', client_mode: 'none' },
+] });
+check('parseSpaces: chooseAssignee true, режим single, клієнт рядком', sp2[0]?.chooseAssignee === true && sp2[0]?.clientMode === 'single'
+  && sp2[0]?.clientId === '77' && sp2[0]?.clientName === 'ТОВ «А»');
+check('parseSpaces: chooseAssignee — лише булеве true', sp2[1]?.chooseAssignee === false && sp2[1]?.clientMode === 'none' && sp2[1]?.clientId === null);
 check('filterByName: регістр', filterByName([{ name: 'Бухгалтерія' }, { name: 'Продаж' }], 'бух').length === 1 && filterByName([{ name: 'X' }], ' ').length === 1);
 const cl = parseClients({ clients: [{ id: 12, name: 'ТОВ Ромашка', matched_phone: '0671234567', manager_name: 'Оля', ref_1c: 'x', code_1c: 'y' }, { name: 'без id' }] });
 check('parseClients: id рядком, без ref_1c / code_1c', eq(cl, [{ id: '12', name: 'ТОВ Ромашка', phone: '0671234567', manager: 'Оля' }]));

@@ -197,7 +197,11 @@ export function editError(code: string | null, status: number | null, body?: { m
 }
 
 // Довідники (§5.13.16). Простори: архівні — геть.
-export type SpaceChoice = { id: string; name: string; acceptanceMode: string | null };
+// MM-9f (Л6): + chooseAssignee (extranet_choose_assignee — зовнішній вибирає відповідального), режим і клієнт простору.
+export type SpaceChoice = {
+  id: string; name: string; acceptanceMode: string | null;
+  chooseAssignee: boolean; clientMode: string | null; clientId: string | null; clientName: string | null;
+};
 export function parseSpaces(data: unknown): SpaceChoice[] {
   const rows = obj(data)?.spaces;
   const out: SpaceChoice[] = [];
@@ -206,7 +210,10 @@ export function parseSpaces(data: unknown): SpaceChoice[] {
     const id = o ? idStr(o.id) : null;
     const name = o ? str(o.name) : null;
     if (!o || !id || !name || o.is_archived === true || out.some((x) => x.id === id)) continue;
-    out.push({ id, name, acceptanceMode: str(o.acceptance_mode) });
+    out.push({
+      id, name, acceptanceMode: str(o.acceptance_mode),
+      chooseAssignee: o.extranet_choose_assignee === true, clientMode: str(o.client_mode), clientId: idStr(o.client_id), clientName: str(o.client_name),
+    });
   }
   return out;
 }

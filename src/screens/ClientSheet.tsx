@@ -18,10 +18,11 @@ const PAUSE = 300;
 
 type Found = { status: 'short' } | { status: 'loading' } | { status: 'ready'; rows: ClientChoice[] } | { status: 'error'; text: string };
 
+// MM-9f (Л6): другий аргумент onSave — вибраний рядок (null — «Без клієнта»): форма нового завдання бере з нього назву.
 export function ClientSheet({ current, busy, onSave, onClose }: {
   current: string | null;
   busy: boolean;
-  onSave(body: { client_id: string | null }): Promise<EditResult>;
+  onSave(body: { client_id: string | null }, chosen?: ClientChoice | null): Promise<EditResult>;
   onClose(): void;
 }) {
   const theme = useTheme();
@@ -55,7 +56,8 @@ export function ClientSheet({ current, busy, onSave, onClose }: {
   const save = (id: string | null) => {
     if (busy) return;
     setFail(null);
-    void onSave({ client_id: id }).then((r) => {
+    const chosen = id === null || found.status !== 'ready' ? null : found.rows.find((r) => r.id === id) ?? null;
+    void onSave({ client_id: id }, chosen).then((r) => {
       if (r === null) onClose();
       else if (typeof r === 'string' && r !== '') setFail(r);
     });

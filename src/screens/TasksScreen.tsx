@@ -3,6 +3,7 @@
 // Pressable gesture-handler усередині ReanimatedSwipeable — прокрутка картку не відкриває);
 // MM-9d (Л11): свайп вліво — «Термін» (DueSheet) і «Ще» (RowMoreSheet), лише де canSwipeDue; запити — через провайдер (editRow).
 // Рядки — memo без контексту; натискання й скрол — gesture-handler (як Р74).
+// MM-9f (Л7): кругла кнопка «Нове завдання» (зразок — ChatsScreen styles.fab); нижній відступ списку — під кнопку.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
@@ -25,6 +26,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
 import { DueSheet } from './DueSheet';
+import { QuickTaskSheet } from './QuickTaskSheet';
 import { TabHeader } from './TabHeader';
 import { TaskFilters } from './TaskFilters';
 import { RowMoreSheet } from './TaskMoreSheet';
@@ -35,6 +37,7 @@ type OnOpen = (id: string) => void;
 type OnRow = (row: TaskRow) => void;
 
 const AVATAR = 32;
+const FAB = 56;
 const MINUTE_MS = 60000;
 const SEARCH_PAUSE = 400;
 
@@ -58,7 +61,8 @@ export function TasksScreen() {
   const [moreRow, setMoreRow] = useState<TaskRow | null>(null);
   const [moreFail, setMoreFail] = useState<string | null>(null);
   const [rowBusy, setRowBusy] = useState(false);
-  const onDue = useCallback<OnRow>((row) => setDueRow(row), []);
+  const [quick, setQuick] = useState(false);
+  const onDue =useCallback<OnRow>((row) => setDueRow(row), []);
   const onMore = useCallback<OnRow>((row) => { setMoreFail(null); setMoreRow(row); }, []);
 
   useFocusEffect(useCallback(() => {
@@ -164,7 +168,7 @@ export function TasksScreen() {
         ListFooterComponent={footer ?? undefined}
         onEndReached={() => latest.current.loadMore()}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingBottom: theme.space.lg }}
+        contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}
         refreshControl={refreshControl}
       />
     );
@@ -179,7 +183,7 @@ export function TasksScreen() {
         ListFooterComponent={footer ?? undefined}
         onEndReached={() => latest.current.loadMore()}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingBottom: theme.space.lg }}
+        contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}
         refreshControl={refreshControl}
       />
     );
@@ -245,7 +249,21 @@ export function TasksScreen() {
       >
         <AppText variant="caption" color="textMuted" numberOfLines={1}>{viewLine}</AppText>
       </Pressable>
-      <View style={styles.fill}>{body}</View>
+      <View style={styles.fill}>
+        {body}
+        {/* MM-9f (Л7): «Нове завдання» — співробітнику швидке створення (аркуш), зовнішньому — одразу повна форма. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Нове завдання"
+          onPress={() => (external ? router.push('/task-new') : setQuick(true))}
+          style={({ pressed }) => [styles.fab, {
+            backgroundColor: c.accent, right: theme.space.md, bottom: theme.space.md,
+          }, pressed ? styles.pressed : null]}
+        >
+          <Ionicons name="add" size={28} color={c.onAccent} />
+        </Pressable>
+      </View>
+      {quick ? <QuickTaskSheet onClose={() => setQuick(false)} /> : null}
       {t.actionMsg ? (
         <AppText
           variant="caption"
@@ -481,5 +499,6 @@ const styles = StyleSheet.create({
   sep: { height: StyleSheet.hairlineWidth },
   swipe: { justifyContent: 'center', minWidth: 96, alignItems: 'center' },
   swipeBtn: { justifyContent: 'center', alignItems: 'center', minWidth: 80, alignSelf: 'stretch' },
+  fab: { position: 'absolute', width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

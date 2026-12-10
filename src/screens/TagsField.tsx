@@ -15,11 +15,14 @@ import { AppText } from '../ui/AppText';
 const PAUSE = 300;
 const MAX_TAG = 50;
 
-export function TagsField({ taskId, tags, busy, edit }: {
-  taskId: string;
+// MM-9f (Л6): local — режим без завдання (форма нового завдання): підказки getTags — як були; додавання й прибирання —
+// лише в стані форми (local.onChange), запитів POST / DELETE немає (теги шле створення — після нього, по одному).
+export function TagsField({ taskId, tags, busy, edit, local }: {
+  taskId?: string;
   tags: string[];
   busy: boolean;
-  edit(fn: (token: string) => Promise<unknown>): Promise<EditResult>;
+  edit?(fn: (token: string) => Promise<unknown>): Promise<EditResult>;
+  local?: { onChange(tags: string[]): void };
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -54,10 +57,21 @@ export function TagsField({ taskId, tags, busy, edit }: {
   const add = (raw: string) => {
     const tag = raw.trim();
     if (tag === '' || busy) return;
+    if (local) {
+      if (!tags.includes(tag)) local.onChange([...tags, tag]);
+      done(null, () => { setText(''); setAdding(false); });
+      return;
+    }
+    if (!edit || !taskId) return;
     void edit((t) => addTag(t, taskId, tag)).then((r) => done(r, () => { setText(''); setAdding(false); }));
   };
   const remove = (tag: string) => {
     if (busy) return;
+    if (local) {
+      local.onChange(tags.filter((x) => x !== tag));
+      return;
+    }
+    if (!edit || !taskId) return;
     void edit((t) => removeTag(t, taskId, tag)).then((r) => done(r));
   };
 

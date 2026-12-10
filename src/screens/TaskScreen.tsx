@@ -7,7 +7,7 @@
 // MM-9e (Л7–Л10): чек-листи — ChecklistBlock, файли — TaskFilesBlock (дії — useTaskParts); «Історія» і «Змінити батьківське» — у «Ще».
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, router } from 'expo-router';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import { docIsEmpty, parseDoc, plainBlocks } from '../tasks/richDoc';
 import {
   CARD_ACTION_LABELS, actionTone, planText, type CardAction, type CardChild, type CardPerson, type TaskCard,
 } from '../tasks/taskCard';
+import { takeCardNote } from '../tasks/taskCreate';
 import { patchBody } from '../tasks/taskEdit';
 import {
   addRole, leaveCollaborator, patchWorkItem, removeRole, setAcceptor, setAssignee, transferAuthor, watchTask,
@@ -82,6 +83,12 @@ function TaskCardView({ id }: { id: string }) {
     setNote(text);
     noteTimer.current = setTimeout(() => { noteTimer.current = null; setNote(null); }, NOTE_MS);
   };
+  // MM-9f (Л4): після створення — текст про теги (додано не всі) наявною смужкою; забирається один раз.
+  useEffect(() => {
+    const text = takeCardNote(id);
+    if (text) showNote(text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
   const now = new Date();
 
   if (notFound) {
@@ -393,7 +400,8 @@ function Pill({ children }: { children: ReactNode }) {
   );
 }
 
-function Section({ title, extra, children }: { title: string; extra?: string; children: ReactNode }) {
+// MM-9f (Л8): Section, Field, SwitchField, PersonChip — спільні з формою нового завдання (TaskNewScreen), без копій.
+export function Section({ title, extra, children }: { title: string; extra?: string; children: ReactNode }) {
   const theme = useTheme();
   return (
     <View style={{ gap: theme.space.sm }}>
@@ -404,7 +412,7 @@ function Section({ title, extra, children }: { title: string; extra?: string; ch
 }
 
 // MM-9d (Л6): поле з правом — рядок-кнопка (≥ minTouch, підказка «Змінити»); без права — як у 9b.
-function Field({ label, children, onPress }: { label: string; children: ReactNode; onPress?: () => void }) {
+export function Field({ label, children, onPress }: { label: string; children: ReactNode; onPress?: () => void }) {
   const theme = useTheme();
   const inner = (
     <>
@@ -424,7 +432,7 @@ function Field({ label, children, onPress }: { label: string; children: ReactNod
 }
 
 // MM-9d (Л6): «Важливе» і «З прийняттям» — перемикачі; простір always — прийняття увімкнено й неактивне.
-function SwitchField({ label, value, disabled, onChange }: { label: string; value: boolean; disabled: boolean; onChange(v: boolean): void }) {
+export function SwitchField({ label, value, disabled, onChange }: { label: string; value: boolean; disabled: boolean; onChange(v: boolean): void }) {
   const theme = useTheme();
   const c = theme.colors;
   return (
@@ -436,7 +444,7 @@ function SwitchField({ label, value, disabled, onChange }: { label: string; valu
   );
 }
 
-function PersonChip({ p }: { p: Person | null }) {
+export function PersonChip({ p }: { p: Person | null }) {
   const theme = useTheme();
   const src = useMedioraImage(p?.avatar_url ?? null);
   if (!p) return <AppText>—</AppText>;

@@ -31,3 +31,33 @@ export function keyOutcome(code: string | null, status: number | null): KeyOutco
   if (retryable({ code, status })) return 'retry';
   return 'fail';
 }
+
+// MM-9f (Л3): чистий цикл тихих повторів одного наміру (той самий ключ у call): до AUTO_RETRIES повторів після першої
+// спроби, лише коли classify дає 'retry' (обрив чи 5xx); пауза — retryWait (≥ 2 с від початку попередньої спроби).
+// 'fail' (4xx) і 'conflict' (409 client_key_conflict) — одразу, без повтору; alive() = false — 'gone' без нового виклику.
+export type RetryOpts = {
+  sleep(ms: number): Promise<void>;
+  now(): number;
+  alive(): boolean;
+  classify(e: unknown): KeyOutcome;
+};
+export type RetryResult<T> = { ok: true; data: T } | { ok: false; outcome: 'fail' | 'conflict' | 'exhausted' | 'gone'; error: unknown };
+
+export async function withRetries<T>(call: () => Promise<T>, opts: RetryOpts): Promise<RetryResult<T>> {
+  let last = 0;
+  let error: unknown = null;
+  for (let attempt = 0; attempt <= AUTO_RETRIES; attempt++) {
+    if (attempt > 0) await opts.sleep(retryWait(last, opts.now()));
+    if (!opts.alive()) return { ok: false, outcome: 'gone', error };
+    last = opts.now();
+    try {
+      return { ok: true, data: await call() };
+    } catch (e) {
+      error = e;
+      const out = opts.classify(e);
+      if (out === 'retry') continue;
+      return { ok: false, outcome: out === 'conflict' ? 'conflict' : 'fail', error };
+    }
+  }
+  return { ok: false, outcome: 'exhausted', error };
+}

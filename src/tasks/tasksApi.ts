@@ -2,6 +2,7 @@
 // MM-9b (Л2): картка (§5.13.3) і файли завдання (§5.13.5). Усі відкриті й зовнішньому (§5.14.3 / §5.14.4);
 // правка, ролі, чек-листи, завантаження файлів, історія, TimeWork і обговорення — ⛔ (MM-9c…9f).
 // MM-9e: + чек-листи, файли завдання, історія; ⛔ і далі — TimeWork, галузевий шар, ?inline=1 і ready_ids завантаження.
+// MM-9f: + створення завдання (з ключем наміру) і передзаповнення; ⛔ картинки опису при створенні (чернетки) і TimeWork.
 import { request, requestForm, type FormPart } from '../api/http';
 import type { Picked } from '../messenger/sendCore';
 import { listQueryString, type ListQuery } from './tasksCore';
@@ -57,6 +58,12 @@ export function getMentionCandidates(token: string, id: string, q: string): Prom
 // Файл повідомлення обговорення для не учасника (загальний /attachments/:id/download пускає лише учасника розмови).
 export function taskMessageFilePath(taskId: string, attId: string | number, inline: boolean): string {
   return `${BASE}/work-items/${encodeURIComponent(taskId)}/messages/attachments/${encodeURIComponent(String(attId))}${inline ? '?inline=1' : ''}`;
+}
+
+// MM-9f (Л5): створення завдання (§5.13.9) — тіло з createBody + client_key (§5.13.19): повтор тим самим ключем — та сама
+// відповідь (те саме id), без дубля. Відповідь — не картка (свому — поля + roles; зовнішньому — вітрина); картку читає екран.
+export function createWorkItem(token: string, body: Record<string, unknown>, key: string): Promise<unknown> {
+  return request(`${BASE}/work-items`, { method: 'POST', token, body: { ...body, client_key: key } });
 }
 
 // MM-9d (Л3): правка полів (§5.13.10) — тіло рівно з полями, що міняються; відповідь — не картка (картку перечитує хук).
