@@ -16,6 +16,7 @@ import { SessionProvider, useSession } from '../src/auth/SessionProvider';
 import { MessengerProvider } from '../src/messenger/MessengerProvider';
 import { NotificationsProvider } from '../src/notifications/NotificationsProvider';
 import { PushProvider, PushRouteHandler } from '../src/push/PushProvider';
+import { TasksProvider } from '../src/tasks/TasksProvider';
 import { LoadingScreen, RetryScreen } from '../src/screens/StatusScreens';
 import { UpdateScreen } from '../src/screens/UpdateScreen';
 import { loadPreference } from '../src/theme/preference';
@@ -41,7 +42,9 @@ export default function RootLayout() {
       <PushProvider>
         <MessengerProvider>
           <NotificationsProvider>
-            <Root />
+            <TasksProvider>
+              <Root />
+            </TasksProvider>
           </NotificationsProvider>
         </MessengerProvider>
       </PushProvider>

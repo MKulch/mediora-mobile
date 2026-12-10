@@ -109,7 +109,9 @@ hasRoute('(tabs)/index.tsx', ['<ChatsScreen />']);
 // MM-8a (Л7): «Сповіщення» — екран замість заглушки.
 hasRoute('(tabs)/notifications.tsx', ['<NotificationsScreen />']);
 check('app/(tabs)/notifications.tsx: без TabPlaceholder', !route['(tabs)/notifications.tsx'].includes('TabPlaceholder'));
-hasRoute('(tabs)/tasks.tsx', ['title="Мої завдання"', 'text="Завдання, де ти виконавець, з термінами й статусами."']);
+// MM-9a (Л7): «Мої завдання» — екран замість заглушки (TabPlaceholder.tsx лишається).
+hasRoute('(tabs)/tasks.tsx', ['<TasksScreen />']);
+check('app/(tabs)/tasks.tsx: без TabPlaceholder', !route['(tabs)/tasks.tsx'].includes('TabPlaceholder'));
 has('TabPlaceholder.tsx', ['>Скоро тут<', 'insets="top"', 'accessible={false}', 'maxWidth: 320', '<Screen scroll', '<TabHeader title={title} />']);
 // MM-7a (Б): заголовок вкладок — спільний TabHeader.tsx.
 has('TabHeader.tsx', ['accessibilityLabel="Профіль"', 'accessibilityRole="header"', 'accessibilityRole="button"', "router.push('/profile')"]);
@@ -987,6 +989,102 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
   const attnUse = srcAll.filter((f) => f !== 'notifications/notifyApi.ts' && /['`]\/attention|\/api\/mediora\/attention/.test(read('src/' + f)));
   check(`src: шлях /attention — лише в notifyApi.ts (${attnUse.join(',')})`, attnUse.length === 0);
+}
+
+// MM-9a (Л5–Л10): «Мої завдання» — екран, аркуш, провайдер, маршрути.
+{
+  const ts = src['TasksScreen.tsx'] ?? '';
+  const tf = src['TaskFilters.tsx'] ?? '';
+  const tp = read('src/tasks/TasksProvider.tsx');
+  const tc = read('src/tasks/tasksCore.ts');
+  const ta = read('src/tasks/tasksApi.ts');
+  check('TasksScreen.tsx і TaskFilters.tsx на місці', ts !== '' && tf !== '');
+  // Л5: натискання і скрол — gesture-handler; SectionList — renderScrollComponent.
+  const rnImport = ts.match(/import \{([^}]*)\} from 'react-native';/);
+  const ghImport = ts.match(/import \{([^}]*)\} from 'react-native-gesture-handler';/);
+  const names = (m: RegExpMatchArray | null) => (m ? m[1].split(',').map((x) => x.trim()) : []);
+  for (const x of ['Pressable', 'FlatList', 'RefreshControl', 'ScrollView']) {
+    check(`TasksScreen.tsx: ${x} з gesture-handler, не з react-native`, names(ghImport).includes(x) && !names(rnImport).includes(x));
+  }
+  check('TasksScreen.tsx: SectionList — скрол gesture-handler', ts.includes('renderScrollComponent={renderScroll}')
+    && ts.includes('const renderScroll = (p: ScrollViewProps) => <ScrollView {...p} />;'));
+  check('TasksScreen.tsx: useTasks( — лише раз, в екрані', ts.split('useTasks(').length - 1 === 1 && ts.indexOf('useTasks(') < ts.indexOf('const TaskRowView'));
+  check('TasksScreen.tsx: рядок — memo', ts.includes('const TaskRowView = memo(function TaskRowView('));
+  const rowBody = ts.slice(ts.indexOf('const TaskRowView'), ts.indexOf('function SwipeAction('));
+  check('TasksScreen.tsx: рядок без useTasks( і без контексту', rowBody.length > 0 && !rowBody.includes('useTasks(') && !rowBody.includes('latest.current'));
+  check('TasksScreen.tsx: «зараз» — раз на хвилину', ts.includes('const MINUTE_MS = 60000;') && ts.includes('setInterval(() => setNow(new Date()), MINUTE_MS)')
+    && ts.includes('clearInterval(h);') && !ts.includes('const now = new Date()'));
+  check('TasksScreen.tsx: свайп — ReanimatedSwipeable, лише доведений до кінця', ts.includes("from 'react-native-gesture-handler/ReanimatedSwipeable'")
+    && ts.includes('onSwipeableOpen={onSwipe}') && !ts.includes('onSwipeableWillOpen') && !ts.includes('renderRightActions'));
+  check('TasksScreen.tsx: свайп — лише canSwipe', ts.includes('swipe={canSwipe(item, view.scope, meId, external)}') && ts.includes('const action = swipe ? primaryAction(row.status) : null;')
+    && ts.includes('enabled={action !== null}'));
+  check('TasksScreen.tsx: дія для читача екрана', ts.includes("accessibilityActions={action ? [{ name: 'status', label: ACTION_LABELS[action] }] : undefined}"));
+  check('TasksScreen.tsx: тап по рядку — нічого (без onPress / onLongPress у рядку)', !/onPress|onLongPress/.test(rowBody));
+  check('TasksScreen.tsx: без прямих викликів API', !/tasksApi|session\.authed|work-items/.test(ts + tf));
+  check('TasksScreen.tsx: фокус — провайдеру', ts.includes('useFocusEffect(') && ts.includes('setFocused(true);') && ts.includes('setFocused(false);'));
+  check('TasksScreen.tsx: пошук — clampQ за 400 мс', ts.includes('const SEARCH_PAUSE = 400;') && ts.includes('setQuery(clampQ(text))'));
+  check('TasksScreen.tsx: групи — groupsOn', ts.includes('const grouped = groupsOn(view.status, view.sort, view.groups);'));
+  check('TasksScreen.tsx: смужка повідомлення — polite', ts.includes('{t.actionMsg ? (') && ts.includes('accessibilityLiveRegion="polite"'));
+  check('TasksScreen.tsx: значок на чипі — badge / onBadge, на обраному інверсно', ts.includes("backgroundColor: on ? c.onBadge : c.badge") && ts.includes("color={on ? 'badge' : 'onBadge'}"));
+  for (const s of ['"Пошук у завданнях"', '"Очистити пошук"', '"Вигляд і фільтри"', '` · фільтри: ${filtersOn}`', 'Не вдалося завантажити завдання.',
+    'label="Спробувати ще"', 'title="Мої завдання"', "'ellipse-outline'", "'contrast'", "'radio-button-on'", "'checkmark-circle'", "'pause-circle-outline'",
+    '"flame"', '"chatbubble-outline"', '"git-branch-outline"', '"checkbox-outline"', 'minTouch']) {
+    check(`TasksScreen.tsx: містить ${s}`, ts.includes(s));
+  }
+  // Л6: аркуш; зовнішньому — без «Тег», «Виконавець», «Лише з сигналом» (усі входження — під !external).
+  for (const s of ['>Вигляд і фільтри<', '>Скинути<', 'text="Статус"', 'text="Порядок"', 'text="Групи"', "label: 'Без груп'", 'text="Фільтри"',
+    'label="Клієнт"', "'будь-який'", "'будь-хто'", 'label="Будь-який"', 'label="Показати"', '<Modal', 'c.scrim', '<Switch', '<PeoplePicker', 'title="Виконавець"']) {
+    check(`TaskFilters.tsx: містить ${s}`, tf.includes(s));
+  }
+  const guardAt = tf.indexOf('{!external ? (');
+  const guardEnd = guardAt >= 0 ? tf.indexOf('\n            ) : null}', guardAt) : -1;
+  const pickAt = tf.indexOf('if (picker && !external) {');
+  const pickEnd = pickAt >= 0 ? tf.indexOf('\n  }\n', pickAt) : -1;
+  let open = tf;
+  if (guardAt >= 0 && guardEnd > guardAt) open = open.slice(0, guardAt) + open.slice(guardEnd);
+  const pickBlock = pickAt >= 0 && pickEnd > pickAt ? tf.slice(pickAt, pickEnd) : '';
+  open = open.replace(pickBlock, '');
+  for (const s of ['Тег', 'Виконавець', 'Лише з сигналом', 'PeoplePicker']) {
+    const rest = open.replace(/^\/\/.*$/gm, '').replace("import { PeoplePicker } from './PeoplePicker';", '');
+    check(`TaskFilters.tsx: «${s}» — лише під !external`, guardAt > 0 && !rest.includes(s));
+  }
+  check('TaskFilters.tsx: «Групи» неактивні поза порядком за терміном', tf.includes("const groupsAllowed = v.sort === 'due' || v.sort === 'due_desc';") && tf.includes('disabled={!groupsAllowed}'));
+  // Л2, Л8: /work-items — лише в tasksApi.ts; лише три маршрути.
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const wi = srcAll.filter((f) => f !== 'tasks/tasksApi.ts' && read('src/' + f).includes('/work-items'));
+  check(`src: /work-items — лише в tasks/tasksApi.ts (${wi.join(',')})`, wi.length === 0);
+  const routes = [...ta.matchAll(/\/work-items[^'`?]*/g)].map((m) => m[0]);
+  check(`tasksApi.ts: лише три маршрути (${routes.join(' ')})`, routes.length === 3 && routes.includes('/work-items') && routes.includes('/work-items/unread-count')
+    && routes.includes('/work-items/${encodeURIComponent(id)}/status'));
+  check('tasksApi.ts: тіло статусу — лише { action }', ta.includes("body: { action } })") && !ta.includes('comment'));
+  check('tasksCore.ts: без RN і expo', !/from 'react|from 'expo|from '@/.test(tc));
+  check('tasksCore.ts: зовнішньому — без tag / assignee_id / signal', tc.includes('tag: external ? null : filters.tag,') && tc.includes('signal: external ? false : filters.signal,'));
+  check('TasksProvider.tsx: запит — лише через queryFor', tp.split('getWorkItems(t, q)').length - 1 === 2 && tp.split('queryFor(').length - 1 === 2);
+  check('TasksProvider.tsx: ключ mediora.tasksView', tp.includes("export const VIEW_KEY = 'mediora.tasksView';"));
+  check('TasksProvider.tsx: межі 30 с / 500 мс / 2 с', tp.includes('const COUNTS_MS = 30000;') && tp.includes('const LIVE_COUNTS_MS = 500;') && tp.includes('const LIVE_LIST_MS = 2000;'));
+  check('TasksProvider.tsx: події потоку', tp.includes("new Set(['notification', 'attention_changed', 'work_item_read', 'resync'])"));
+  check('TasksProvider.tsx: свайп — canSwipe і без повтору', tp.includes('!canSwipe(row, viewRef.current.scope, meRef.current, externalRef.current)')
+    && tp.includes('if (busy.current.has(row.id)) return;'));
+  check('TasksProvider.tsx: пошук і фільтри не зберігаються', tp.split('AsyncStorage.setItem(').length - 1 === 1 && tp.includes('AsyncStorage.setItem(VIEW_KEY, JSON.stringify(v))'));
+  // Л4: кожен console.log — під __DEV__, у рядках [tasks] — без назв, імен і тексту пошуку.
+  for (const [f, t] of Object.entries({ 'src/tasks/TasksProvider.tsx': tp, 'src/tasks/tasksCore.ts': tc, 'src/tasks/tasksApi.ts': ta,
+    'src/screens/TasksScreen.tsx': ts, 'src/screens/TaskFilters.tsx': tf })) {
+    const all = t.split('console.').length - 1;
+    const guarded = t.split('if (__DEV__) console.log(`[tasks] ').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+    for (const l of t.split('\n').filter((x) => x.includes('console.log('))) {
+      const exprs = [...l.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]);
+      const bad = exprs.filter((e) => /\b(title|text|name|q|query|qq)\b(?!\.length)/.test(e));
+      check(`${f}: рядок заміру без даних людей (${bad.join(',') || 'ok'})`, bad.length === 0);
+    }
+  }
+  check('TasksProvider.tsx: заміри [tasks] є', tp.includes('`[tasks] список ${v.scope} ${p.items.length} ${Date.now() - t0} мс`') && tp.includes('`[tasks] лічильник ${Date.now() - t0} мс`'));
+  // Л7: провайдер і значок.
+  hasRoute('_layout.tsx', ['<TasksProvider>', "from '../src/tasks/TasksProvider'"]);
+  const lay = route['_layout.tsx'];
+  check('app/_layout.tsx: TasksProvider усередині NotificationsProvider', lay.indexOf('<NotificationsProvider>') < lay.indexOf('<TasksProvider>')
+    && lay.indexOf('</TasksProvider>') < lay.indexOf('</NotificationsProvider>'));
+  hasRoute('(tabs)/_layout.tsx', ['useTasks()', '`Мої завдання, з сигналом: ${signals}`', "'Мої завдання'", 'tabBarBadge: badgeText(signals)', "t.name === 'tasks' ? tasks"]);
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

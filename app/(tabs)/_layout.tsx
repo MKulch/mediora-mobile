@@ -6,6 +6,7 @@ import type { ComponentProps } from 'react';
 import { badgeText } from '../../src/messenger/messengerCore';
 import { useMessenger } from '../../src/messenger/MessengerProvider';
 import { useNotifications } from '../../src/notifications/NotificationsProvider';
+import { useTasks } from '../../src/tasks/TasksProvider';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -21,6 +22,7 @@ export default function TabsLayout() {
   const c = theme.colors;
   const { unread } = useMessenger();
   const { badge } = useNotifications();
+  const { unread: tasksUnread } = useTasks();
   const font = theme.fontsLoaded ? { fontFamily: theme.type.caption.fontFamily } : null;
   // MM-7a (Л6): значок непрочитаних розмов — лише на «Чатах».
   const chats = {
@@ -35,6 +37,13 @@ export default function TabsLayout() {
       ? { backgroundColor: c.badge, color: c.onBadge, ...font }
       : { backgroundColor: c.badge, color: c.onBadge, minWidth: 10, height: 10, borderRadius: 5, top: 0, end: 0 },
     tabBarAccessibilityLabel: badge.count > 0 ? `Сповіщення, потрібна дія: ${badge.count}` : badge.dot ? 'Сповіщення, є нове' : 'Сповіщення',
+  };
+  // MM-9a (Л7): значок «Моїх завдань» — число відкритих завдань із сигналом «Для мене» (як «Чати»).
+  const signals = tasksUnread ? tasksUnread.count : 0;
+  const tasks = {
+    tabBarBadge: badgeText(signals),
+    tabBarBadgeStyle: { backgroundColor: c.badge, color: c.onBadge, ...font },
+    tabBarAccessibilityLabel: signals > 0 ? `Мої завдання, з сигналом: ${signals}` : 'Мої завдання',
   };
   return (
     <Tabs
@@ -60,7 +69,7 @@ export default function TabsLayout() {
             tabBarIcon: ({ focused }) => (
               <Ionicons name={focused ? t.iconFocused : t.icon} size={24} color={focused ? c.accentText : c.textMuted} />
             ),
-            ...(t.name === 'index' ? chats : t.name === 'notifications' ? notes : null),
+            ...(t.name === 'index' ? chats : t.name === 'notifications' ? notes : t.name === 'tasks' ? tasks : null),
           }}
         />
       ))}

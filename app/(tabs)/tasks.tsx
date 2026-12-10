@@ -1,6 +1,6 @@
-// MM-5c (Л3, Л6): вкладка «Мої завдання» — порожній стан.
-import { TabPlaceholder } from '../../src/screens/TabPlaceholder';
+// MM-5c (Л3, Л6): вкладка «Мої завдання»; MM-9a (Л7) — екран замість заглушки.
+import { TasksScreen } from '../../src/screens/TasksScreen';
 
 export default function Tasks() {
-  return <TabPlaceholder title="Мої завдання" icon="checkbox" text="Завдання, де ти виконавець, з термінами й статусами." />;
+  return <TasksScreen />;
 }
