@@ -116,6 +116,40 @@ async function main() {
   const closed = await streamClosed;
   check('stream: dev sees close after client abort', closed === true && streamReq !== null);
 
+  // 7. MM-8c (Л2): рядок [proxy] — лише «Сповіщення» і shared; без рядка запиту; статус і КБ — з відповіді.
+  const fake4 = http.createServer((req, res) => {
+    res.writeHead(418, { 'Content-Type': 'application/json' });
+    res.end('x'.repeat(2150));
+  });
+  const fake4Port = await listen(fake4);
+  const logs = [];
+  const proxy4 = createMedioraProxy({ target: 'http://127.0.0.1:' + fake4Port, log: (s) => logs.push(s) });
+  const front4 = http.createServer((req, res) => proxy4(req, res, () => { res.writeHead(299); res.end(); }));
+  const front4Port = await listen(front4);
+  const secret = encodeURIComponent('секрет');
+  const cases = [
+    ['/__mediora/api/mediora/attention', '/api/mediora/attention'],
+    ['/__mediora/api/mediora/notifications?tab=activity&source=work_items', '/api/mediora/notifications'],
+    ['/__mediora/api/mediora/conversations/7/shared?kind=links&q=' + secret, '/api/mediora/conversations/7/shared'],
+  ];
+  for (const [p, shown] of cases) {
+    logs.length = 0;
+    const r = await get(front4Port, p);
+    await new Promise((res) => setTimeout(res, 20));
+    const line = logs[0] || '';
+    check('proxy log: один рядок ' + shown, logs.length === 1 && r.status === 418, logs.length + ' ' + r.status);
+    check('proxy log: формат ' + shown, new RegExp('^\\[proxy\\] GET ' + shown.replace(/\//g, '\\/') + ' 418 · сервер \\d+ мс · усього \\d+ мс · 2\\.1 КБ$').test(line), line);
+    check('proxy log: без рядка запиту ' + shown, !line.includes('?') && !line.includes('q=') && !line.includes('секрет') && !line.includes(secret)
+      && !line.includes('tab=') && !line.includes('kind='), line);
+  }
+  for (const p of ['/__mediora/api/mediora/events', '/__mediora/api/mediora/conversations', '/__mediora/api/mediora/presence', '/__mediora/api/mediora/conversations/7/messages']) {
+    logs.length = 0;
+    await get(front4Port, p);
+    await new Promise((res) => setTimeout(res, 20));
+    check('proxy log: без рядка ' + p, logs.length === 0, logs.join('|'));
+  }
+  fake4.close(); front4.close();
+
   fake.close(); front.close(); front2.close();
   console.log(pass + ' PASS / ' + fail + ' FAIL');
   process.exitCode = fail ? 1 : 0;

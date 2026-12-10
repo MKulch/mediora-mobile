@@ -15,6 +15,7 @@ import { useVideoPoster } from '../media/videoPoster';
 import { timeLabel } from '../messenger/messengerCore';
 import { getShared } from '../messenger/messengerApi';
 import { attachmentPath, fileKind } from '../messenger/richText';
+import { getShared as cachedShared, putShared, threadEpoch } from '../messenger/threadCache';
 import {
   fileMeta, groupByMonth, isVideoItem, linkRows, mediaPlan, mergeShared, parseShared, toAttachment, type SharedFile, type SharedKind, type SharedLink,
 } from '../messenger/sharedCore';
@@ -28,13 +29,13 @@ import { PhotoViewer } from './PhotoViewer';
 
 // MM-7h8 (Л3): пам'ять пар «вкладка + запит» (лише поки екран відкрито), тихе оновлення, пошук від 2 знаків,
 // «Посилання» по 30, догрузка лише після прокрутки людиною, час відповіді — у консоль Metro (лише __DEV__).
+// MM-8c (Л6): пари живуть між відкриттями — у пам'яті threadCache (до 20, чиститься на виході), ключ з розмовою.
 const PAUSE = 400;
 const LIMIT = 50;
 const LINKS_LIMIT = 30;
 const MIN_QUERY = 2;
-const KEEP = 20;
 const limitFor = (k: SharedKind) => (k === 'links' ? LINKS_LIMIT : LIMIT);
-const pairKey = (k: SharedKind, query: string) => k + '\n' + query;
+const pairKey = (cid: number | null, k: SharedKind, query: string) => `${cid ?? 0}\n${k}\n${query}`;
 const TABS: { key: SharedKind; label: string }[] = [
   { key: 'media', label: 'Медіа' }, { key: 'files', label: 'Файли' }, { key: 'links', label: 'Посилання' },
 ];
@@ -73,12 +74,13 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   const gen = useRef(0);
   const loadingMore = useRef(false);
   const firstPending = useRef(false);
-  const cache = useRef(new Map<string, Ready>());
   const scrolled = useRef(false);
   const missed = useRef(false);
+  // MM-8c (Л2): замір «від loadFirst до першого кадру зі сторінкою».
+  const shown = useRef<{ t: number; cached: boolean; key: string } | null>(null);
   // Запит з 1 знака не шлеться — показується повний список вкладки.
   const eff = query.length >= MIN_QUERY ? query : '';
-  const curKey = pairKey(kind, eff);
+  const curKey = pairKey(conversationId, kind, eff);
 
   useEffect(() => {
     const h = setTimeout(() => setQuery(q.trim()), PAUSE);
@@ -104,12 +106,8 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     });
   }, [session]);
 
-  const remember = (r: Ready) => {
-    const m = cache.current;
-    m.delete(r.key);
-    m.set(r.key, r);
-    while (m.size > KEEP) m.delete(m.keys().next().value as string);
-  };
+  // Відповідь, що прийшла після виходу (clearThreads), у пам'ять не йде.
+  const remember = (r: Ready, ep: number) => { if (ep === threadEpoch()) putShared(r.key, r); };
 
   // Зміна вкладки чи запиту: є в пам'яті — показ одразу й тихе оновлення; немає — лишається список тієї самої вкладки
   // з тонким індикатором, повноекранне колесо — лише коли показати нічого. Нове покоління відкидає старі відповіді.
@@ -117,8 +115,10 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     if (conversationId === null) return;
     const my = ++gen.current;
     const k = kind;
-    const key = pairKey(k, eff);
-    const hit = cache.current.get(key);
+    const key = pairKey(conversationId, k, eff);
+    const hit = cachedShared<Ready>(key);
+    const ep = threadEpoch();
+    shown.current = { t: Date.now(), cached: !!hit, key };
     loadingMore.current = false;
     firstPending.current = true;
     scrolled.current = false;
@@ -133,7 +133,7 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
         return;
       }
       const next: Ready = { status: 'ready', kind: k, key, items: page.items, nextBefore: page.nextBefore, hasMore: page.hasMore };
-      remember(next);
+      remember(next, ep);
       setData(next);
     }, (e: unknown) => {
       if (my === gen.current && !hit) setData({ status: 'error', text: failText(e) });
@@ -154,12 +154,13 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     const my = gen.current;
     const own = data.kind;
     const ownKey = data.key;
+    const ep = threadEpoch();
     loadingMore.current = true;
     setMore(true);
     fetchPage(conversationId, own, eff, data.nextBefore).then((page) => {
       if (my !== gen.current || !page) return;
-      const cur = cache.current.get(ownKey);
-      if (cur) remember({ ...cur, items: mergeShared(cur.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore });
+      const cur = cachedShared<Ready>(ownKey);
+      if (cur) remember({ ...cur, items: mergeShared(cur.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore }, ep);
       // MM-7h7 (Л2): догрузка дописує лише до сторінки свого kind; MM-7h8 — і своєї пари «вкладка + запит».
       setData((d) => (d.status === 'ready' && d.kind === own && d.key === ownKey
         ? { ...d, items: mergeShared(d.items, page.items), nextBefore: page.nextBefore, hasMore: page.hasMore }
@@ -184,9 +185,21 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
   // MM-7h7 (Л2): після перемикання вкладки перший рендер ще має сторінку старого kind — її не малюємо (Render Error
   // на «Посиланнях»), поки ефект не поставив loading; показуємо завантаження.
   // MM-7h8: пара в пам'яті показується з першого ж рендеру після перемикання (без колеса).
-  const view: Data = (data.status === 'ready' && data.key === curKey ? null : cache.current.get(curKey)) ?? data;
+  const view: Data = (data.status === 'ready' && data.key === curKey ? null : cachedShared<Ready>(curKey)) ?? data;
   const stale = view.status === 'ready' && view.kind !== kind;
   const items = view.status === 'ready' && !stale ? view.items : [];
+  const shownKey = view.status === 'ready' && !stale ? view.key : null;
+  useEffect(() => {
+    const s = shown.current;
+    if (!s || shownKey !== s.key) return;
+    shown.current = null;
+    if (__DEV__) {
+      const k = kind;
+      requestAnimationFrame(() => {
+        if (__DEV__) console.log(`[shared] ${k} на екрані ${Date.now() - s.t} мс (${s.cached ? "з пам'яті" : 'з мережі'})`);
+      });
+    }
+  }, [shownKey, kind]);
   const plan = useMemo(() => mediaPlan(kind === 'media' ? (items as SharedFile[]) : []), [kind, items]);
   const cells = useMemo(() => {
     if (kind !== 'media') return [];
@@ -198,7 +211,13 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
     }
     return out;
   }, [kind, items]);
-  const links = useMemo(() => (kind === 'links' ? linkRows(items as SharedLink[]) : []), [kind, items]);
+  const links = useMemo(() => {
+    if (kind !== 'links') return [];
+    const t0 = Date.now();
+    const out = linkRows(items as SharedLink[]);
+    if (__DEV__) console.log(`[shared] links розбір ${out.length} ${Date.now() - t0} мс`);
+    return out;
+  }, [kind, items]);
 
   if (conversationId === null) {
     return (

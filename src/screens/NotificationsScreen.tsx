@@ -1,20 +1,24 @@
 // MM-8a (Л7): вкладка «Сповіщення». Співробітник — «Для мене» секціями (як у вебі); зовнішній і запасний режим
 // сервера — стрічка сповіщень. Побачене — лише видиме (≥ 50 % щонайменше 250 мс, як у розмові), на передньому плані
-// і коли вкладка у фокусі (гард — у NotificationsProvider). Браузер — MM-8c.
+// і коли вкладка у фокусі (гард — у NotificationsProvider). Браузер — MM-8d.
 // MM-8b (Л5): лише в режимі attention — перемикач «Актуальне · Розібране · Активність», «Позначити все прочитаним»,
-// дії рядка довгим натисканням (аркуш AttentionActions) і свайпами; у feed (зовнішній) — нічого з цього.
+// дії рядка довгим натисканням (аркуш AttentionActions) і свайпами.
+// MM-8c (Л4, Л5, Л7): рядки — memo без контексту (пропси сталі, час — раз на хвилину); натискання — Pressable
+// gesture-handler, скрол — його ScrollView / FlatList / RefreshControl (прокрутка, що почалась на рядку, не відкриває
+// рядок); стрічка (feed) — «Важливі · Активність» і «Усе · Завдання», як дзвіночок вебу.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, SectionList, StyleSheet, View, type ListViewToken } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, SectionList, StyleSheet, View, type ListViewToken, type ScrollViewProps } from 'react-native';
+import { FlatList, Pressable, RefreshControl, ScrollView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { useMedioraImage } from '../media/useMedioraImage';
 import { timeLabel } from '../messenger/messengerCore';
 import { useNotifications } from '../notifications/NotificationsProvider';
 import {
-  SECTIONS, SECTION_TITLES, feedAuthor, reasonText, rowActions, rowHead, rowLine, rowTarget, snoozeText, topReason, typeName,
-  type ActivityItem, type AttnRow, type DoneRow, type FeedItem, type View as AttnView,
+  SECTIONS, SECTION_TITLES, feedAuthor, inTab, reasonText, rowActions, rowHead, rowLine, rowTarget, snoozeText, topReason, typeName,
+  type ActionKey, type ActivityItem, type AttnRow, type DoneRow, type FeedItem, type FeedSource, type FeedTab, type View as AttnView,
 } from '../notifications/notifyCore';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
@@ -30,7 +34,18 @@ const VIEWS: { key: AttnView; label: string }[] = [
   { key: 'done', label: 'Розібране' },
   { key: 'activity', label: 'Активність' },
 ];
+// MM-8c (Л7, Л8): стрічка — вкладки й чипи дзвіночка вебу.
+const FEED_TABS: { key: FeedTab; label: string }[] = [
+  { key: 'important', label: 'Важливі' },
+  { key: 'activity', label: 'Активність' },
+];
+const FEED_SOURCES: { key: FeedSource; label: string }[] = [
+  { key: 'all', label: 'Усе' },
+  { key: 'work_items', label: 'Завдання' },
+];
 type OnSheet = (row: AttnRow, start: SheetStep) => void;
+type OnAct = (row: AttnRow, key: ActionKey, until?: string) => void;
+type OnRow = (row: AttnRow) => void;
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 const TYPE_ICONS: Record<string, IconName> = {
@@ -43,24 +58,49 @@ const TYPE_ICONS: Record<string, IconName> = {
   approval_request: 'checkmark-done-outline',
 };
 const AVATAR = 40;
+const MINUTE_MS = 60000;
+
+// Скрол SectionList — ScrollView gesture-handler: натискання рядка скасовується, щойно почалась прокрутка.
+const renderScroll = (p: ScrollViewProps) => <ScrollView {...p} />;
 
 export function NotificationsScreen() {
   const theme = useTheme();
   const c = theme.colors;
   const n = useNotifications();
-  const { mode, attention, feed, loading, error, refresh, setFocused, view, done, activity } = n;
+  const { mode, attention, feed, loading, error, refresh, setFocused, view, done, activity, feedTab, feedSource, feedCounts } = n;
   const [sheet, setSheet] = useState<{ row: AttnRow; start: SheetStep } | null>(null);
   const onSheet = useCallback<OnSheet>((row, start) => setSheet({ row, start }), []);
   const pageScrolled = useRef(false);
+  // Свіжі значення контексту для сталих колбеків (рядки й видимість не перемальовуються від зміни контексту).
+  const latest = useRef(n);
+  latest.current = n;
+  const onOpen = useCallback<OnRow>((row) => openRow(row, latest.current.opened), []);
+  const onAct = useCallback<OnAct>((row, key, until) => latest.current.act(row, key, until), []);
+  const onRead = useCallback((id: string) => latest.current.readOne(id), []);
+  // MM-8c (Л4): «зараз» — один на екран, раз на хвилину і лише у фокусі.
+  const [now, setNow] = useState(() => new Date());
+  // MM-8c (Л2): замір «відкриття → на екрані» — раз на фокус.
+  const shownAt = useRef<{ t: number; cached: boolean } | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
 
   useFocusEffect(useCallback(() => {
+    const l = latest.current;
+    const cached = l.mode === 'attention'
+      ? (l.view === 'active' ? l.attention : l.view === 'done' ? l.done : l.activity) !== null
+      : l.feed !== null && l.feedTab === 'important' && l.feedSource === 'all';
+    shownAt.current = { t: Date.now(), cached };
+    setFocusTick((x) => x + 1);
     setFocused(true);
-    return () => setFocused(false);
+    setNow(new Date());
+    const h = setInterval(() => setNow(new Date()), MINUTE_MS);
+    return () => {
+      clearInterval(h);
+      shownAt.current = null;
+      setFocused(false);
+    };
   }, [setFocused]));
 
   // Обидва пропси видимості сталі (FlatList / SectionList не дозволяють їх міняти) — свіжі колбеки через ref.
-  const latest = useRef(n);
-  latest.current = n;
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50, minimumViewTime: 250 }).current;
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) => {
     const items = viewableItems.filter((v) => v.isViewable && v.item).map((v) => v.item as AttnRow | FeedItem);
@@ -70,8 +110,21 @@ export function NotificationsScreen() {
   const scrolled = useRef(false);
 
   const attnMode = mode === 'attention';
+  const feedMode = mode === 'feed';
   const pageView = attnMode && view !== 'active' ? view : null;
   const data = pageView === 'done' ? done : pageView === 'activity' ? activity : attnMode ? attention : feed;
+
+  useEffect(() => {
+    const s = shownAt.current;
+    if (!s || data === null) return;
+    shownAt.current = null;
+    if (__DEV__) {
+      requestAnimationFrame(() => {
+        if (__DEV__) console.log(`[notify] відкриття → на екрані ${Date.now() - s.t} мс (${s.cached ? "з пам'яті" : 'з мережі'})`);
+      });
+    }
+  }, [data, focusTick]);
+
   const refreshControl = (
     <RefreshControl
       refreshing={loading}
@@ -93,9 +146,16 @@ export function NotificationsScreen() {
     () => (attention ? SECTIONS.filter((s) => attention[s].length > 0).map((s) => ({ key: s, title: SECTION_TITLES[s], data: attention[s] })) : []),
     [attention],
   );
-  const hasUnread = (feed ?? []).some((it) => it.read_at === null);
+  const hasUnread = (feed ?? []).some((it) => it.read_at === null && inTab(it, feedTab));
   const hasUnseen = attnMode && view === 'active' && !!attention && [...attention.waiting, ...attention.fresh].some((r) => !r.seen);
-  const now = new Date();
+
+  const renderAttn = useCallback(({ item }: { item: AttnRow }) => (
+    <AttnRowView row={item} now={now} onSheet={onSheet} onOpen={onOpen} onAct={onAct} />
+  ), [now, onSheet, onOpen, onAct]);
+  const renderPage = useCallback(({ item }: { item: DoneRow | ActivityItem }) => (
+    'key' in item ? <ActivityRowView item={item} now={now} /> : <DoneRowView row={item} now={now} onOpen={onOpen} />
+  ), [now, onOpen]);
+  const renderFeed = useCallback(({ item }: { item: FeedItem }) => <FeedRowView item={item} now={now} onRead={onRead} />, [now, onRead]);
 
   let body;
   if (data === null && !error) {
@@ -117,8 +177,8 @@ export function NotificationsScreen() {
         data={(pageView === 'done' ? done : activity) ?? []}
         keyExtractor={(item) => ('key' in item ? item.key : item.id)}
         ListHeaderComponent={failLine ?? undefined}
-        renderItem={({ item }) => ('key' in item ? <ActivityRowView item={item} now={now} /> : <DoneRowView row={item} now={now} />)}
-        ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border }]} />}
+        renderItem={renderPage}
+        ItemSeparatorComponent={Sep}
         ListEmptyComponent={<Empty text={pageView === 'done' ? 'Розібраного за 90 днів немає' : 'Активності за 90 днів немає'} />}
         onScrollBeginDrag={() => { pageScrolled.current = true; }}
         onEndReached={() => { if (pageScrolled.current) n.loadMorePage(); }}
@@ -132,6 +192,7 @@ export function NotificationsScreen() {
       <SectionList
         sections={sections}
         keyExtractor={(item) => item.id}
+        renderScrollComponent={renderScroll}
         ListHeaderComponent={failLine ?? undefined}
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => (
@@ -139,7 +200,7 @@ export function NotificationsScreen() {
             {section.title}
           </AppText>
         )}
-        renderItem={({ item }) => <AttnRowView row={item} now={now} onSheet={onSheet} />}
+        renderItem={renderAttn}
         ListEmptyComponent={<Empty text="Усе розібрано. Ніщо на тебе не чекає" />}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -149,7 +210,7 @@ export function NotificationsScreen() {
     );
   } else {
     body = (
-      <FlatList
+      <FlatList<FeedItem>
         data={feed ?? []}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
@@ -169,8 +230,8 @@ export function NotificationsScreen() {
             ) : null}
           </View>
         }
-        renderItem={({ item }) => <FeedRowView item={item} now={now} />}
-        ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border }]} />}
+        renderItem={renderFeed}
+        ItemSeparatorComponent={Sep}
         ListEmptyComponent={<Empty text="Поки що немає сповіщень." />}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -187,6 +248,11 @@ export function NotificationsScreen() {
     pageScrolled.current = false;
     n.setView(v);
   };
+  const pickFeed = (tab: FeedTab, source: FeedSource) => {
+    scrolled.current = false;
+    n.setFeedView(tab, source);
+  };
+  const tasksCount = feedCounts.byTasks ? feedCounts.byTasks[feedTab] : 0;
 
   return (
     <Screen insets="top">
@@ -224,6 +290,53 @@ export function NotificationsScreen() {
           })}
         </View>
       ) : null}
+      {feedMode ? (
+        <View style={{ gap: theme.space.xs, paddingBottom: theme.space.sm }}>
+          <View accessibilityRole="tablist" style={[styles.row, { gap: theme.space.xs }]}>
+            {FEED_TABS.map((t) => {
+              const on = t.key === feedTab;
+              const dot = t.key === 'activity' && feedCounts.hasTier2;
+              return (
+                <Pressable
+                  key={t.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={t.label}
+                  onPress={() => pickFeed(t.key, 'all')}
+                  style={({ pressed }) => [styles.fill, styles.touch, styles.segment, styles.row, {
+                    justifyContent: 'center', gap: theme.space.xs, borderRadius: theme.radius.md, backgroundColor: on ? c.accent : c.bubbleOther,
+                  }, pressed ? styles.pressed : null]}
+                >
+                  <AppText variant="label" color={on ? 'onAccent' : 'text'} numberOfLines={1}>{t.label}</AppText>
+                  {dot ? <View style={[styles.dot, { backgroundColor: on ? c.onAccent : c.danger }]} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={[styles.row, { gap: theme.space.xs }]}>
+            {FEED_SOURCES.map((s) => {
+              const on = s.key === feedSource;
+              const count = s.key === 'work_items' && tasksCount > 0 ? tasksCount : 0;
+              return (
+                <Pressable
+                  key={s.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={count > 0 ? `${s.label}, ${count}` : s.label}
+                  onPress={() => pickFeed(feedTab, s.key)}
+                  style={({ pressed }) => [styles.touch, styles.chip, styles.row, {
+                    gap: theme.space.xs, paddingHorizontal: theme.space.md, borderRadius: theme.radius.md,
+                    backgroundColor: on ? c.accent : c.bubbleOther,
+                  }, pressed ? styles.pressed : null]}
+                >
+                  <AppText variant="label" color={on ? 'onAccent' : 'text'} numberOfLines={1}>{s.label}</AppText>
+                  {count > 0 ? <AppText variant="caption" color={on ? 'onAccent' : 'textMuted'}>{String(count)}</AppText> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
       {attnMode && n.actionMsg ? (
         <AppText variant="caption" color="danger" accessibilityLiveRegion="polite" style={{ paddingBottom: theme.space.sm }}>
           {n.actionMsg}
@@ -234,7 +347,7 @@ export function NotificationsScreen() {
         <AttentionActions
           row={sheet.row}
           start={sheet.start}
-          onOpen={(row) => openRow(row, n.opened)}
+          onOpen={onOpen}
           onAct={n.act}
           onClose={() => setSheet(null)}
         />
@@ -251,10 +364,11 @@ function openRow(row: AttnRow, opened: (row: AttnRow) => void): void {
   router.push(target as never);
 }
 
-function AttnRowView({ row, now, onSheet }: { row: AttnRow; now: Date; onSheet: OnSheet }) {
+const AttnRowView = memo(function AttnRowView({ row, now, onSheet, onOpen, onAct }: {
+  row: AttnRow; now: Date; onSheet: OnSheet; onOpen: OnRow; onAct: OnAct;
+}) {
   const theme = useTheme();
   const c = theme.colors;
-  const { opened, act } = useNotifications();
   const target = row.access ? rowTarget(row.subject_type, row.subject_id) : null;
   const head = rowHead(row);
   const line = rowLine(row);
@@ -268,11 +382,11 @@ function AttnRowView({ row, now, onSheet }: { row: AttnRow; now: Date; onSheet: 
   const canDone = actions.includes('done');
   const canSnooze = actions.includes('snooze') || actions.includes('resnooze');
   const swipe = useRef<SwipeableMethods>(null);
-  const onPress = () => openRow(row, opened);
+  const onPress = () => onOpen(row);
   // Свайп — лише доведений до кінця (onSwipeableOpen); вправо — «Готово», вліво — вибір часу «Відкласти».
   const onSwipe = (d: SwipeDirection) => {
     swipe.current?.close();
-    if (d === SwipeDirection.RIGHT && canDone) act(row, 'done');
+    if (d === SwipeDirection.RIGHT && canDone) onAct(row, 'done');
     else if (d === SwipeDirection.LEFT && canSnooze) onSheet(row, 'snooze');
   };
   return (
@@ -314,7 +428,7 @@ function AttnRowView({ row, now, onSheet }: { row: AttnRow; now: Date; onSheet: 
     </Pressable>
     </ReanimatedSwipeable>
   );
-}
+});
 
 function SwipeAction({ text, color }: { text: string; color: string }) {
   const theme = useTheme();
@@ -325,10 +439,15 @@ function SwipeAction({ text, color }: { text: string; color: string }) {
   );
 }
 
-// «Розібране»: тап — як в «Актуальному» (opened + перехід); без дій.
-function DoneRowView({ row, now }: { row: DoneRow; now: Date }) {
+// Роздільник — сталий компонент (інлайн-функція щоразу перемонтовувала б усі роздільники).
+const Sep = memo(function Sep() {
   const theme = useTheme();
-  const { opened } = useNotifications();
+  return <View style={[styles.sep, { backgroundColor: theme.colors.border }]} />;
+});
+
+// «Розібране»: тап — як в «Актуальному» (opened + перехід); без дій.
+const DoneRowView = memo(function DoneRowView({ row, now, onOpen }: { row: DoneRow; now: Date; onOpen: OnRow }) {
+  const theme = useTheme();
   const target = row.access ? rowTarget(row.subject_type, row.subject_id) : null;
   const head = rowHead(row);
   const line = rowLine(row);
@@ -338,7 +457,7 @@ function DoneRowView({ row, now }: { row: DoneRow; now: Date }) {
       accessibilityRole={target ? 'button' : undefined}
       accessibilityLabel={[head, line, doneAt ? `Розібрано: ${doneAt}` : ''].filter(Boolean).join('. ')}
       disabled={!target}
-      onPress={() => openRow(row, opened)}
+      onPress={() => onOpen(row)}
       style={({ pressed }) => [styles.row, styles.touch, pressed ? styles.pressed : null, row.access ? null : styles.dim, { gap: theme.space.md, paddingVertical: theme.space.sm }]}
     >
       <RowAvatar row={row} />
@@ -349,10 +468,10 @@ function DoneRowView({ row, now }: { row: DoneRow; now: Date }) {
       </View>
     </Pressable>
   );
-}
+});
 
 // «Активність»: автор, текст, час; тап — перехід (без opened).
-function ActivityRowView({ item, now }: { item: ActivityItem; now: Date }) {
+const ActivityRowView = memo(function ActivityRowView({ item, now }: { item: ActivityItem; now: Date }) {
   const theme = useTheme();
   const target = rowTarget(item.subject_type, item.subject_id);
   const time = timeLabel(item.created_at, now);
@@ -375,7 +494,7 @@ function ActivityRowView({ item, now }: { item: ActivityItem; now: Date }) {
       </View>
     </Pressable>
   );
-}
+});
 
 // Розмова — її фото (з Bearer через useMedioraImage); інакше ініціали автора; без автора — значок типу.
 function RowAvatar({ row }: { row: AttnRow }) {
@@ -395,17 +514,15 @@ function RowAvatar({ row }: { row: AttnRow }) {
   );
 }
 
-
-function FeedRowView({ item, now }: { item: FeedItem; now: Date }) {
+const FeedRowView = memo(function FeedRowView({ item, now, onRead }: { item: FeedItem; now: Date; onRead: (id: string) => void }) {
   const theme = useTheme();
   const c = theme.colors;
-  const { readOne } = useNotifications();
   const unread = item.read_at === null;
   const author = feedAuthor(item);
   const time = timeLabel(item.created_at, now);
   const target = rowTarget(item.subject_type, item.subject_id);
   const onPress = () => {
-    if (unread) readOne(item.id);
+    if (unread) onRead(item.id);
     if (target) router.push(target as never);
   };
   return (
@@ -430,7 +547,7 @@ function FeedRowView({ item, now }: { item: FeedItem; now: Date }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Позначити переглянутим"
-          onPress={() => readOne(item.id)}
+          onPress={() => onRead(item.id)}
           style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}
         >
           <Ionicons name="checkmark" size={22} color={c.accentText} />
@@ -438,7 +555,7 @@ function FeedRowView({ item, now }: { item: FeedItem; now: Date }) {
       ) : null}
     </View>
   );
-}
+});
 
 function Empty({ text }: { text: string }) {
   const theme = useTheme();
@@ -467,7 +584,7 @@ const styles = StyleSheet.create({
   sep: { height: StyleSheet.hairlineWidth },
   dim: { opacity: 0.5 },
   segment: { alignItems: 'center' },
+  chip: { minWidth: minTouch, alignItems: 'center' },
   swipe: { justifyContent: 'center', minWidth: 96, alignItems: 'center' },
   pressed: { opacity: 0.6 },
 });
-

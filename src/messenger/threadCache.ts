@@ -32,8 +32,34 @@ export function getThread(id: number): CachedThread | null {
   return t;
 }
 
+// MM-8c (Л6): «Медіа · Файли · Посилання» між відкриттями — лише в пам'яті (правило 400), до 20 пар
+// «розмова + вкладка + запит» (ключ `<розмова>\n<kind>\n<запит>`), найдавніше використана — геть.
+export const MAX_SHARED = 20;
+const shared = new Map<string, unknown>();
+
+export function putShared<T>(key: string, page: T): void {
+  shared.delete(key);
+  shared.set(key, page);
+  while (shared.size > MAX_SHARED) {
+    const oldest = shared.keys().next().value;
+    if (oldest === undefined) break;
+    shared.delete(oldest);
+  }
+}
+
+// get оновлює давність використання.
+export function getShared<T>(key: string): T | null {
+  if (!shared.has(key)) return null;
+  const v = shared.get(key) as T;
+  shared.delete(key);
+  shared.set(key, v);
+  return v;
+}
+
+// Вихід — чистить і нитки, і пари «Медіа · Файли · Посилання».
 export function clearThreads(): void {
   cache.clear();
+  shared.clear();
   epoch += 1;
 }
 

@@ -1,6 +1,6 @@
 // MM-8a Т1 (Л4, Л11): чисте ядро вкладки «Сповіщення». Запуск: node --experimental-strip-types tests/notify.test.ts
 import {
-  badgeOf, feedAuthor, feedSeen, markFeedRead, markSeen, mode, parseAttention, parseCounts, parseFeed, parseUnread, reasonText,
+  badgeOf, feedAuthor, feedSeen, inTab, markFeedRead, markSeen, mode, parseAttention, parseCounts, parseFeed, parseUnread, reasonText,
   rowHead, rowLine, rowTarget, seenBatch, snoozeText, topReason, typeName, type AttnRow,
   ACTION_LABELS, actionError, customDays, customHours, customUntil, dayLabel, liveKind, parsePage, removeRow, rowActions, snoozeOptions,
 } from '../src/notifications/notifyCore.ts';
@@ -43,8 +43,8 @@ check('counts: write за замовчуванням true', parseCounts({ loud: 
 check('counts: write false', parseCounts({ loud: 2, dot: 0, write: false }).write === false);
 check('counts: dot число → boolean', parseCounts({ dot: 3 }).dot === true && parseCounts({ dot: 0 }).dot === false);
 check('counts: loud', parseCounts({ loud: 7 }).loud === 7 && parseCounts(null).loud === 0);
-check('unread: tier0/tier1', JSON.stringify(parseUnread({ tier0: 2, tier1: 5, hasTier2: true })) === '{"tier0":2,"tier1":5}');
-check('unread: кривий → нулі', JSON.stringify(parseUnread('x')) === '{"tier0":0,"tier1":0}');
+check('unread: tier0/tier1/hasTier2', JSON.stringify(parseUnread({ tier0: 2, tier1: 5, hasTier2: true })) === '{"tier0":2,"tier1":5,"hasTier2":true,"byTasks":null}');
+check('unread: кривий → нулі', JSON.stringify(parseUnread('x')) === '{"tier0":0,"tier1":0,"hasTier2":false,"byTasks":null}');
 
 // parseFeed
 const f = parseFeed({
@@ -212,6 +212,20 @@ const rr = removeRow(a, '2');
 check('removeRow: прибрано', rr.fresh.length === 0 && a.fresh.length === 1 && rr.waiting === a.waiting);
 check('removeRow: немає — те саме', removeRow(a, 'zz') === a);
 check('liveKind', liveKind({ type: 'notification' }) === 'counts' && liveKind({ type: 'attention_changed' }) === 'sections' && liveKind({ type: 'message' }) === null);
+
+// MM-8c (Л7): лічильник стрічки — hasTier2 і by_source.work_items; вкладки «Важливі · Активність».
+const u2 = parseUnread({ tier0: 1, tier1: 0, hasTier2: true, by_source: { work_items: { important: 3, activity: 7 } } });
+check('unread: hasTier2 true', u2.hasTier2 === true);
+check('unread: byTasks з by_source.work_items', u2.byTasks !== null && u2.byTasks.important === 3 && u2.byTasks.activity === 7);
+check('unread: hasTier2 лише true', parseUnread({ hasTier2: 'так' }).hasTier2 === false && parseUnread({ hasTier2: 1 }).hasTier2 === false);
+check('unread: by_source сміття → null', parseUnread({ by_source: 'x' }).byTasks === null && parseUnread({ by_source: { work_items: [1] } }).byTasks === null
+  && parseUnread({ by_source: null }).byTasks === null && parseUnread({ by_source: {} }).byTasks === null);
+const u3 = parseUnread({ by_source: { work_items: { important: 'x', activity: -1 } } });
+check('unread: work_items без чисел → нулі', u3.byTasks !== null && u3.byTasks.important === 0 && u3.byTasks.activity === -1);
+check('inTab: tier 0 — «Важливі», не «Активність»', inTab({ tier: 0 }, 'important') && !inTab({ tier: 0 }, 'activity'));
+check('inTab: tier 1 — «Важливі», не «Активність»', inTab({ tier: 1 }, 'important') && !inTab({ tier: 1 }, 'activity'));
+check('inTab: tier 2 — «Активність», не «Важливі»', inTab({ tier: 2 }, 'activity') && !inTab({ tier: 2 }, 'important'));
+check('badgeOf feed: hasTier2 не дає крапки', badgeOf('feed', parseUnread({ tier0: 0, tier1: 0, hasTier2: true })).dot === false);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

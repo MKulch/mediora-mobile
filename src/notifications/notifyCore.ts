@@ -47,7 +47,10 @@ export type AttnRow = {
 
 export type Attention = Record<Section, AttnRow[]>;
 export type Counts = { loud: number; dot: boolean; write: boolean };
-export type Unread = { tier0: number; tier1: number };
+// MM-8c (Л7): hasTier2 — крапка «Активності», byTasks — by_source.work_items (чип «Завдання»), як дзвіночок вебу.
+export type Unread = { tier0: number; tier1: number; hasTier2: boolean; byTasks: { important: number; activity: number } | null };
+export type FeedTab = 'important' | 'activity';
+export type FeedSource = 'all' | 'work_items';
 export type FeedItem = {
   id: string;
   event: string;
@@ -144,7 +147,17 @@ export function parseCounts(data: unknown): Counts {
 
 export function parseUnread(data: unknown): Unread {
   const d = obj(data) ?? {};
-  return { tier0: num(d.tier0), tier1: num(d.tier1) };
+  const bySource = obj(d.by_source);
+  const wi = bySource ? obj(bySource.work_items) : null;
+  return {
+    tier0: num(d.tier0), tier1: num(d.tier1), hasTier2: d.hasTier2 === true,
+    byTasks: wi ? { important: num(wi.important), activity: num(wi.activity) } : null,
+  };
+}
+
+// Вкладка стрічки (§5.14.2): «Активність» — лише Tier 2, «Важливі» — усе інше.
+export function inTab(item: { tier: number }, tab: FeedTab): boolean {
+  return tab === 'activity' ? item.tier === 2 : item.tier !== 2;
 }
 
 export function parseFeed(data: unknown): Feed {
@@ -264,7 +277,7 @@ export function mode(external: boolean, write: boolean): Mode {
   return write === false ? 'feed' : 'attention';
 }
 
-export function badgeOf(m: Mode, v: Counts | Unread | null): { count: number; dot: boolean } {
+export function badgeOf(m: Mode, v: Counts | Pick<Unread, 'tier0' | 'tier1'> | null): { count: number; dot: boolean } {
   if (!v) return { count: 0, dot: false };
   if (m === 'attention' && 'loud' in v) return { count: v.loud, dot: v.dot };
   if (m === 'feed' && 'tier0' in v) return { count: v.tier0, dot: v.tier1 > 0 };

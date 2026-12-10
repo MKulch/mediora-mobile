@@ -1,5 +1,7 @@
 // MM-7g2 Т1 (Л4, Л5): кеш ниток у пам'яті. Запуск: node --experimental-strip-types tests/threadCache.test.ts
-import { clearThreads, getThread, MAX_MESSAGES, MAX_THREADS, putThread, threadEpoch } from '../src/messenger/threadCache.ts';
+import {
+  clearThreads, getShared, getThread, MAX_MESSAGES, MAX_SHARED, MAX_THREADS, putShared, putThread, threadEpoch,
+} from '../src/messenger/threadCache.ts';
 import type { Message } from '../src/messenger/threadCore.ts';
 
 let pass = 0;
@@ -42,6 +44,25 @@ const ep = threadEpoch();
 clearThreads();
 check('clearThreads → порожньо', [1, 3, 11, 20, 21, 22].every((i) => getThread(i) === null));
 check('clearThreads → epoch + 1', threadEpoch() === ep + 1);
+
+// MM-8c (Л6): пари «Медіа · Файли · Посилання» — до 20, найдавніше використана — геть; get оновлює давність; вихід чистить.
+const sk = (i: number) => `7\nlinks\nq${i}`;
+check('межа пар: 20', MAX_SHARED === 20);
+check('пари: порожньо → null', getShared(sk(1)) === null);
+for (let i = 1; i <= 20; i++) putShared(sk(i), { n: i });
+check('пари: 20 — усі на місці', [1, 10, 20].every((i) => getShared<{ n: number }>(sk(i))?.n === i));
+// Після get: 1, 10, 20 — найсвіжіші; найдавніша — 2.
+putShared(sk(21), { n: 21 });
+check('пари: 21-ша витісняє найдавніше використану (2)', getShared(sk(2)) === null);
+check('пари: get оновив давність (1 лишилась)', getShared<{ n: number }>(sk(1))?.n === 1);
+check('пари: 21-ша на місці', getShared<{ n: number }>(sk(21))?.n === 21);
+putShared(sk(22), { n: 22 });
+check('пари: наступна витісняє 3', getShared(sk(3)) === null && getShared<{ n: number }>(sk(4))?.n === 4);
+putShared(sk(5), { n: 55 });
+check('пари: put того самого ключа — заміна', getShared<{ n: number }>(sk(5))?.n === 55);
+putThread(30, { messages: msgs(1, 2), lastReadId: null, hasMore: false });
+clearThreads();
+check('clearThreads → пари теж порожні', [1, 4, 5, 21, 22].every((i) => getShared(sk(i)) === null) && getThread(30) === null);
 
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

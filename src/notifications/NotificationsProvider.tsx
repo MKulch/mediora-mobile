@@ -14,9 +14,10 @@ import {
   FEED_LIMIT,
 } from './notifyApi';
 import {
-  actionError, badgeOf, feedSeen, liveKind, markFeedRead, markSeen, mode as pickMode, parseAttention, parseCounts, parseFeed, parsePage,
+  actionError, badgeOf, feedSeen, inTab, liveKind, markFeedRead, markSeen, mode as pickMode, parseAttention, parseCounts, parseFeed, parsePage,
   parseUnread, removeRow, seenBatch,
-  type ActionKey, type ActivityItem, type Attention, type AttnRow, type Counts, type DoneRow, type FeedItem, type Mode, type Unread, type View,
+  type ActionKey, type ActivityItem, type Attention, type AttnRow, type Counts, type DoneRow, type FeedItem, type FeedSource, type FeedTab, type Mode,
+  type Unread, type View,
 } from './notifyCore';
 
 // §5.12.2: GET /attention змінює стан на сервері — не частіше раз на 30 с, крім жесту; лічильник — так само.
@@ -29,6 +30,13 @@ const LIVE_COUNTS_MS = 500;
 const LIVE_LIST_MS = 2000;
 // Смужка помилки дії — 3 с.
 const ACTION_MSG_MS = 3000;
+
+// MM-8c (Л3): «чи змінився лічильник» — як веб: loud / dot (стрічка — tier0 / tier1 / hasTier2).
+const countsKeyOf = (v: Counts | Unread): string => ('loud' in v ? `${v.loud}|${v.dot}` : `${v.tier0}|${v.tier1}|${v.hasTier2}`);
+// MM-8c (Л7): запит стрічки — поточна вкладка й чип.
+const feedQuery = (tab: FeedTab, source: FeedSource, before?: string) => ({
+  before, tab, source: source === 'work_items' ? 'work_items' as const : undefined,
+});
 
 type Ctx = {
   mode: Mode;
@@ -56,6 +64,11 @@ type Ctx = {
   act(row: AttnRow, key: ActionKey, until?: string): void;
   markAllSeen(): void;
   actionMsg: string | null;
+  // MM-8c (Л7): стрічка — вкладки «Важливі · Активність» і чипи «Усе · Завдання», як дзвіночок вебу.
+  feedTab: FeedTab;
+  feedSource: FeedSource;
+  setFeedView(tab: FeedTab, source: FeedSource): void;
+  feedCounts: { hasTier2: boolean; byTasks: { important: number; activity: number } | null };
 };
 
 const NotificationsContext = createContext<Ctx | null>(null);
@@ -116,6 +129,16 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const liveListTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveListLast = useRef(0);
   const stale = useRef(false);
+  // MM-8c (Л3): тихо заздалегідь — після першого лічильника; після лічильника з події — список, якщо лічильник змінився.
+  const primed = useRef(false);
+  const countsKey = useRef('');
+  const liveAfter = useRef(false);
+  // MM-8c (Л7): вкладка й чип стрічки; feedGen відкидає відповіді попередньої вкладки.
+  const [feedTab, setFeedTab] = useState<FeedTab>('important');
+  const [feedSource, setFeedSource] = useState<FeedSource>('all');
+  const feedTabRef = useRef<FeedTab>('important');
+  const feedSourceRef = useRef<FeedSource>('all');
+  const feedGen = useRef(0);
 
   const m: Mode = forbidden ? 'feed' : pickMode(external, write);
   const modeRef = useRef(m);
@@ -141,18 +164,24 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const run = ++countsRun.current;
     const ep = epoch.current;
     const fresh = () => run === countsRun.current && ep === epoch.current && signedInRef.current;
+    const t0 = Date.now();
     try {
       if (!externalRef.current && !forbiddenRef.current) {
         const c = parseCounts(await attn((t) => getAttentionCounts(t)));
         if (!fresh()) return;
         setWrite(c.write);
         if (c.write) {
+          countsKey.current = countsKeyOf(c);
           setCounts(c);
+          if (__DEV__) console.log(`[notify] лічильник ${Date.now() - t0} мс`);
           return;
         }
       }
       const u = parseUnread(await session.authed((t) => getFeedUnread(t)));
-      if (fresh()) setCounts(u);
+      if (!fresh()) return;
+      countsKey.current = countsKeyOf(u);
+      setCounts(u);
+      if (__DEV__) console.log(`[notify] лічильник ${Date.now() - t0} мс`);
     } catch {
       // Збій лічильника — лишити показаний; 403 forbidden перемкне на стрічку (attn).
       if (fresh() && forbiddenRef.current) {
@@ -167,21 +196,35 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     if (!signedInRef.current) return;
     if (!force && Date.now() - lastList.current < LIST_MS) return;
     lastList.current = Date.now();
-    if (modeRef.current === 'attention') stale.current = false;
+    stale.current = false;
     const run = ++listRun.current;
     const ep = epoch.current;
-    const fresh = () => run === listRun.current && ep === epoch.current && signedInRef.current;
+    const gen = feedGen.current;
+    const fresh = () => run === listRun.current && ep === epoch.current && gen === feedGen.current && signedInRef.current;
+    // Замір (Л2): «заздалегідь» — вкладка не відкрита; інакше людина чекає на екрані («жест»).
+    const why = focusedRef.current ? 'жест' : 'заздалегідь';
+    const t0 = Date.now();
     if (force && !quiet) setLoading(true);
     try {
       if (modeRef.current === 'attention') {
-        const a = parseAttention(await attn((t) => getAttention(t)));
+        const raw = await attn((t) => getAttention(t));
+        const t1 = Date.now();
+        const a = parseAttention(raw);
+        const t2 = Date.now();
         if (!fresh()) return;
         setAttention(a);
+        if (__DEV__) console.log(`[notify] список active ${Object.values(a).reduce((s, r) => s + r.length, 0)} рядків ${t1 - t0} мс · розбір ${t2 - t1} мс · ${why}`);
       } else {
-        const f = parseFeed(await session.authed((t) => getFeed(t)));
+        const tab = feedTabRef.current;
+        const src = feedSourceRef.current;
+        const raw = await session.authed((t) => getFeed(t, feedQuery(tab, src)));
+        const t1 = Date.now();
+        const f = parseFeed(raw);
+        const t2 = Date.now();
         if (!fresh()) return;
         setFeed(f.items);
         setFeedEnd(f.items.length < FEED_LIMIT);
+        if (__DEV__) console.log(`[notify] список feed ${tab}${src === 'work_items' ? ' завдання' : ''} ${f.items.length} рядків ${t1 - t0} мс · розбір ${t2 - t1} мс · ${why}`);
       }
       setError(null);
     } catch (e) {
@@ -225,46 +268,50 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     actBusy.current.clear();
     stale.current = false;
     setActionMsg(null);
+    primed.current = false;
+    countsKey.current = '';
+    liveAfter.current = false;
+    feedGen.current += 1;
+    feedTabRef.current = 'important';
+    feedSourceRef.current = 'all';
+    setFeedTab('important');
+    setFeedSource('all');
   }, [signedIn, loadCounts]);
 
-  // Режим змінився (write: false чи 403) — список у новому режимі, якщо вкладка відкрита; вигляд — «Актуальне».
+  // MM-8c (Л3): після входу (перший успішний лічильник) — список тихо заздалегідь, незалежно від фокусу (межа 30 с діє).
+  useEffect(() => {
+    if (!signedIn || counts === null || primed.current) return;
+    primed.current = true;
+    void loadList(false, true);
+  }, [signedIn, counts, loadList]);
+
+  // Режим змінився (write: false чи 403) — список у новому режимі (тихо), якщо вкладка відкрита чи список уже тягнувся; вигляд — «Актуальне».
   useEffect(() => {
     if (!signedIn) return;
     lastList.current = 0;
     viewRef.current = 'active';
     setViewState('active');
-    if (focusedRef.current) void loadList(false);
+    if (focusedRef.current || primed.current) void loadList(false, true);
   }, [m, signedIn, loadList]);
 
-  // Передній план — лічильник (≤ раз на 30 с); вкладка відкрита — і список (≤ раз на 30 с).
+  // Передній план — лічильник (≤ раз на 30 с) і список тихо заздалегідь, незалежно від фокусу (≤ раз на 30 с;
+  // «застаріло» перечитує одразу лише відкрита вкладка).
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active' || !signedInRef.current) return;
       void loadCounts(false);
-      if (focusedRef.current && viewRef.current === 'active') void loadList(stale.current, stale.current);
+      if (viewRef.current === 'active') void loadList(stale.current && focusedRef.current, true);
     });
     return () => sub.remove();
   }, [loadCounts, loadList]);
 
-  // Реальний час: лічильник — один запит на серію за 500 мс.
-  const liveCounts = useCallback(() => {
-    if (liveCountsTimer.current) return;
-    liveCountsTimer.current = setTimeout(() => {
-      liveCountsTimer.current = null;
-      void loadCounts(true);
-    }, LIVE_COUNTS_MS);
-  }, [loadCounts]);
-
-  // Реальний час: список (секції «Для мене» чи перша сторінка стрічки) — не частіше раз на 2 с, серія — один запит.
+  // Реальний час: список (секції «Для мене» чи перша сторінка стрічки) — не частіше раз на 2 с, серія — один запит;
+  // MM-8c: і коли вкладка не у фокусі (тихо заздалегідь, як веб); інший вигляд «Для мене» — лише «застаріло».
   const liveList = useCallback(() => {
     if (liveListTimer.current) return;
     liveListTimer.current = setTimeout(() => {
       liveListTimer.current = null;
       liveListLast.current = Date.now();
-      if (!focusedRef.current) {
-        if (modeRef.current === 'attention') stale.current = true;
-        return;
-      }
       if (modeRef.current === 'attention' && viewRef.current !== 'active') {
         stale.current = true;
         return;
@@ -273,8 +320,25 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }, Math.max(0, liveListLast.current + LIVE_LIST_MS - Date.now()));
   }, [loadList]);
 
+  // Реальний час: лічильник — один запит на серію за 500 мс; якщо подія просила список (liveAfter) — список,
+  // коли лічильник змінився (як веб), інакше «застаріло» до наступного фокусу.
+  const liveCounts = useCallback(() => {
+    if (liveCountsTimer.current) return;
+    liveCountsTimer.current = setTimeout(() => {
+      liveCountsTimer.current = null;
+      const before = countsKey.current;
+      void loadCounts(true).then(() => {
+        if (!liveAfter.current) return;
+        liveAfter.current = false;
+        if (countsKey.current !== before) liveList();
+        else stale.current = true;
+      });
+    }, LIVE_COUNTS_MS);
+  }, [loadCounts, liveList]);
+
   // Тихий «розібрано» (§5.12.9) — лічильник (≤ раз на 30 с); прочитане тапом по пушу — одразу.
   // MM-8b: потік /events — notification → лічильник і список у фокусі; attention_changed → секції (зовнішньому не приходить).
+  // MM-8c (Л3): поза фокусом notification → список, якщо лічильник змінився; attention_changed → секції тихо й поза фокусом.
   useEffect(() => {
     if (!signedIn) return;
     return onLive((ev) => {
@@ -282,13 +346,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (ev.type === 'notification_read_local') void loadCounts(true);
       const kind = liveKind(ev);
       if (kind === 'counts') {
-        liveCounts();
         if (focusedRef.current && (modeRef.current === 'feed' || viewRef.current === 'active')) liveList();
-        else if (modeRef.current === 'attention') stale.current = true;
+        else liveAfter.current = true;
+        liveCounts();
       } else if (kind === 'sections' && !externalRef.current && modeRef.current === 'attention') {
         liveCounts();
-        if (focusedRef.current && viewRef.current === 'active') liveList();
-        else stale.current = true;
+        liveList();
       }
     });
   }, [signedIn, loadCounts, liveCounts, liveList]);
@@ -299,11 +362,33 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     if (actionMsgTimer.current) clearTimeout(actionMsgTimer.current);
   }, []);
 
+  // MM-8c (Л7): вкладка / чип стрічки — з нуля (перша сторінка), відповіді попередньої вкладки відкидаються.
+  const setFeedView = useCallback((tab: FeedTab, source: FeedSource) => {
+    if (modeRef.current !== 'feed' || !signedInRef.current) return;
+    if (tab === feedTabRef.current && source === feedSourceRef.current) return;
+    feedTabRef.current = tab;
+    feedSourceRef.current = source;
+    setFeedTab(tab);
+    setFeedSource(source);
+    feedGen.current += 1;
+    moreBusy.current = false;
+    setFeed(null);
+    setFeedEnd(false);
+    setError(null);
+    void loadList(true, true);
+  }, [loadList]);
+
   // «Застаріло» (подія, поки вкладка закрита чи інший вигляд) — при фокусі перечитати одразу, тихо.
+  // MM-8c (Л7): стрічка — кожен фокус «Важливі» + «Усе», як дзвіночок вебу (вибір між відкриттями не пам'ятається).
   const setFocused = useCallback((focused: boolean) => {
     focusedRef.current = focused;
-    if (focused && signedInRef.current && viewRef.current === 'active') void loadList(stale.current, stale.current);
-  }, [loadList]);
+    if (!focused || !signedInRef.current) return;
+    if (modeRef.current === 'feed' && (feedTabRef.current !== 'important' || feedSourceRef.current !== 'all')) {
+      setFeedView('important', 'all');
+      return;
+    }
+    if (viewRef.current === 'active') void loadList(stale.current, stale.current);
+  }, [loadList, setFeedView]);
 
   // «Розібране» / «Активність»: перша сторінка (before не задано) чи наступна за next; без 30-секундної межі — стан не міняють.
   const loadPage = useCallback((v: 'done' | 'activity', more: boolean) => {
@@ -313,10 +398,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const run = ++pageRun.current;
     const ep = epoch.current;
     pageBusy.current = true;
+    const t0 = Date.now();
     return attn((t) => getAttentionPage(t, v, before)).then((raw) => {
       if (run !== pageRun.current || ep !== epoch.current || viewRef.current !== v) return;
       if (v === 'done') {
         const p = parsePage(raw, 'done');
+        if (__DEV__) console.log(`[notify] сторінка done ${p.items.length} ${Date.now() - t0} мс`);
         pageNext.current = p.next;
         setDone((cur) => {
           if (!more || !cur) return p.items;
@@ -325,6 +412,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         });
       } else {
         const p = parsePage(raw, 'activity');
+        if (__DEV__) console.log(`[notify] сторінка activity ${p.items.length} ${Date.now() - t0} мс`);
         pageNext.current = p.next;
         setActivity((cur) => {
           if (!more || !cur) return p.items;
@@ -397,7 +485,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     for (const id of ids) { q.pending.delete(id); q.sent.add(id); }
     q.last = Date.now();
     const ep = epoch.current;
+    const t0 = Date.now();
     retry409(() => attn((t) => postSeenBatch(t, ids))).then(() => {
+      if (__DEV__) console.log(`[notify] побачено ${ids.length} ${Date.now() - t0} мс`);
       if (ep !== epoch.current) return;
       const set = new Set(ids);
       setAttention((a) => (a ? markSeen(a, set) : a));
@@ -526,24 +616,33 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }, () => {});
   }, [session, loadCounts]);
 
+  // MM-8c (Л7): «Прочитати все» — поточна вкладка (і чип «Завдання»); локально гасить лише рядки цієї вкладки.
   const readAll = useCallback(() => {
     const ep = epoch.current;
-    retry409(() => session.authed((t) => postReadAll(t))).then(() => {
+    const gen = feedGen.current;
+    const tab = feedTabRef.current;
+    const src = feedSourceRef.current;
+    retry409(() => session.authed((t) => postReadAll(t, tab, src === 'work_items' ? 'work_items' : undefined))).then(() => {
       if (ep !== epoch.current) return;
-      setFeed((f) => (f ? markFeedRead(f, 'all', new Date().toISOString()) : f));
+      if (gen === feedGen.current) {
+        const at = new Date().toISOString();
+        setFeed((f) => (f ? markFeedRead(f, new Set(f.filter((it) => inTab(it, tab)).map((it) => it.id)), at) : f));
+      }
       void loadCounts(true);
     }, () => {});
   }, [session, loadCounts]);
 
-  // Наступна сторінка стрічки: before = id останнього.
+  // Наступна сторінка стрічки: before = id останнього; вкладка й чип — поточні.
   const loadMore = useCallback(() => {
     const list = feed;
     if (modeRef.current !== 'feed' || moreBusy.current || feedEnd || !list || list.length === 0) return;
     moreBusy.current = true;
     const ep = epoch.current;
+    const gen = feedGen.current;
     const before = list[list.length - 1].id;
-    session.authed((t) => getFeed(t, before)).then((raw) => {
-      if (ep !== epoch.current) return;
+    const q = feedQuery(feedTabRef.current, feedSourceRef.current, before);
+    session.authed((t) => getFeed(t, q)).then((raw) => {
+      if (ep !== epoch.current || gen !== feedGen.current) return;
       const f = parseFeed(raw);
       setFeed((cur) => {
         if (!cur) return cur;
@@ -551,16 +650,21 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         return [...cur, ...f.items.filter((it) => !have.has(it.id))];
       });
       setFeedEnd(f.items.length < FEED_LIMIT);
-    }, () => {}).finally(() => { moreBusy.current = false; });
+    }, () => {}).finally(() => { if (gen === feedGen.current) moreBusy.current = false; });
   }, [feed, feedEnd, session]);
 
   const badge = useMemo(() => badgeOf(m, counts), [m, counts]);
+  const feedCounts = useMemo(
+    () => (counts && 'tier0' in counts ? { hasTier2: counts.hasTier2, byTasks: counts.byTasks } : { hasTier2: false, byTasks: null }),
+    [counts],
+  );
   const value = useMemo<Ctx>(() => ({
     mode: m, badge, attention, feed, feedEnd, loading, error,
     refresh, setFocused, noteVisible, noteFeedVisible, opened, readOne, readAll, loadMore,
     view, setView, done, activity, pageEnd, loadMorePage, act, markAllSeen, actionMsg,
+    feedTab, feedSource, setFeedView, feedCounts,
   }), [m, badge, attention, feed, feedEnd, loading, error, refresh, setFocused, noteVisible, noteFeedVisible, opened, readOne, readAll, loadMore,
-    view, setView, done, activity, pageEnd, loadMorePage, act, markAllSeen, actionMsg]);
+    view, setView, done, activity, pageEnd, loadMorePage, act, markAllSeen, actionMsg, feedTab, feedSource, setFeedView, feedCounts]);
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }
 

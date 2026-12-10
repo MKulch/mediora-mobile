@@ -52,8 +52,13 @@ export function postUnmute(token: string, subjectType: string, subjectId: string
 
 export const FEED_LIMIT = 30;
 
-export function getFeed(token: string, before?: string): Promise<unknown> {
-  const q = before ? `&before=${encodeURIComponent(before)}` : '';
+// MM-8c (Л7): вкладка (tab) і чип «Завдання» (source=work_items) — як дзвіночок вебу (§5.14.2).
+export type FeedQuery = { before?: string; tab?: 'important' | 'activity'; source?: 'work_items' };
+
+export function getFeed(token: string, opts: FeedQuery = {}): Promise<unknown> {
+  let q = opts.before ? `&before=${encodeURIComponent(opts.before)}` : '';
+  if (opts.tab) q += `&tab=${opts.tab}`;
+  if (opts.source) q += `&source=${opts.source}`;
   return request(`${BASE}/notifications?limit=${FEED_LIMIT}${q}`, { token });
 }
 
@@ -69,6 +74,10 @@ export function postReadBatch(token: string, ids: readonly string[]): Promise<un
   return request(BASE + '/notifications/read-batch', { method: 'POST', token, body: { ids } });
 }
 
-export function postReadAll(token: string): Promise<unknown> {
-  return request(BASE + '/notifications/read-all', { method: 'POST', token, body: {} });
+// Тіло — лише задані ключі: без вкладки — усе, як було.
+export function postReadAll(token: string, tab?: 'important' | 'activity', source?: 'work_items'): Promise<unknown> {
+  const body: { tab?: string; source?: string } = {};
+  if (tab) body.tab = tab;
+  if (source) body.source = source;
+  return request(BASE + '/notifications/read-all', { method: 'POST', token, body });
 }

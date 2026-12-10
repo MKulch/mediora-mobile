@@ -322,7 +322,12 @@ check('package.json: react-native-reanimated 4.7.1', deps['react-native-reanimat
 check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'] === '0.13.0');
 // MM-7h8 (Л3): виняток — заміри SharedScreen.tsx, лише рядком `if (__DEV__) console.log(`[shared] …`.
 const DEV_LOG = 'if (__DEV__) console.log(`[shared] ';
-for (const f of SCREENS) check(`src/screens/${f}: без console.`, !/console\./.test(f === 'SharedScreen.tsx' ? src[f].split(DEV_LOG).join('') : src[f]));
+// MM-8c (Л2): і заміри NotificationsScreen.tsx — лише рядком `if (__DEV__) console.log(`[notify] …`.
+const DEV_NOTIFY = 'if (__DEV__) console.log(`[notify] ';
+for (const f of SCREENS) {
+  const t = f === 'SharedScreen.tsx' ? src[f].split(DEV_LOG).join('') : f === 'NotificationsScreen.tsx' ? src[f].split(DEV_NOTIFY).join('') : src[f];
+  check(`src/screens/${f}: без console.`, !/console\./.test(t));
+}
 // MM-7f2 А (Л6): файли — відкрити чи поділитись.
 has('MessageBubble.tsx', ['function FileRow', '<FileRow', 'shareAttachment(', 'Не вдалося завантажити файл. Спробуй ще раз.',
   'attachmentPath(f.id, false)', "`Файл${k.name ? ` ${k.name}` : ''}: ${name}", 'accessibilityState={{ busy }}', 'minHeight: minTouch',
@@ -749,8 +754,9 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
 // MM-7h8 (Л3–Л4): «Посилання» швидше; реакції й «прочитали» одним рядком.
 {
   const sh = read('src/screens/SharedScreen.tsx');
-  for (const s of ["const pairKey = (k: SharedKind, query: string) => k + '\\n' + query;", 'const curKey = pairKey(kind, eff);',
-    'cache.current.get(key)', 'useRef(new Map<string, Ready>())', 'const PAUSE = 400;', 'const LINKS_LIMIT = 30;',
+  // MM-8c (Л6): пам'ять пар — у threadCache (ключ з розмовою) замість useRef(new Map()).
+  for (const s of ['const pairKey = (cid: number | null, k: SharedKind, query: string) => `${cid ?? 0}\\n${k}\\n${query}`;',
+    'const curKey = pairKey(conversationId, kind, eff);', 'cachedShared<Ready>(key)', 'putShared(r.key, r)', 'const PAUSE = 400;', 'const LINKS_LIMIT = 30;',
     "(k === 'links' ? LINKS_LIMIT : LIMIT)", 'const MIN_QUERY = 2;', 'query.length >= MIN_QUERY ? query : \'\'',
     '<ActivityIndicator size="small"', 'onScrollBeginDrag={onDrag}', 'if (!scrolled.current) { missed.current = true; return; }',
     'd.key === ownKey', 'data.key !== curKey', 'firstPending.current', 'if (my === gen.current && !hit)']) {
@@ -758,7 +764,7 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   }
   check('SharedScreen.tsx: тонкий індикатор — над списком', sh.indexOf('<ActivityIndicator size="small"') < sh.indexOf('<View style={styles.fill}>{body}</View>'));
   check('SharedScreen.tsx: onScrollBeginDrag на трьох списках', sh.split('onScrollBeginDrag={onDrag}').length - 1 === 3);
-  check('SharedScreen.tsx: заміри — лише під __DEV__ (2 рядки)', sh.split('console.').length - 1 === 2 && sh.split(DEV_LOG).length - 1 === 2);
+  check('SharedScreen.tsx: заміри — лише під __DEV__ (4 рядки)', sh.split('console.').length - 1 === 4 && sh.split(DEV_LOG).length - 1 === 4);
   check('SharedScreen.tsx: заміри без тексту запиту', !/\[shared\][^`]*\$\{qq\}/.test(sh) && !/\[shared\][^`]*\$\{query\}/.test(sh));
   check('SharedScreen.tsx: без «LIMIT = 50» для посилань у getShared', !sh.includes('limit: LIMIT }'));
   const mb = read('src/screens/MessageBubble.tsx');
@@ -878,6 +884,85 @@ hasRoute('search.tsx', ['isExternal(state.user)', '<Redirect href="/" />', "from
   const srcFiles = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx)$/.test(f));
   const mb = srcFiles.filter((f) => read('src/' + f.replace(/\\/g, '/')).includes('morning-brief'));
   check(`src: немає morning-brief (${mb.length})`, mb.length === 0);
+}
+
+// MM-8c (Л2, Л4, Л5, Л7, Л8): заміри, рядки без контексту, дотик під час прокрутки, вкладки стрічки.
+{
+  const ns = src['NotificationsScreen.tsx'] ?? '';
+  const sh = src['SharedScreen.tsx'] ?? '';
+  const np = read('src/notifications/NotificationsProvider.tsx');
+  const core = read('src/notifications/notifyCore.ts');
+  const api = read('src/notifications/notifyApi.ts');
+  // Л5: натискання і скрол — gesture-handler.
+  const rnImport = ns.match(/import \{([^}]*)\} from 'react-native';/);
+  const ghImport = ns.match(/import \{([^}]*)\} from 'react-native-gesture-handler';/);
+  const names = (m: RegExpMatchArray | null) => (m ? m[1].split(',').map((x) => x.trim()) : []);
+  check('NotificationsScreen.tsx: Pressable з react-native-gesture-handler', names(ghImport).includes('Pressable'));
+  check('NotificationsScreen.tsx: Pressable не з react-native', !names(rnImport).includes('Pressable'));
+  for (const x of ['FlatList', 'RefreshControl', 'ScrollView']) {
+    check(`NotificationsScreen.tsx: ${x} з gesture-handler, не з react-native`, names(ghImport).includes(x) && !names(rnImport).includes(x));
+  }
+  check('NotificationsScreen.tsx: SectionList — скрол gesture-handler', ns.includes('renderScrollComponent={renderScroll}')
+    && ns.includes('const renderScroll = (p: ScrollViewProps) => <ScrollView {...p} />;'));
+  check('NotificationsScreen.tsx: Pressable без пропсів зв\'язку', !/simultaneousWith|requireToFail|block=/.test(ns));
+  // Л4: рядки — memo, без контексту; час — раз на хвилину.
+  check('NotificationsScreen.tsx: useNotifications( — лише раз (екран)', ns.split('useNotifications(').length - 1 === 1
+    && ns.indexOf('useNotifications(') < ns.indexOf('function openRow('));
+  for (const r of ['AttnRowView', 'DoneRowView', 'ActivityRowView', 'FeedRowView']) {
+    check(`NotificationsScreen.tsx: ${r} — memo`, ns.includes(`const ${r} = memo(function ${r}(`));
+  }
+  check('NotificationsScreen.tsx: «зараз» — стан і таймер раз на хвилину', !ns.includes('const now = new Date()') && ns.includes('const MINUTE_MS = 60000;')
+    && ns.includes('setInterval(() => setNow(new Date()), MINUTE_MS)') && ns.includes('clearInterval(h);'));
+  check('NotificationsScreen.tsx: сталі колбеки рядків', ns.includes('const onOpen = useCallback<OnRow>(') && ns.includes('const onAct = useCallback<OnAct>(')
+    && ns.includes('const onRead = useCallback('));
+  check('NotificationsScreen.tsx: роздільник — сталий', ns.split('ItemSeparatorComponent={Sep}').length - 1 === 2 && !ns.includes('ItemSeparatorComponent={() =>'));
+  // Л7, Л8: вкладки й чипи — лише в режимі feed.
+  for (const s of ["label: 'Важливі'", "label: 'Усе'", "label: 'Завдання'"]) check(`NotificationsScreen.tsx: текст ${s}`, ns.includes(s));
+  const feedAt = ns.indexOf('{feedMode ? (');
+  check('NotificationsScreen.tsx: сегменти й чипи — лише в режимі feed', ns.includes("const feedMode = mode === 'feed';") && feedAt > 0
+    && ns.split('FEED_TABS.map(').length - 1 === 1 && ns.split('FEED_SOURCES.map(').length - 1 === 1
+    && ns.indexOf('FEED_TABS.map(') > feedAt && ns.indexOf('FEED_SOURCES.map(') > feedAt && ns.indexOf('FEED_SOURCES.map(') < ns.indexOf('{attnMode && n.actionMsg ? ('));
+  check('NotificationsScreen.tsx: крапка «Активності» — hasTier2', ns.includes("t.key === 'activity' && feedCounts.hasTier2"));
+  check('NotificationsScreen.tsx: число «Завдань» — byTasks[вкладка] > 0', ns.includes('feedCounts.byTasks[feedTab]') && ns.includes("s.key === 'work_items' && tasksCount > 0"));
+  check('NotificationsScreen.tsx: «Прочитати все» — непрочитане поточної вкладки', ns.includes('it.read_at === null && inTab(it, feedTab)'));
+  check('notifyCore.ts: inTab — Tier 2 ⇔ «Активність»', core.includes("return tab === 'activity' ? item.tier === 2 : item.tier !== 2;"));
+  check('NotificationsProvider.tsx: фокус — «Важливі» + «Усе»', np.includes("setFeedView('important', 'all');"));
+  check('NotificationsProvider.tsx: «Прочитати все» — поточна вкладка, локально лише її рядки', np.includes("postReadAll(t, tab, src === 'work_items' ? 'work_items' : undefined)")
+    && np.includes('f.filter((it) => inTab(it, tab))'));
+  check('notifyApi.ts: read-all — тіло лише з заданих ключів', api.includes('if (tab) body.tab = tab;') && api.includes('if (source) body.source = source;'));
+  check('notifyApi.ts: стрічка — tab і source', api.includes('q += `&tab=${opts.tab}`') && api.includes('q += `&source=${opts.source}`'));
+  // Л2: кожен console.log — під __DEV__; у рядках [notify] / [shared] — без текстів, назв, імен і запитів.
+  const logFiles: Record<string, string> = {
+    'src/notifications/NotificationsProvider.tsx': np, 'src/notifications/notifyCore.ts': core, 'src/notifications/notifyApi.ts': api,
+    'src/screens/NotificationsScreen.tsx': ns, 'src/screens/SharedScreen.tsx': sh,
+  };
+  for (const [f, t] of Object.entries(logFiles)) {
+    const all = t.split('console.').length - 1;
+    const guarded = t.split('if (__DEV__) console.log(`').length - 1;
+    check(`${f}: кожен console.log — під __DEV__ (${guarded}/${all})`, all === guarded);
+    const lines = t.split('\n').filter((l) => l.includes('console.log(`[notify]') || l.includes('console.log(`[shared]'));
+    for (const l of lines) {
+      const exprs = [...l.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]);
+      const bad = exprs.filter((e) => /\b(title|text|body|name|actor_name|q|qq|query)\b(?!\.length)/.test(e));
+      check(`${f}: рядок заміру без даних людей (${bad.join(',') || 'ok'})`, bad.length === 0);
+    }
+  }
+  check('NotificationsProvider.tsx: заміри [notify] є', np.includes('`[notify] лічильник ') && np.includes('`[notify] список active ')
+    && np.includes('`[notify] список feed ') && np.includes('`[notify] сторінка done ') && np.includes('`[notify] побачено '));
+  check('NotificationsScreen.tsx: замір відкриття', ns.includes('`[notify] відкриття → на екрані '));
+  check('SharedScreen.tsx: заміри на екрані й розбір', sh.includes('на екрані ${Date.now() - s.t} мс') && sh.includes('`[shared] links розбір ${out.length} '));
+  // Нових /attention* поза attn( немає: кожна функція notifyApi з /attention — у провайдері лише через attn((t) => …).
+  const attnFns = [...api.matchAll(/export function (\w+)\([^)]*\)[^{]*\{([^]*?)\n\}/g)].filter((m) => m[2].includes('attention')).map((m) => m[1]);
+  const body = np.slice(np.indexOf('export function NotificationsProvider'));
+  check(`notifyApi.ts: функцій /attention — 11 (${attnFns.length})`, attnFns.length === 11);
+  for (const fn of attnFns) {
+    const calls = body.split(fn + '(').length - 1;
+    const guarded = body.split('attn((t) => ' + fn + '(').length - 1;
+    check(`NotificationsProvider.tsx: ${fn} — лише через attn (${guarded}/${calls})`, calls === guarded);
+  }
+  const srcAll = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.(ts|tsx)$/.test(f));
+  const attnUse = srcAll.filter((f) => f !== 'notifications/notifyApi.ts' && /['`]\/attention|\/api\/mediora\/attention/.test(read('src/' + f)));
+  check(`src: шлях /attention — лише в notifyApi.ts (${attnUse.join(',')})`, attnUse.length === 0);
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

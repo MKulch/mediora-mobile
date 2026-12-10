@@ -9,6 +9,8 @@ const http = require('http');
 const PREFIX = '/__mediora/';
 const API_PREFIX = '/__mediora/api/';
 const STRIP_REQUEST = ['origin', 'referer', 'cookie'];
+// MM-8c (Л2): заміри — лише «Сповіщення» і «Медіа · Файли · Посилання»; у рядку шлях БЕЗ рядка запиту (правило 400).
+const MEASURED = /^\/api\/mediora\/(?:(?:attention|notifications)(?:\/|$)|conversations\/\d+\/shared$)/;
 
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
@@ -20,6 +22,7 @@ function createMedioraProxy(options) {
   const target = (options && options.target) || process.env.MEDIORA_DEV_URL || 'http://127.0.0.1:3000';
   const base = new URL(target);
   if (base.protocol !== 'http:') throw new Error('MEDIORA_DEV_URL: лише http:// (дев Медіори)');
+  const log = (options && options.log) || console.log;
 
   return function medioraProxy(req, res, next) {
     const raw = req.url || '';
@@ -33,17 +36,28 @@ function createMedioraProxy(options) {
     const headers = Object.assign({}, req.headers);
     for (const h of STRIP_REQUEST) delete headers[h];
     headers.host = base.host;
+    const apiPath = u.pathname.slice('/__mediora'.length);
+    const measured = MEASURED.test(apiPath);
+    const t0 = Date.now();
 
     const upstream = http.request({
       hostname: base.hostname,
       port: base.port || 80,
       method: req.method,
-      path: u.pathname.slice('/__mediora'.length) + u.search,
+      path: apiPath + u.search,
       headers,
     }, (upRes) => {
       const outHeaders = Object.assign({}, upRes.headers);
       delete outHeaders['set-cookie'];
       res.writeHead(upRes.statusCode || 502, outHeaders);
+      if (measured) {
+        const head = Date.now() - t0;
+        let bytes = 0;
+        upRes.on('data', (chunk) => { bytes += chunk.length; });
+        upRes.on('end', () => {
+          log(`[proxy] ${req.method} ${apiPath} ${upRes.statusCode} · сервер ${head} мс · усього ${Date.now() - t0} мс · ${(bytes / 1024).toFixed(1)} КБ`);
+        });
+      }
       upRes.pipe(res);
     });
     upstream.on('error', () => {
