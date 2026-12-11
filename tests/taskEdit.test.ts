@@ -1,7 +1,7 @@
 // MM-9d Т1 (Л2, Л14): чисте ядро правки завдання. Запуск: node --experimental-strip-types tests/taskEdit.test.ts
 import {
   EDIT_FALLBACK, NO_LINK, TIME_SLOTS, WEEKDAYS, canSwipeDue, dayLabel, dueIso, dueParts, editError, filterByName, monthGrid, moveFingerprint,
-  parseClients, parseMembers, parsePerms, parseSpaces, parseTagHints, patchBody, planFrom, quickDates, saveLabel,
+  parseClients, parseMembers, parsePerms, parseSpaces, parseTagHints, patchBody, planFrom, quickDates, renameStem, saveLabel, splitExt,
 } from '../src/tasks/taskEdit.ts';
 
 let pass = 0;
@@ -224,6 +224,20 @@ check('moveFingerprint', moveFingerprint({ error: 'space_move_confirm', move: { 
   check('9g зовнішній з can_edit — опис так', parsePerms({ can_edit: true }, true).description);
   check('9g зовнішній без can_edit — опис ні', !parsePerms({ can_edit_due: true, can_checklist: true }, true).description);
   check('9g NO_PERMS / відсутні прапорці — ні', !parsePerms({}, false).description && !parsePerms(null, true).description);
+}
+
+// MM-9h2 (Л2, Л6): перейменування файла — як веб.
+{
+  check('9h2 splitExt: «Теста.png»', eq(splitExt('Теста.png'), { base: 'Теста', ext: '.png' }));
+  check('9h2 splitExt: «Теста.png.png» — розширення лише останнє', eq(splitExt('Теста.png.png'), { base: 'Теста.png', ext: '.png' }));
+  check('9h2 splitExt: «.env» — крапка на початку не розширення', eq(splitExt('.env'), { base: '.env', ext: '' }));
+  check('9h2 splitExt: «README» — без розширення', eq(splitExt('README'), { base: 'README', ext: '' }));
+  check('9h2 splitExt: «a.b.c.pdf»', eq(splitExt('a.b.c.pdf'), { base: 'a.b.c', ext: '.pdf' }));
+  check('9h2 renameStem: «Звіт.PNG» з «.png» — регістр не важить', renameStem('Звіт.PNG', '.png') === 'Звіт');
+  check('9h2 renameStem: «Звіт» з «.png» — як є', renameStem('Звіт', '.png') === 'Звіт');
+  check('9h2 renameStem: « Звіт .png » — trim до і після зняття', renameStem(' Звіт .png ', '.png') === 'Звіт');
+  check('9h2 renameStem: «.png» з «.png» — порожньо', renameStem('.png', '.png') === '');
+  check('9h2 renameStem: без ext — лише trim', renameStem('  Звіт.png  ', '') === 'Звіт.png');
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

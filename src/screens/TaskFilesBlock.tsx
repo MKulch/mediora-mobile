@@ -16,6 +16,7 @@ import { addPicked, MAX_PICKED, progressLabel, type Picked } from '../messenger/
 import { fileSize } from '../messenger/threadCore';
 import { intentFor, type Intent } from '../tasks/intentKey';
 import type { CardFile, TaskCard } from '../tasks/taskCard';
+import { renameStem, splitExt } from '../tasks/taskEdit';
 import { deleteTaskFile, renameTaskFile, uploadTaskFiles, workItemFileUrl } from '../tasks/tasksApi';
 import type { TaskParts } from '../tasks/useTaskParts';
 import { useTheme } from '../theme/ThemeProvider';
@@ -94,10 +95,12 @@ export function TaskFilesBlock({ card, parts, onFail }: { card: TaskCard; parts:
     });
   };
 
+  // MM-9h2: на сервер — ім'я БЕЗ розширення (сервер доклеює розширення з нинішньої назви сам).
   const saveRename = () => {
     if (!rename) return;
-    const name = rename.text.trim();
-    if (name === '' || name === (rename.f.original_filename ?? '')) return;
+    const { base, ext } = splitExt(rename.f.original_filename ?? '');
+    const name = renameStem(rename.text, ext);
+    if (name === '' || name === base) return;
     const attId = rename.f.id;
     setFail(null);
     void parts.act((tk) => renameTaskFile(tk, taskId, attId, name), parts.applyFiles).then((r) => {
@@ -144,7 +147,7 @@ export function TaskFilesBlock({ card, parts, onFail }: { card: TaskCard; parts:
       {attach && canAttach ? <AttachSheet onPick={onPick} onClose={() => setAttach(false)} /> : null}
       {menu && menu.canManage ? (
         <Sheet onClose={() => setMenu(null)}>
-          <Item label="Перейменувати" onPress={() => { const f = menu; setMenu(null); setFail(null); setRename({ f, text: f.original_filename ?? '' }); }} />
+          <Item label="Перейменувати" onPress={() => { const f = menu; setMenu(null); setFail(null); setRename({ f, text: splitExt(f.original_filename ?? '').base }); }} />
           <Item label="Видалити файл" danger onPress={() => { const f = menu; setMenu(null); remove(f); }} />
         </Sheet>
       ) : null}
@@ -169,9 +172,12 @@ function FileRow({ f, taskId, onFail, onMore }: { f: CardFile; taskId: string; o
     });
   };
   const size = fileSize(f.byte_size);
+  // MM-9h2: головний рядок — назва файла (як SharedScreen), тип — у мініатюрі чи значку.
+  const name = f.original_filename || 'Файл без назви';
   return (
     <View style={[styles.row, { gap: theme.space.sm }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={[k.name, size].filter(Boolean).join(', ')} onPress={() => run(openAttachment)}
+      <Pressable accessibilityRole="button" accessibilityLabel={`Файл${k.name ? ` ${k.name}` : ''}: ${name}${size ? `, ${size}` : ''}`}
+        onPress={() => run(openAttachment)}
         onLongPress={onMore}
         style={({ pressed }) => [styles.row, styles.fill, styles.touch, { gap: theme.space.sm }, pressed ? styles.pressed : null]}>
         {thumb ? (
@@ -179,7 +185,7 @@ function FileRow({ f, taskId, onFail, onMore }: { f: CardFile; taskId: string; o
             accessibilityIgnoresInvertColors />
         ) : <FileBadge kind={k.kind} label={k.label} size={THUMB} />}
         <View style={styles.fill}>
-          <AppText numberOfLines={2}>{k.name}</AppText>
+          <AppText numberOfLines={1} ellipsizeMode="middle">{name}</AppText>
           {size ? <AppText variant="caption" color="textMuted">{size}</AppText> : null}
         </View>
       </Pressable>
@@ -197,39 +203,42 @@ function FileRow({ f, taskId, onFail, onMore }: { f: CardFile; taskId: string; o
   );
 }
 
-// Перейменування: виділено назву без розширення; «Зберегти» неактивна, коли порожньо чи без змін.
+// Перейменування (MM-9h2, як веб): у полі — ім'я без розширення (виділено все), розширення — незмінним підписом праворуч;
+// «Зберегти» неактивна, коли порожньо чи без змін.
 function RenameRow({ f, text, busy, onChange, onSave, onCancel }: {
   f: CardFile; text: string; busy: boolean; onChange(t: string): void; onSave(): void; onCancel(): void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
-  const start = f.original_filename ?? '';
-  const dot = start.lastIndexOf('.');
-  const [sel, setSel] = useState<{ start: number; end: number } | undefined>({ start: 0, end: dot > 0 ? dot : start.length });
-  const clean = text.trim();
+  const { base, ext } = splitExt(f.original_filename ?? '');
+  const [sel, setSel] = useState<{ start: number; end: number } | undefined>({ start: 0, end: base.length });
+  const stem = renameStem(text, ext);
   // MM-9h (Л9): блок «поле + кнопки» — у видиме після фокусу.
   const block = useRef<ComponentRef<typeof View>>(null);
   const reveal = useRevealOnFocus(block);
   return (
     <View ref={block} style={{ gap: theme.space.sm }}>
-      <TextInput
-        value={text}
-        onChangeText={onChange}
-        onFocus={reveal}
-        autoFocus
-        maxLength={255}
-        selection={sel}
-        onSelectionChange={() => { if (sel) setSel(undefined); }}
-        returnKeyType="done"
-        onSubmitEditing={onSave}
-        accessibilityLabel="Перейменувати"
-        style={[styles.input, {
-          backgroundColor: c.surface, borderColor: c.fieldBorder, borderRadius: theme.radius.md,
-          paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, color: c.text, fontSize: theme.type.body.fontSize,
-        }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
-      />
       <View style={[styles.row, { gap: theme.space.sm }]}>
-        <View style={styles.fill}><Button label="Зберегти" onPress={onSave} disabled={clean === '' || clean === start} busy={busy} /></View>
+        <TextInput
+          value={text}
+          onChangeText={onChange}
+          onFocus={reveal}
+          autoFocus
+          maxLength={Math.max(1, 255 - ext.length)}
+          selection={sel}
+          onSelectionChange={() => { if (sel) setSel(undefined); }}
+          returnKeyType="done"
+          onSubmitEditing={onSave}
+          accessibilityLabel="Перейменувати"
+          style={[styles.input, styles.fill, {
+            backgroundColor: c.surface, borderColor: c.fieldBorder, borderRadius: theme.radius.md,
+            paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm, color: c.text, fontSize: theme.type.body.fontSize,
+          }, theme.fontsLoaded ? { fontFamily: theme.type.body.fontFamily } : null]}
+        />
+        {ext ? <AppText color="textMuted">{ext}</AppText> : null}
+      </View>
+      <View style={[styles.row, { gap: theme.space.sm }]}>
+        <View style={styles.fill}><Button label="Зберегти" onPress={onSave} disabled={stem === '' || stem === base} busy={busy} /></View>
         <View style={styles.fill}><Button label="Скасувати" variant="secondary" onPress={onCancel} /></View>
       </View>
     </View>

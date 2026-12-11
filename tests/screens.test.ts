@@ -1617,8 +1617,9 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('TaskFilesBlock.tsx: успіх — пачку геть (посилань на файли не тримаємо)', fbCode.includes('if (r === null) { setQueue((q) => q.filter((b) => b.intent.key !== key)); return; }'));
   check('TaskFilesBlock.tsx: файли — лише кеш (без FileSystem / MediaLibrary / documentDirectory)', !/FileSystem|MediaLibrary|documentDirectory|AsyncStorage/.test(fbCode));
   check('TaskFilesBlock.tsx: PATCH / DELETE — лише parts.act', fbCode.split('parts.act(').length - 1 === 2 && !/session\.authed|request\(/.test(fbCode));
-  check('TaskFilesBlock.tsx: перейменування — виділено назву без розширення; «Зберегти» неактивна', fbCode.includes("const dot = start.lastIndexOf('.');")
-    && fbCode.includes("disabled={clean === '' || clean === start}"));
+  // MM-9h2: розбір розширення — splitExt з ядра; «Зберегти» — за renameStem.
+  check('TaskFilesBlock.tsx: перейменування — виділено ім\'я без розширення; «Зберегти» неактивна', fbCode.includes("const { base, ext } = splitExt(f.original_filename ?? '');")
+    && fbCode.includes("disabled={stem === '' || stem === base}"));
   // client_key — три маршрути, усі через parts.create. MM-9f: + createWorkItem (через useTaskCreate / withRetries) — 5 входжень.
   check('create( для трьох маршрутів з client_key', cb.split('parts.create(').length - 1 === 2 && fbCode.split('parts.create(').length - 1 === 1
     // MM-9g (Л8): + поле client_key у uploadInlineImage — 6 (без коментарів).
@@ -2044,6 +2045,24 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     const dev = x.split('if (__DEV__) console.log(').length - 1;
     check(`9h ${f}: кожен console.log — під __DEV__ (${dev}/${all})`, all === dev);
   }
+}
+
+// MM-9h2 (Л6): рядок файла — назва файла; перейменування — ім'я без розширення (як веб).
+{
+  const fb = src['TaskFilesBlock.tsx'].replace(/^\s*\/\/.*$/gm, '');
+  const row = fb.slice(fb.indexOf('function FileRow('), fb.indexOf('function RenameRow('));
+  const rr = fb.slice(fb.indexOf('function RenameRow('), fb.indexOf('function QueueRow('));
+  check('9h2 FileRow: назва — f.original_filename || \'Файл без назви\'', row.includes("const name = f.original_filename || 'Файл без назви';"));
+  check('9h2 FileRow: головний рядок — {name}, ellipsizeMode="middle"', row.includes('<AppText numberOfLines={1} ellipsizeMode="middle">{name}</AppText>'));
+  check('9h2 FileRow: головного рядка {k.name} немає', !/>\{k\.name\}</.test(fb));
+  check('9h2 FileRow: accessibilityLabel «Файл <тип>: <назва>, <розмір>»', row.includes("accessibilityLabel={`Файл${k.name ? ` ${k.name}` : ''}: ${name}${size ? `, ${size}` : ''}`}"));
+  check('9h2 saveRename: renameTaskFile( з renameStem(', fb.includes('const name = renameStem(rename.text, ext);')
+    && fb.includes('renameTaskFile(tk, taskId, attId, name)') && !fb.includes('rename.text.trim()'));
+  check('9h2 меню «Перейменувати»: поле — splitExt(…).base', fb.includes("setRename({ f, text: splitExt(f.original_filename ?? '').base })"));
+  check('9h2 RenameRow: виділено все поле, maxLength — 255 − ext', rr.includes('{ start: 0, end: base.length }') && rr.includes('maxLength={Math.max(1, 255 - ext.length)}'));
+  check('9h2 RenameRow: розширення — підписом textMuted', rr.includes('{ext ? <AppText color="textMuted">{ext}</AppText> : null}'));
+  check('9h2 RenameRow: onFocus={reveal} і useRevealOnFocus(block) на місці', rr.includes('onFocus={reveal}') && rr.includes('useRevealOnFocus(block)'));
+  check("9h2 screens: розбору розширення (lastIndexOf('.')) у TaskFilesBlock немає", !fb.includes("lastIndexOf('.')"));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);

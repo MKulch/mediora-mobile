@@ -276,6 +276,21 @@ export function moveFingerprint(body: unknown): string | null {
   return typeof f === 'string' && f !== '' ? f : typeof f === 'number' ? String(f) : null;
 }
 
+// MM-9h2: перейменування файла — як веб (Attachments.svelte). Розширення — з останньої крапки; крапка на початку розширенням
+// не є (семантика path.extname). Сервер Медіори доклеює розширення з нинішньої назви сам — на сервер іде ім'я без розширення.
+export function splitExt(fn: string): { base: string; ext: string } {
+  const i = fn.lastIndexOf('.');
+  if (i <= 0) return { base: fn, ext: '' };
+  return { base: fn.slice(0, i), ext: fn.slice(i) };
+}
+
+// Набране розширення (без урахування регістру) відкидається.
+export function renameStem(raw: string, ext: string): string {
+  const s = raw.trim();
+  if (!ext) return s;
+  return s.toLowerCase().endsWith(ext.toLowerCase()) ? s.slice(0, -ext.length).trim() : s;
+}
+
 // Свайп «Термін» / «Ще» в списку: співробітник — відповідальний чи постановник; зовнішній — відповідальний. Решта — через картку.
 export function canSwipeDue(row: Pick<TaskRow, 'assignee' | 'author'>, meId: string | null, external: boolean): boolean {
   if (!meId) return false;
