@@ -31,7 +31,7 @@ import { EDIT_FALLBACK } from '../tasks/taskEdit';
 import { getMentionCandidates, patchWorkItem, uploadInlineImage, workItemFileUrl } from '../tasks/tasksApi';
 import { useTaskCard } from '../tasks/useTaskCard';
 import { useTheme } from '../theme/ThemeProvider';
-import { minTouch } from '../theme/tokens';
+import { minTouch, space } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
@@ -43,6 +43,7 @@ const INLINE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const MENTION_DELAY_MS = 250;
 const MENTION_MAX = 8;
 const PROGRESS_MS = 200;
+const READY_MS = 10000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // Одна картинка опису для редактора: адреса й Bearer — useMedioraImage (токен лише Медіорі), байти — imageDataUrl.
@@ -168,7 +169,16 @@ function DescView({ id }: { id: string }) {
     setDirty(!sameDoc(d, base.current));
   }, []);
   const onState = useCallback(async (s: EditorState) => { setEdState(s); }, []);
-  const onReady = useCallback(async () => {}, []);
+  // MM-9h (Л3): запасний шлях — onReady не прийшов за READY_MS після показу редактора → текст і «Спробувати ще».
+  const readyRef = useRef(false);
+  const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [stalled, setStalled] = useState(false);
+  const onReady = useCallback(async () => {
+    readyRef.current = true;
+    if (readyTimer.current) clearTimeout(readyTimer.current);
+    readyTimer.current = null;
+    setStalled(false);
+  }, []);
   const onCmd = useCallback((type: string, arg?: unknown) => setCmd((p) => ({ n: (p?.n ?? 0) + 1, type, arg })), []);
 
   // Згадки (Л9): лише співробітнику; q ≥ 2; затримка 250 мс; відповідь для старого q — геть.
@@ -235,6 +245,29 @@ function DescView({ id }: { id: string }) {
       : descError(e instanceof ApiError ? e.code : null, e instanceof ApiError ? e.status : null, e instanceof ApiError ? e.body : null));
   };
   const loaders = useMemo(() => imgIds.filter((x) => !images[x]), [imgIds, images]);
+
+  // Таймер onReady — на кожне нове завантаження редактора (новий epoch = новий key).
+  const epoch = opened?.epoch ?? null;
+  useEffect(() => {
+    if (epoch === null) return;
+    readyRef.current = false;
+    setStalled(false);
+    const tm = setTimeout(() => {
+      readyTimer.current = null;
+      if (readyRef.current || !alive.current) return;
+      if (__DEV__) console.log('[desc]', 'onReady timeout', READY_MS, 'epoch', epoch);
+      setStalled(true);
+    }, READY_MS);
+    readyTimer.current = tm;
+    return () => { clearTimeout(tm); if (readyTimer.current === tm) readyTimer.current = null; };
+  }, [epoch]);
+
+  // «Спробувати ще»: новий key редактора, документ — введене (cur.current), інакше як було; base і dirty — без змін.
+  // cmd — геть: новий екземпляр редактора інакше виконав би останню команду панелі вдруге.
+  const retryEditor = () => {
+    setCmd(null);
+    setOpened((o) => (o ? { ...o, doc: cur.current ?? o.doc, epoch: o.epoch + 1 } : o));
+  };
 
   const reread = async (): Promise<TaskCard | null> => {
     await t.reload();
@@ -349,13 +382,20 @@ function DescView({ id }: { id: string }) {
       {header}
       {loaders.map((x) => <ImageLoader key={x} taskId={id} attId={x} onData={onImageData} />)}
       <View style={styles.fill}>
-        <DescEditor key={opened.epoch} dom={{ style: { flex: 1 }, scrollEnabled: true }}
-          doc={opened.doc} placeholder="Опис завдання…" images={images} mentions={!external} cmd={cmd}
-          palette={{
-            text: c.text, muted: c.textMuted, bg: c.bg, accent: c.accentText, border: c.border, surface: c.bubbleOther,
-            fontSize: theme.type.body.fontSize, lineHeight: theme.type.body.lineHeight,
-          }}
-          onChange={onChange} onState={onState} onMention={onMention} onReady={onReady} />
+        {stalled ? (
+          <View style={[styles.fill, styles.stalled, { gap: theme.space.md, padding: theme.space.lg }]}>
+            <AppText variant="subtitle" style={styles.textCenter}>Редактор не завантажився.</AppText>
+            <Button label="Спробувати ще" onPress={retryEditor} />
+          </View>
+        ) : (
+          <DescEditor key={opened.epoch} dom={{ style: { flex: 1 }, scrollEnabled: true }}
+            doc={opened.doc} placeholder="Опис завдання…" images={images} mentions={!external} cmd={cmd}
+            palette={{
+              text: c.text, muted: c.textMuted, bg: c.bg, accent: c.accentText, border: c.border, surface: c.bubbleOther,
+              fontSize: theme.type.body.fontSize, lineHeight: theme.type.body.lineHeight,
+            }}
+            onChange={onChange} onState={onState} onMention={onMention} onReady={onReady} />
+        )}
       </View>
       {fail ? (
         <AppText color="danger" accessibilityLiveRegion="polite" style={{ paddingHorizontal: theme.space.lg, paddingVertical: theme.space.xs }}>
@@ -383,7 +423,8 @@ function DescView({ id }: { id: string }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   textCenter: { textAlign: 'center' },
-  headerBtn: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
+  headerBtn: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.sm },
+  stalled: { alignItems: 'stretch', justifyContent: 'center' },
   off: { opacity: 0.5 },
   pressed: { opacity: 0.6 },
 });

@@ -327,8 +327,11 @@ check('package.json: react-native-worklets 0.13.0', deps['react-native-worklets'
 const DEV_LOG = 'if (__DEV__) console.log(`[shared] ';
 // MM-8c (Л2): і заміри NotificationsScreen.tsx — лише рядком `if (__DEV__) console.log(`[notify] …`.
 const DEV_NOTIFY = 'if (__DEV__) console.log(`[notify] ';
+// MM-9h (Л3): і TaskDescScreen.tsx — лише рядком `if (__DEV__) console.log('[desc]', …` (таймер onReady).
+const DEV_DESC = "if (__DEV__) console.log('[desc]', ";
 for (const f of SCREENS) {
-  const t = f === 'SharedScreen.tsx' ? src[f].split(DEV_LOG).join('') : f === 'NotificationsScreen.tsx' ? src[f].split(DEV_NOTIFY).join('') : src[f];
+  const t = f === 'SharedScreen.tsx' ? src[f].split(DEV_LOG).join('') : f === 'NotificationsScreen.tsx' ? src[f].split(DEV_NOTIFY).join('')
+    : f === 'TaskDescScreen.tsx' ? src[f].split(DEV_DESC).join('') : src[f];
   check(`src/screens/${f}: без console.`, !/console\./.test(t));
 }
 // MM-7f2 А (Л6): файли — відкрити чи поділитись.
@@ -1850,7 +1853,7 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('9g TaskDescScreen: завеликий — без запиту', desc.includes('if (docBytes(doc) > DESC_MAX_BYTES) { setFail(DESC_TOO_LARGE); return; }'));
   check('9g TaskDescScreen: невідомі вузли — питання перед правкою', desc.includes('unknownIn(raw).length > 0') && desc.includes('stripUnknown(raw)'));
   check('9g TaskDescScreen: панель над клавіатурою', desc.includes('useKeyboardInset()') && desc.includes('paddingBottom: kb > 0 ? kb : insets.bottom'));
-  check('9g TaskDescScreen: без console', !/console\./.test(desc));
+  check('9g TaskDescScreen: без console (крім [desc] під __DEV__, MM-9h)', !/console\./.test(desc.split(DEV_DESC).join('')));
   check('9g TaskDescScreen: dom — flex 1, scrollEnabled', desc.includes("dom={{ style: { flex: 1 }, scrollEnabled: true }}"));
   check('9g EditorToolbar: useKeyboardInset у аркуші посилання, ScrollView horizontal', bar.includes('<ScrollView horizontal') && bar.includes('useKeyboardInset()'));
   check('9g EditorToolbar: «Згадка» — лише коли mentions', bar.includes("{mentions ? btn('Згадка'"));
@@ -1925,6 +1928,34 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   // fileShare: нова функція — кеш застосунку, прибрати підтеку, без заголовків з себе.
   check('9g fileShare.ts: imageDataUrl — через download і прибирання підтеки', fsh.includes('export async function imageDataUrl(')
     && fsh.includes('const file = await download(src,') && fsh.includes('if (dir?.exists) dir.delete();'));
+}
+
+// MM-9h (Л13, коміт А): редактор опису в деві — react-native-web, заголовок, запасний текст; DescEditor без змін.
+{
+  const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string>; overrides: Record<string, string> };
+  check('9h package.json: react-native-web рівно 0.21.4', pkg.dependencies['react-native-web'] === '0.21.4');
+  const tip = Object.entries(pkg.dependencies).filter(([k]) => k.startsWith('@tiptap/'));
+  check(`9h package.json: @tiptap/* — 3.28.0 (${tip.length})`, tip.length === 10 && tip.every(([, v]) => v === '3.28.0'));
+  const ov = Object.entries(pkg.overrides ?? {});
+  check(`9h package.json: overrides — лише @tiptap/* 3.28.0 (${ov.length})`, ov.length === 34 && ov.every(([k, v]) => k.startsWith('@tiptap/') && v === '3.28.0'));
+  const lay = route['_layout.tsx'];
+  const dBlock = lay.slice(lay.indexOf('name="task-desc/[id]"'), lay.indexOf('/>', lay.indexOf('name="task-desc/[id]"')));
+  check("9h _layout: task-desc — headerTitleAlign: 'center'", dBlock.includes("headerTitleAlign: 'center'"));
+  check("9h _layout: headerTitleAlign — лише в task-desc", lay.split('headerTitleAlign').length - 1 === 1);
+  const desc = src['TaskDescScreen.tsx'] ?? '';
+  check('9h TaskDescScreen: «Редактор не завантажився.» і «Спробувати ще»', desc.includes('>Редактор не завантажився.<')
+    && desc.includes('<Button label="Спробувати ще" onPress={retryEditor} />'));
+  check('9h TaskDescScreen: таймер onReady 10 с', desc.includes('const READY_MS = 10000;') && desc.includes('}, READY_MS);')
+    && desc.includes('if (readyRef.current || !alive.current) return;'));
+  check('9h TaskDescScreen: onReady — таймер геть', /const onReady = useCallback\(async \(\) => \{\s*readyRef\.current = true;\s*if \(readyTimer\.current\) clearTimeout\(readyTimer\.current\);/.test(desc));
+  check('9h TaskDescScreen: «Спробувати ще» — введене з cur.current, новий key', desc.includes('doc: cur.current ?? o.doc, epoch: o.epoch + 1')
+    && desc.includes('<DescEditor key={opened.epoch}'));
+  check('9h TaskDescScreen: кнопки заголовка — відступ space.sm', desc.includes('paddingHorizontal: space.sm'));
+  check('9h TaskDescScreen: console.log — лише [desc] під __DEV__', desc.split('console.').length - 1 === desc.split(DEV_DESC).length - 1
+    && desc.split(DEV_DESC).length - 1 === 1);
+  const ed = read('src/richEditor/DescEditor.tsx');
+  check('9h DescEditor: як і раніше use dom першим рядком', ed.startsWith("'use dom';"));
+  check('9h DescEditor: як і раніше без react-native / Bearer / console.log', !/from 'react-native|Bearer|console\.log/.test(ed));
 }
 
 console.log(`${pass} PASS / ${fail} FAIL`);
