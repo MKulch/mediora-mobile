@@ -4,12 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
 import type { ColorName } from '../theme/tokens';
+import { KeyboardScroll } from './KeyboardScroll';
 import { useKeyboardInset } from './useKeyboardInset';
 
 // MM-5a (Л8): екран — фон і відступи безпечних зон; scroll — прокрутка, keyboard — зсув над клавіатурою.
 // MM-7c2 (Л2): keyboard — нижній відступ = висота клавіатури (обгортка RN «avoiding view» на Android edge-to-edge
 // відступу не давала: система не стискає вікно, а рамку вона міряє відносно батька під заголовком стека).
 // MM-5c: insets — які безпечні зони бере екран (верх віддає заголовок стека, низ — панель вкладок).
+// MM-9h (Л8): scroll + keyboard — KeyboardScroll (відступ клавіатури й прокрутка до поля — там; тут без подвоєння);
+// keyboard без scroll (ChatScreen) — як було.
 export function Screen({ children, scroll = false, keyboard = false, centered = false, insets: edges = 'all', background = 'bg' }: {
   children: ReactNode;
   scroll?: boolean;
@@ -20,7 +23,8 @@ export function Screen({ children, scroll = false, keyboard = false, centered = 
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const kb = useKeyboardInset(keyboard);
+  const kbScroll = scroll && keyboard;
+  const kb = useKeyboardInset(keyboard && !kbScroll);
   const top = edges !== 'bottom' ? insets.top : 0;
   const bottom = edges !== 'top' ? insets.bottom : 0;
   const pad = {
@@ -31,7 +35,14 @@ export function Screen({ children, scroll = false, keyboard = false, centered = 
   };
   const layout = centered ? styles.centered : null;
 
-  const body = scroll ? (
+  const body = kbScroll ? (
+    <KeyboardScroll
+      style={styles.fill}
+      contentContainerStyle={[{ flexGrow: 1 }, pad, layout]}
+    >
+      {children}
+    </KeyboardScroll>
+  ) : scroll ? (
     <ScrollView
       style={styles.fill}
       contentContainerStyle={[{ flexGrow: 1 }, pad, layout]}

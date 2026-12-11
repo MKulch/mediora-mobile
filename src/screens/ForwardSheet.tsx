@@ -19,6 +19,7 @@ import type { Message } from '../messenger/threadCore';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 import { Avatar } from '../ui/Avatar';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -29,6 +30,8 @@ export function ForwardSheet({ message, fromId, onDone, onClose }: {
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці.
+  const kb = useKeyboardInset();
   const { session, state: auth } = useSession();
   const external = auth.kind === 'signedIn' && isExternal(auth.user);
   const { conversations, reloadQuiet } = useMessenger();
@@ -94,7 +97,7 @@ export function ForwardSheet({ message, fromId, onDone, onClose }: {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={[styles.fill, {
-        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: insets.bottom + theme.space.md,
+        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: kb > 0 ? kb : insets.bottom + theme.space.md,
         paddingHorizontal: theme.space.md, gap: theme.space.md,
       }]}>
         <View style={[styles.row, { gap: theme.space.sm }]}>
@@ -126,6 +129,7 @@ export function ForwardSheet({ message, fromId, onDone, onClose }: {
               data={list}
               keyExtractor={(x) => String(x.id)}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               renderItem={({ item }) => <TargetRow chat={item} sending={sending === item.id} onPress={() => pick(item)} />}
             />
           )}

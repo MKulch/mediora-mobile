@@ -1715,7 +1715,8 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
     && ts.includes('<Ionicons name="add" size={28} color={c.onAccent} />'));
   check('TasksScreen.tsx: співробітнику — аркуш, зовнішньому — /task-new', ts.includes("onPress={() => (external ? router.push('/task-new') : setQuick(true))}")
     && ts.includes('{quick ? <QuickTaskSheet onClose={() => setQuick(false)} /> : null}'));
-  check('TasksScreen.tsx: нижній відступ списку — під кнопку', ts.split('contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}').length - 1 === 2);
+  // MM-9h (Л11): плюс клавіатура, коли відкрита.
+  check('TasksScreen.tsx: нижній відступ списку — під кнопку', ts.split('contentContainerStyle={{ paddingBottom: (kb > 0 ? kb : 0) + FAB + theme.space.md * 2 }}').length - 1 === 2);
   check('QuickTaskSheet.tsx: «Усі поля» — putDraft і /task-new', qsCode.includes("putDraft(form);\n    onClose();\n    router.push('/task-new');"));
   check('QuickTaskSheet.tsx: «Створити» — canCreate, успіх — картка', qsCode.includes('disabled={!ready}') && qsCode.includes('router.push(`/task/${r.id}`);'));
   check('QuickTaskSheet.tsx: помилка — текст, введене лишається', qsCode.includes("if ('error' in r) { if (r.error !== '') setFail(r.error); return; }"));
@@ -1987,6 +1988,61 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   }
   for (const f of ['TaskScreen.tsx', 'TaskNewScreen.tsx', 'QuickTaskSheet.tsx', 'TaskFilters.tsx']) {
     check(`9h ${f}: у завданнях excludedNote — «уже обрано»`, withMe(src[f]).every((x) => x.includes('excludedNote="уже обрано"')));
+  }
+}
+
+// MM-9h (Л13, коміт В): поля й нові елементи над клавіатурою — KeyboardScroll, useRevealOnFocus, списки з пошуком.
+{
+  const ks = read('src/ui/KeyboardScroll.tsx');
+  const scr = read('src/ui/Screen.tsx');
+  check('9h KeyboardScroll: висота клавіатури — лише useKeyboardInset (одне джерело)', ks.includes('const kb = useKeyboardInset();')
+    && !/Keyboard\.addListener|KeyboardAvoidingView/.test(ks));
+  check('9h KeyboardScroll: контейнер стискається на kb', ks.includes('kb > 0 ? { paddingBottom: kb } : null'));
+  check('9h KeyboardScroll: прокрутка — revealTarget з margin space.lg і scrollTo', ks.includes('revealTarget({ top, height, scrollY: scrollY.current, viewH: viewH.current, margin })')
+    && ks.includes('const margin = theme.space.lg;') && ks.includes('scrollTo({ y, animated: true })'));
+  check('9h KeyboardScroll: вимір — measureLayout відносно getInnerViewRef, поле — currentlyFocusedInput',
+    ks.includes('getInnerViewRef') && ks.includes('node.measureLayout(inner,') && ks.includes('TextInput.State.currentlyFocusedInput()'));
+  check('9h KeyboardScroll: keyboardDismissMode типово не ставиться', !ks.includes('keyboardDismissMode='));
+  check('9h KeyboardScroll: пропси ScrollView — наскрізь', ks.includes('{...rest}') && ks.includes('ScrollViewProps'));
+  check('9h KeyboardScroll: клавіатура відкрилась / вміст виріс / onFocus — reveal', ks.includes('if (kb > 0) later();')
+    && ks.includes('if (kbRef.current > 0 && TextInput.State.currentlyFocusedInput()) later();') && ks.includes('export function useRevealOnFocus('));
+  check('9h KeyboardScroll: console.log лише [reveal] під __DEV__', ks.split('console.').length - 1 === 1
+    && ks.includes("if (__DEV__) console.log('[reveal]', top, height, scrollY.current, viewH.current, y);"));
+  check('9h Screen: scroll + keyboard — KeyboardScroll; useKeyboardInset без подвоєння', scr.includes('<KeyboardScroll')
+    && scr.includes('const kbScroll = scroll && keyboard;') && scr.includes('useKeyboardInset(keyboard && !kbScroll)'));
+  check('9h TaskScreen: KeyboardScroll з RefreshControl; голого <ScrollView немає', src['TaskScreen.tsx'].includes('<KeyboardScroll')
+    && !src['TaskScreen.tsx'].includes('<ScrollView') && /<KeyboardScroll[\s\S]*?refreshControl=\{\s*<RefreshControl/.test(src['TaskScreen.tsx']));
+  check('9h TaskNewScreen: KeyboardScroll, без useKeyboardInset і <ScrollView', src['TaskNewScreen.tsx'].includes('<KeyboardScroll')
+    && !src['TaskNewScreen.tsx'].includes('useKeyboardInset') && !src['TaskNewScreen.tsx'].includes('<ScrollView'));
+  // Кожен <TextInput — з onFocus; файл — з useRevealOnFocus.
+  for (const f of ['TaskScreen.tsx', 'ChecklistBlock.tsx', 'TaskFilesBlock.tsx', 'TagsField.tsx', 'TaskNewScreen.tsx']) {
+    const tags = src[f].split('<TextInput').slice(1).map((x) => x.slice(0, x.indexOf('/>')));
+    check(`9h ${f}: кожен <TextInput — з onFocus (${tags.length})`, tags.length > 0 && tags.every((x) => /\bonFocus=/.test(x)));
+    check(`9h ${f}: useRevealOnFocus`, src[f].includes('useRevealOnFocus('));
+  }
+  const cl = src['ChecklistBlock.tsx'];
+  check('9h ChecklistBlock: Field — onFocus обовʼязковий і на TextInput', cl.includes('onBlur?: () => void; onFocus: () => void;') && cl.includes('onFocus={onFocus}'));
+  check('9h ChecklistBlock: новий чек-лист — «+ Пункт» у новому списку (рівно один новий id)', cl.includes('before.current = new Set(card.checklists.map((cl) => cl.id));')
+    && cl.includes('if (fresh.length === 1) setAutoAdd(fresh[0].id);') && cl.includes("autoAdd={autoAdd === cl.id}"));
+  check('9h ChecklistBlock: «+ Пункт» — блок з помилкою', /<View ref=\{addBlock\}[\s\S]*?onFocus=\{revealAdd\}[\s\S]*?\{fail \?/.test(cl));
+  // Списки з полем пошуку.
+  for (const f of ['PeoplePicker.tsx', 'ClientSheet.tsx', 'ParentSheet.tsx', 'SpaceSheet.tsx', 'ForwardSheet.tsx', 'SearchScreen.tsx', 'SharedScreen.tsx', 'TasksScreen.tsx']) {
+    check(`9h ${f}: keyboardDismissMode="on-drag" і useKeyboardInset`, src[f].includes('keyboardDismissMode="on-drag"') && src[f].includes('const kb = useKeyboardInset();'));
+  }
+  for (const f of ['PeoplePicker.tsx', 'ClientSheet.tsx', 'ParentSheet.tsx', 'SpaceSheet.tsx', 'ForwardSheet.tsx']) {
+    check(`9h ${f}: низ контейнера = клавіатура`, src[f].includes('paddingBottom: kb > 0 ? kb : insets.bottom + theme.space.md,'));
+  }
+  // console.log у змінених файлах MM-9h — під __DEV__.
+  const changed: Record<string, string> = { 'src/ui/KeyboardScroll.tsx': ks, 'src/ui/Screen.tsx': scr, 'src/ui/keyboardCore.ts': read('src/ui/keyboardCore.ts') };
+  for (const f of ['TaskDescScreen.tsx', 'PeoplePicker.tsx', 'TaskScreen.tsx', 'TaskNewScreen.tsx', 'QuickTaskSheet.tsx', 'TaskFilters.tsx', 'ChecklistBlock.tsx',
+    'TaskFilesBlock.tsx', 'TagsField.tsx', 'ClientSheet.tsx', 'ParentSheet.tsx', 'SpaceSheet.tsx', 'ForwardSheet.tsx', 'SearchScreen.tsx', 'SharedScreen.tsx', 'TasksScreen.tsx']) {
+    changed['src/screens/' + f] = src[f];
+  }
+  changed['app/_layout.tsx'] = route['_layout.tsx'];
+  for (const [f, x] of Object.entries(changed)) {
+    const all = x.split('console.log(').length - 1;
+    const dev = x.split('if (__DEV__) console.log(').length - 1;
+    check(`9h ${f}: кожен console.log — під __DEV__ (${dev}/${all})`, all === dev);
   }
 }
 

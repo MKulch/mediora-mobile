@@ -24,6 +24,7 @@ import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 import { FileBadge } from './FileBadge';
 import { PhotoViewer } from './PhotoViewer';
 
@@ -60,6 +61,9 @@ const goMessage = (cid: number, messageId: number) => router.push('/chat/' + cid
 
 export function SharedScreen({ conversationId, initial }: { conversationId: number | null; initial: SharedKind }) {
   const theme = useTheme();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці.
+  const kb = useKeyboardInset();
+  const kbPad = kb > 0 ? { paddingBottom: kb } : null;
   const c = theme.colors;
   const { session } = useSession();
   const { width } = useWindowDimensions();
@@ -250,7 +254,8 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
         numColumns={3}
         keyExtractor={(x) => x.key}
         columnWrapperStyle={{ gap }}
-        contentContainerStyle={{ gap }}
+        contentContainerStyle={[{ gap }, kbPad]}
+        keyboardDismissMode="on-drag"
         renderItem={({ item }) => {
           if (item.kind === 'head') {
             return <AppText variant="label" color="textMuted" accessibilityRole="header" style={{ width: width - side * 2 - gap * 2, paddingTop: theme.space.sm }}>{item.label}</AppText>;
@@ -271,6 +276,8 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
       <FlatList
         key="files"
         data={items as SharedFile[]}
+        contentContainerStyle={kbPad}
+        keyboardDismissMode="on-drag"
         keyExtractor={(x) => String(x.id)}
         renderItem={({ item }) => <SharedFileRow f={item} meta={fileMeta(item, now)} onMessage={() => goMessage(cid, item.message_id)}
           onFail={() => setNote('Не вдалося відкрити файл.')} />}
@@ -285,6 +292,8 @@ export function SharedScreen({ conversationId, initial }: { conversationId: numb
       <FlatList
         key="links"
         data={links}
+        contentContainerStyle={kbPad}
+        keyboardDismissMode="on-drag"
         keyExtractor={(x) => x.key}
         renderItem={({ item }) => (
           <View style={[styles.row, { gap: theme.space.sm }]}>

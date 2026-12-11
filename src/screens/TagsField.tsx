@@ -1,7 +1,7 @@
 // MM-9d (Л6): «Теги» картки з правкою (лише співробітнику, perms.tags): чипи з «×» (DELETE …/tags/<тег>),
 // «+ Тег» → поле з підказками (getTags від 1 знака через 300 мс; відповідь для старого запиту — геть),
 // Enter чи тап підказки — POST …/tags. Запити правки — через edit картки (без автоповтору, після — перечитування).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { useSession } from '../auth/SessionProvider';
@@ -11,6 +11,7 @@ import type { EditResult } from '../tasks/useTaskCard';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { useRevealOnFocus } from '../ui/KeyboardScroll';
 
 const PAUSE = 300;
 const MAX_TAG = 50;
@@ -32,6 +33,9 @@ export function TagsField({ taskId, tags, busy, edit, local }: {
   const [hints, setHints] = useState<string[]>([]);
   const [fail, setFail] = useState<string | null>(null);
   const seq = useRef(0);
+  // MM-9h (Л9): поле + підказки під ним — у видиме після фокусу (і коли підказки прийшли — KeyboardScroll, вміст виріс).
+  const block = useRef<ComponentRef<typeof View>>(null);
+  const reveal = useRevealOnFocus(block);
   const tagsRef = useRef(tags);
   tagsRef.current = tags;
 
@@ -94,10 +98,11 @@ export function TagsField({ taskId, tags, busy, edit, local }: {
         ) : null}
       </View>
       {adding ? (
-        <View style={[styles.full, { gap: theme.space.xs }]}>
+        <View ref={block} style={[styles.full, { gap: theme.space.xs }]}>
           <TextInput
             value={text}
             onChangeText={setText}
+            onFocus={reveal}
             autoFocus
             autoCorrect={false}
             maxLength={MAX_TAG}

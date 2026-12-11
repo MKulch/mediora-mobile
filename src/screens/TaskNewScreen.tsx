@@ -6,8 +6,8 @@
 // кандидати — учасники простору), «Термін», «З прийняттям», «Спостерігачі» (учасники простору). Права — лише сервер (правило 403).
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, router, useNavigation } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '../api/http';
@@ -26,8 +26,8 @@ import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
+import { KeyboardScroll, useRevealOnFocus } from '../ui/KeyboardScroll';
 import { Screen } from '../ui/Screen';
-import { useKeyboardInset } from '../ui/useKeyboardInset';
 import { ClientSheet } from './ClientSheet';
 import { DueSheet } from './DueSheet';
 import { PeoplePicker } from './PeoplePicker';
@@ -60,11 +60,17 @@ export function TaskNewScreen({ ctx }: { ctx: NewTaskCtx | null }) {
   return <NewTaskView ctx={ctx} external={external} />;
 }
 
+// MM-9h (Л9): поле форми — у видиме після фокусу (усередині KeyboardScroll; наявний onFocus — зберігається).
+function FormInput(props: ComponentProps<typeof TextInput>) {
+  const reveal = useRevealOnFocus();
+  const { onFocus } = props;
+  return <TextInput {...props} onFocus={(e) => { reveal(); onFocus?.(e); }} />;
+}
+
 function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) {
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
-  const kb = useKeyboardInset();
   const navigation = useNavigation() as unknown as BeforeRemoveNav;
   const { session, state } = useSession();
   const meId = state.kind === 'signedIn' ? state.user.id : null;
@@ -185,8 +191,9 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
       <Stack.Screen options={{ title: ctx.kind === 'sub' ? 'Нове підзавдання' : 'Нове завдання', headerRight: () => createBtn }} />
-      <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: theme.space.lg, gap: theme.space.lg, paddingBottom: (kb > 0 ? kb : insets.bottom) + theme.space.xl }}>
+      {/* MM-9h (Л8): KeyboardScroll — відступ клавіатури й прокрутка до поля (ручний відступ — геть, без подвоєння). */}
+      <KeyboardScroll style={styles.fill}
+        contentContainerStyle={{ padding: theme.space.lg, gap: theme.space.lg, paddingBottom: insets.bottom + theme.space.xl }}>
         {ctx.kind === 'sub' && parentTitle ? (
           <AppText variant="caption" color="textMuted" numberOfLines={2}>{`↑ ${parentTitle}`}</AppText>
         ) : null}
@@ -200,7 +207,7 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
         ) : null}
         {pre === 'ready' ? (<>
         <Section title="Назва">
-          <TextInput
+          <FormInput
             value={form.title}
             onChangeText={(v) => upd({ title: v })}
             autoFocus={!init.draft}
@@ -223,7 +230,7 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
               </Pressable>
             </View>
           ) : (
-            <TextInput
+            <FormInput
               value={form.description}
               onChangeText={(v) => upd({ description: v, doc: null })}
               multiline
@@ -267,7 +274,7 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
         {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
         <Button label="Створити" onPress={create} disabled={!ready} busy={busy} />
         </>) : null}
-      </ScrollView>
+      </KeyboardScroll>
       {editor === 'due' ? (
         <DueSheet title={form.title.trim() || 'Нове завдання'} dueAt={form.dueAt} busy={false}
           onSave={(b) => { upd({ dueAt: b.due_at }); return ok(); }} onClose={() => setEditor(null)} />

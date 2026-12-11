@@ -13,6 +13,7 @@ import type { EditResult } from '../tasks/useTaskCard';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 
 type SpaceBody = { space_id: string | null; confirm_space_move?: string };
 
@@ -28,6 +29,8 @@ export function SpaceSheet({ current, busy, onSave, onClose, required = false }:
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці.
+  const kb = useKeyboardInset();
   const { session } = useSession();
   const [q, setQ] = useState('');
   const [all, setAll] = useState<SpaceChoice[] | null>(null);
@@ -72,6 +75,7 @@ export function SpaceSheet({ current, busy, onSave, onClose, required = false }:
         data={rows}
         keyExtractor={(r) => r.id}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         renderItem={({ item }) => (
           <Pressable accessibilityRole="button" accessibilityState={{ selected: item.id === current, disabled: busy }} disabled={busy}
             onPress={() => save(item.id)}
@@ -86,7 +90,7 @@ export function SpaceSheet({ current, busy, onSave, onClose, required = false }:
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={[styles.fill, {
-        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: insets.bottom + theme.space.md,
+        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: kb > 0 ? kb : insets.bottom + theme.space.md,
         paddingHorizontal: theme.space.md, gap: theme.space.md,
       }]}>
         <View style={[styles.row, { gap: theme.space.sm }]}>

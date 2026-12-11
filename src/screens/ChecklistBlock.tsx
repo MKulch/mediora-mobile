@@ -4,8 +4,10 @@
 // Відмітка — одразу на екрані, при відмові — назад. Створення — parts.create з наміром intentFor (client_key, тихий повтор);
 // PATCH / DELETE — parts.act без автоповтору. Відповідь — повний стан чек-листів (applyChecklists), без GET.
 // Помилка — текстом під списком, якого стосується (⛔ Alert для помилок).
+// MM-9h (Л9, Л10): кожне поле — onFocus={useRevealOnFocus(блок)} (поле + помилка + кнопки над клавіатурою, KeyboardScroll картки);
+// новий чек-лист — одразу поле «+ Пункт» у фокусі (новий id — якого не було до запиту; не визначено однозначно — без автовідкриття).
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Alert, Pressable, StyleSheet, TextInput, View, type AccessibilityActionEvent } from 'react-native';
 
 import { intentFor, type Intent } from '../tasks/intentKey';
@@ -17,6 +19,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
+import { useRevealOnFocus } from '../ui/KeyboardScroll';
 import { Item, Sheet } from './TaskMoreSheet';
 
 type Report = (r: string | null) => void;
@@ -28,6 +31,21 @@ export function ChecklistBlock({ card, parts }: { card: TaskCard; parts: TaskPar
   const [fail, setFail] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const intent = useRef<Intent | null>(null);
+  const newBlock = useRef<ComponentRef<typeof View>>(null);
+  const revealNew = useRevealOnFocus(newBlock);
+  // Л10: id списків до запиту; після успіху — новий список (рівно один) відкриває «+ Пункт».
+  const before = useRef<Set<string> | null>(null);
+  const [added, setAdded] = useState(false);
+  const [autoAdd, setAutoAdd] = useState<string | null>(null);
+  useEffect(() => {
+    if (!added) return;
+    setAdded(false);
+    const prev = before.current;
+    before.current = null;
+    if (!prev) return;
+    const fresh = card.checklists.filter((cl) => !prev.has(cl.id));
+    if (fresh.length === 1) setAutoAdd(fresh[0].id);
+  }, [added, card.checklists]);
   if (card.checklists.length === 0 && !perms.checklist) return null;
 
   // Новий список: порожня назва — можна (назву дасть сервер).
@@ -38,16 +56,20 @@ export function ChecklistBlock({ card, parts }: { card: TaskCard; parts: TaskPar
     intent.current = it;
     setFail(null);
     setSending(true);
+    before.current = new Set(card.checklists.map((cl) => cl.id));
     void parts.create(it, (tk, key) => addChecklist(tk, card.id, title === '' ? null : title, key), parts.applyChecklists).then((r) => {
       setSending(false);
-      if (r === null) { intent.current = null; setDraft(null); }
+      if (r === null) { intent.current = null; setDraft(null); setAdded(true); }
       else if (r !== '') setFail(r);
     });
   };
 
   return (
     <View style={{ gap: theme.space.lg }}>
-      {card.checklists.map((cl) => <ListView key={cl.id} cl={cl} taskId={card.id} perms={perms} parts={parts} />)}
+      {card.checklists.map((cl) => (
+        <ListView key={cl.id} cl={cl} taskId={card.id} perms={perms} parts={parts}
+          autoAdd={autoAdd === cl.id} onAutoAdd={() => setAutoAdd(null)} />
+      ))}
       {perms.checklist ? (
         draft === null ? (
           <Pressable accessibilityRole="button" onPress={() => { setDraft(''); setFail(null); }}
@@ -55,8 +77,8 @@ export function ChecklistBlock({ card, parts }: { card: TaskCard; parts: TaskPar
             <AppText variant="label" color="accentText">+ Чек-лист</AppText>
           </Pressable>
         ) : (
-          <View style={{ gap: theme.space.sm }}>
-            <Field value={draft} onChange={setDraft} placeholder="Назва чек-листа" onSubmit={addList} />
+          <View ref={newBlock} style={{ gap: theme.space.sm }}>
+            <Field value={draft} onChange={setDraft} placeholder="Назва чек-листа" onSubmit={addList} onFocus={revealNew} />
             {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
             <View style={[styles.row, { gap: theme.space.sm }]}>
               <View style={styles.fill}><Button label="Додати" onPress={addList} busy={sending} /></View>
@@ -69,7 +91,9 @@ export function ChecklistBlock({ card, parts }: { card: TaskCard; parts: TaskPar
   );
 }
 
-function ListView({ cl, taskId, perms, parts }: { cl: CardChecklist; taskId: string; perms: Perms; parts: TaskParts }) {
+function ListView({ cl, taskId, perms, parts, autoAdd, onAutoAdd }: {
+  cl: CardChecklist; taskId: string; perms: Perms; parts: TaskParts; autoAdd: boolean; onAutoAdd(): void;
+}) {
   const theme = useTheme();
   const c = theme.colors;
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -82,6 +106,14 @@ function ListView({ cl, taskId, perms, parts }: { cl: CardChecklist; taskId: str
   const [sending, setSending] = useState(false);
   const intent = useRef<Intent | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const addBlock = useRef<ComponentRef<typeof View>>(null);
+  const revealAdd = useRevealOnFocus(addBlock);
+  useEffect(() => {
+    if (!autoAdd || !perms.checklist) return;
+    onAutoAdd();
+    setAdding('');
+    setFail(null);
+  }, [autoAdd, perms.checklist, onAutoAdd]);
 
   const doneOf = (it: CardChecklistItem): boolean => pending[it.id] ?? it.done;
   const done = cl.items.filter(doneOf).length;
@@ -237,11 +269,14 @@ function ListView({ cl, taskId, perms, parts }: { cl: CardChecklist; taskId: str
             <AppText variant="label" color="accentText">+ Пункт</AppText>
           </Pressable>
         ) : (
-          <Field inputRef={input} value={adding} onChange={setAdding} onSubmit={addItem} label="+ Пункт"
-            onBlur={() => setAdding((cur) => (cur !== null && cur.trim() === '' ? null : cur))} />
+          <View ref={addBlock} style={{ gap: theme.space.sm }}>
+            <Field inputRef={input} value={adding} onChange={setAdding} onSubmit={addItem} label="+ Пункт" onFocus={revealAdd}
+              onBlur={() => setAdding((cur) => (cur !== null && cur.trim() === '' ? null : cur))} />
+            {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
+          </View>
         )
       ) : null}
-      {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
+      {fail && !(perms.checklist && adding !== null) ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
       {menu?.kind === 'list' ? (
         <Sheet onClose={close}>
           <Item label="Перейменувати список" onPress={() => { close(); setRename({ id: null, text: cl.title }); }} />
@@ -265,9 +300,11 @@ function EditRow({ text, busy, onChange, onSave, onCancel }: {
   text: string; busy: boolean; onChange(t: string): void; onSave(): void; onCancel(): void;
 }) {
   const theme = useTheme();
+  const block = useRef<ComponentRef<typeof View>>(null);
+  const reveal = useRevealOnFocus(block);
   return (
-    <View style={{ gap: theme.space.sm }}>
-      <Field value={text} onChange={onChange} onSubmit={onSave} />
+    <View ref={block} style={{ gap: theme.space.sm }}>
+      <Field value={text} onChange={onChange} onSubmit={onSave} onFocus={reveal} />
       <View style={[styles.row, { gap: theme.space.sm }]}>
         <View style={styles.fill}><Button label="Зберегти" onPress={onSave} disabled={text.trim() === ''} busy={busy} /></View>
         <View style={styles.fill}><Button label="Скасувати" variant="secondary" onPress={onCancel} /></View>
@@ -276,9 +313,9 @@ function EditRow({ text, busy, onChange, onSave, onCancel }: {
   );
 }
 
-function Field({ value, onChange, onSubmit, placeholder, label, inputRef, onBlur }: {
+function Field({ value, onChange, onSubmit, placeholder, label, inputRef, onBlur, onFocus }: {
   value: string; onChange(t: string): void; onSubmit(): void; placeholder?: string; label?: string;
-  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>; onBlur?: () => void;
+  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>; onBlur?: () => void; onFocus: () => void;
 }) {
   const theme = useTheme();
   const c = theme.colors;
@@ -293,6 +330,7 @@ function Field({ value, onChange, onSubmit, placeholder, label, inputRef, onBlur
       blurOnSubmit={false}
       onSubmitEditing={onSubmit}
       onBlur={onBlur}
+      onFocus={onFocus}
       placeholder={placeholder}
       placeholderTextColor={c.textMuted}
       accessibilityLabel={label ?? placeholder}

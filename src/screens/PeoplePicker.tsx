@@ -16,6 +16,7 @@ import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 
 const PAUSE = 300;
 
@@ -43,6 +44,8 @@ export function PeoplePicker({
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці.
+  const kb = useKeyboardInset();
   const { session, state } = useSession();
   const meId = state.kind === 'signedIn' ? state.user.id : null;
   const me: FoundUser | null = includeMe && state.kind === 'signedIn' && /^[0-9]+$/.test(state.user.id)
@@ -128,6 +131,7 @@ export function PeoplePicker({
         data={found.users}
         keyExtractor={(u) => String(u.user_id)}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         renderItem={({ item }) => (
           <PersonRow u={item} inGroup={exclude.has(item.user_id)} checked={picked.has(item.user_id)} onPress={() => toggle(item)}
             single={single} opening={opening === item.user_id} excludedNote={excludedNote} />
@@ -139,7 +143,7 @@ export function PeoplePicker({
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={[styles.fill, {
-        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: insets.bottom + theme.space.md,
+        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: kb > 0 ? kb : insets.bottom + theme.space.md,
         paddingHorizontal: theme.space.md, gap: theme.space.md,
       }]}>
         <View style={[styles.row, { gap: theme.space.sm }]}>

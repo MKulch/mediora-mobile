@@ -13,6 +13,7 @@ import type { EditResult } from '../tasks/useTaskCard';
 import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 
 const PAUSE = 300;
 
@@ -28,6 +29,8 @@ export function ClientSheet({ current, busy, onSave, onClose }: {
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці.
+  const kb = useKeyboardInset();
   const { session } = useSession();
   const [q, setQ] = useState('');
   const [found, setFound] = useState<Found>({ status: 'short' });
@@ -74,6 +77,7 @@ export function ClientSheet({ current, busy, onSave, onClose }: {
         data={found.rows}
         keyExtractor={(r) => r.id}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         renderItem={({ item }) => (
           <Pressable accessibilityRole="button" accessibilityState={{ selected: item.id === current, disabled: busy }} disabled={busy}
             accessibilityLabel={[item.name, item.phone ?? '', item.manager ?? ''].filter(Boolean).join(', ')}
@@ -92,7 +96,7 @@ export function ClientSheet({ current, busy, onSave, onClose }: {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={[styles.fill, {
-        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: insets.bottom + theme.space.md,
+        backgroundColor: c.bg, paddingTop: insets.top + theme.space.sm, paddingBottom: kb > 0 ? kb : insets.bottom + theme.space.md,
         paddingHorizontal: theme.space.md, gap: theme.space.md,
       }]}>
         <View style={[styles.row, { gap: theme.space.sm }]}>

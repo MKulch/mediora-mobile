@@ -5,7 +5,7 @@
 // Помилка — «Не надіслано» + причина, «Спробувати ще» (ті самі файли, той самий ключ), «Прибрати»; успіх — пачка геть (посилань
 // на локальні файли не тримаємо). Перейменувати / видалити — лише f.canManage; PATCH / DELETE — parts.act без автоповтору.
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { openAttachment, shareAttachment } from '../media/fileShare';
@@ -22,6 +22,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
+import { useRevealOnFocus } from '../ui/KeyboardScroll';
 import { AttachSheet, type AttachKind } from './AttachSheet';
 import { FileBadge } from './FileBadge';
 import { Item, Sheet } from './TaskMoreSheet';
@@ -206,11 +207,15 @@ function RenameRow({ f, text, busy, onChange, onSave, onCancel }: {
   const dot = start.lastIndexOf('.');
   const [sel, setSel] = useState<{ start: number; end: number } | undefined>({ start: 0, end: dot > 0 ? dot : start.length });
   const clean = text.trim();
+  // MM-9h (Л9): блок «поле + кнопки» — у видиме після фокусу.
+  const block = useRef<ComponentRef<typeof View>>(null);
+  const reveal = useRevealOnFocus(block);
   return (
-    <View style={{ gap: theme.space.sm }}>
+    <View ref={block} style={{ gap: theme.space.sm }}>
       <TextInput
         value={text}
         onChangeText={onChange}
+        onFocus={reveal}
         autoFocus
         maxLength={255}
         selection={sel}

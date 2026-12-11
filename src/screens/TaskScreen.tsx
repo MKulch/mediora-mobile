@@ -7,8 +7,8 @@
 // MM-9e (Л7–Л10): чек-листи — ChecklistBlock, файли — TaskFilesBlock (дії — useTaskParts); «Історія» і «Змінити батьківське» — у «Ще».
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMedioraImage } from '../media/useMedioraImage';
@@ -32,6 +32,7 @@ import { minTouch } from '../theme/tokens';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
+import { KeyboardScroll, useRevealOnFocus } from '../ui/KeyboardScroll';
 import { Screen } from '../ui/Screen';
 import { ChecklistBlock } from './ChecklistBlock';
 import { ClientSheet } from './ClientSheet';
@@ -167,7 +168,8 @@ function TaskCardView({ id }: { id: string }) {
           </Pressable>
         ) : undefined,
       }} />
-      <ScrollView
+      {/* MM-9h (Л8): KeyboardScroll — поля картки й нові елементи над клавіатурою; RefreshControl — як був. */}
+      <KeyboardScroll
         style={styles.fill}
         contentContainerStyle={{ padding: theme.space.lg, gap: theme.space.lg, paddingBottom: theme.space.xl }}
         refreshControl={
@@ -199,7 +201,7 @@ function TaskCardView({ id }: { id: string }) {
               canRemove={(x) => perms.removeOther || x.id === meId || x.removable} onRemove={(x) => removePerson('watcher', x)} />
           </>
         )}
-      </ScrollView>
+      </KeyboardScroll>
       {strip ? (
         <View style={{ backgroundColor: c.elevated, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, padding: theme.space.md }}>
           <AppText variant="caption" accessibilityLiveRegion="polite">{strip}</AppText>
@@ -328,6 +330,9 @@ function Head({ card, now, t, patch }: { card: TaskCard; now: Date; t: TaskCardS
   const [draft, setDraft] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const clean = draft?.trim() ?? '';
+  // MM-9h (Л9): блок «поле + помилка + кнопки» — у видиме після фокусу.
+  const titleBlock = useRef<ComponentRef<typeof View>>(null);
+  const revealTitle = useRevealOnFocus(titleBlock);
   const saveTitle = () => {
     if (clean === '' || t.editing) return;
     if (clean === card.title) { setDraft(null); return; }
@@ -345,10 +350,11 @@ function Head({ card, now, t, patch }: { card: TaskCard; now: Date; t: TaskCardS
         </Pressable>
       ) : null}
       {draft !== null ? (
-        <View style={{ gap: theme.space.sm }}>
+        <View ref={titleBlock} style={{ gap: theme.space.sm }}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
+            onFocus={revealTitle}
             autoFocus
             multiline
             maxLength={500}

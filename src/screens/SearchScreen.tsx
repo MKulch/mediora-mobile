@@ -20,6 +20,7 @@ import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 
 const PAUSE = 400;
 const LIMIT = 30;
@@ -38,6 +39,8 @@ const failText = (e: unknown) => {
 
 export function SearchScreen({ conversationId }: { conversationId: number | null }) {
   const theme = useTheme();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці.
+  const kb = useKeyboardInset();
   const c = theme.colors;
   const { session } = useSession();
   const { conversations } = useMessenger();
@@ -114,6 +117,8 @@ export function SearchScreen({ conversationId }: { conversationId: number | null
         data={state.results}
         keyExtractor={(f) => String(f.id)}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={kb > 0 ? { paddingBottom: kb } : undefined}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         ListFooterComponent={more ? <ActivityIndicator color={c.accent} accessibilityLabel="Завантаження…" /> : undefined}

@@ -25,6 +25,7 @@ import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Screen } from '../ui/Screen';
+import { useKeyboardInset } from '../ui/useKeyboardInset';
 import { DueSheet } from './DueSheet';
 import { QuickTaskSheet } from './QuickTaskSheet';
 import { TabHeader } from './TabHeader';
@@ -46,6 +47,8 @@ const renderScroll = (p: ScrollViewProps) => <ScrollView {...p} />;
 
 export function TasksScreen() {
   const theme = useTheme();
+  // MM-9h (Л11): поле пошуку зверху — кінець списку над клавіатурою (низ контейнера = клавіатура), список ховає її при прокрутці. Панель вкладок ховається з клавіатурою (tabBarHideOnKeyboard).
+  const kb = useKeyboardInset();
   const c = theme.colors;
   const t = useTasks();
   const { view, items, error, loading, loadingMore, unread, scopes, filtersOn, query, external, meId, setFocused } = t;
@@ -168,7 +171,8 @@ export function TasksScreen() {
         ListFooterComponent={footer ?? undefined}
         onEndReached={() => latest.current.loadMore()}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}
+        contentContainerStyle={{ paddingBottom: (kb > 0 ? kb : 0) + FAB + theme.space.md * 2 }}
+        keyboardDismissMode="on-drag"
         refreshControl={refreshControl}
       />
     );
@@ -183,7 +187,8 @@ export function TasksScreen() {
         ListFooterComponent={footer ?? undefined}
         onEndReached={() => latest.current.loadMore()}
         onEndReachedThreshold={0.5}
-        contentContainerStyle={{ paddingBottom: FAB + theme.space.md * 2 }}
+        contentContainerStyle={{ paddingBottom: (kb > 0 ? kb : 0) + FAB + theme.space.md * 2 }}
+        keyboardDismissMode="on-drag"
         refreshControl={refreshControl}
       />
     );
