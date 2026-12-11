@@ -59,6 +59,8 @@ export function TaskFilters({ external, view, filters, clients, tags, onApply, o
     return (
       <PeoplePicker
         single
+        includeMe
+        excludedNote="уже обрано"
         title="Виконавець"
         exclude={NO_ONE}
         confirmLabel={() => 'Показати'}

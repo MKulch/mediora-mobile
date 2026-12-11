@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
+import { isExternal } from '../auth/session';
 import { useMedioraImage } from '../media/useMedioraImage';
 import { convError, parseUsers, type FoundUser } from '../messenger/conversationCore';
 import { searchUsers } from '../messenger/messengerApi';
@@ -23,7 +24,11 @@ type Found = { status: 'short' } | { status: 'loading' } | { status: 'ready'; us
 // MM-7h3 (Л2): single — тап по людині одразу onConfirm([id], [u]) (без вибору й кнопки; поки запит іде — інші тапи
 // ігноруються); lead — рядок між полем і результатами; другий аргумент onConfirm — вибрані в порядку вибору.
 // MM-9d (Л8): source — інше джерело кандидатів (учасники простору зовнішнього), від 0 знаків; без нього — searchUsers, як було.
-export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose, single = false, lead, source }: {
+// MM-9h (Л4): includeMe — рядок «я» (з сесії) першим над результатами за будь-якого стану пошуку; у результатах себе як і раніше
+// немає (parseUsers / parseMembers відсіюють) — дубля нема. Типово false — месенджер без змін. excludedNote — підпис виключених.
+export function PeoplePicker({
+  title, exclude, confirmLabel, onConfirm, onClose, single = false, lead, source, includeMe = false, excludedNote = 'уже в групі',
+}: {
   title: string;
   exclude: ReadonlySet<number>;
   confirmLabel(n: number): string;
@@ -32,12 +37,17 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
   single?: boolean;
   lead?: ReactNode;
   source?: (q: string) => Promise<FoundUser[]>;
+  includeMe?: boolean;
+  excludedNote?: string;
 }) {
   const theme = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const { session, state } = useSession();
   const meId = state.kind === 'signedIn' ? state.user.id : null;
+  const me: FoundUser | null = includeMe && state.kind === 'signedIn' && /^[0-9]+$/.test(state.user.id)
+    ? { user_id: Number(state.user.id), name: state.user.name, avatar_url: state.user.picture_url ?? null, is_external: isExternal(state.user) }
+    : null;
   const [q, setQ] = useState('');
   const [found, setFound] = useState<Found>({ status: 'short' });
   // Вибране — окремо від результатів: новий пошук його не губить.
@@ -120,7 +130,7 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
         keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => (
           <PersonRow u={item} inGroup={exclude.has(item.user_id)} checked={picked.has(item.user_id)} onPress={() => toggle(item)}
-            single={single} opening={opening === item.user_id} />
+            single={single} opening={opening === item.user_id} excludedNote={excludedNote} />
         )}
       />
     );
@@ -159,6 +169,10 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
             {[...picked.values()].map((u) => u.name).join(', ')}
           </AppText>
         ) : null}
+        {me ? (
+          <PersonRow u={me} inGroup={exclude.has(me.user_id)} checked={picked.has(me.user_id)} onPress={() => toggle(me)}
+            single={single} opening={opening === me.user_id} excludedNote={excludedNote} isMe />
+        ) : null}
         <View style={styles.fill}>{list}</View>
         {fail ? <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">{fail}</AppText> : null}
         {single ? null : <Button label={confirmLabel(n)} onPress={confirm} disabled={n === 0} busy={busy} />}
@@ -167,13 +181,13 @@ export function PeoplePicker({ title, exclude, confirmLabel, onConfirm, onClose,
   );
 }
 
-function PersonRow({ u, inGroup, checked, onPress, single, opening }: {
-  u: FoundUser; inGroup: boolean; checked: boolean; onPress(): void; single: boolean; opening: boolean;
+function PersonRow({ u, inGroup, checked, onPress, single, opening, excludedNote, isMe = false }: {
+  u: FoundUser; inGroup: boolean; checked: boolean; onPress(): void; single: boolean; opening: boolean; excludedNote: string; isMe?: boolean;
 }) {
   const theme = useTheme();
   const c = theme.colors;
   const src = useMedioraImage(u.avatar_url);
-  const note = inGroup ? 'уже в групі' : u.is_external ? 'зовнішній' : null;
+  const note = inGroup ? excludedNote : isMe ? 'це ти' : u.is_external ? 'зовнішній' : null;
   let mark = null;
   if (opening) mark = <ActivityIndicator color={c.accent} />;
   else if (!inGroup && !single) {

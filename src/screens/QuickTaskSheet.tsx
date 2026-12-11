@@ -99,7 +99,7 @@ export function QuickTaskSheet({ onClose }: { onClose(): void }) {
           onSave={(b) => { upd({ dueAt: b.due_at }); return Promise.resolve(null); }} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'assignee' ? (
-        <PeoplePicker title="Відповідальний" single exclude={new Set(form.assignee ? [Number(form.assignee.id)] : [])}
+        <PeoplePicker title="Відповідальний" single includeMe excludedNote="уже обрано" exclude={new Set(form.assignee ? [Number(form.assignee.id)] : [])}
           confirmLabel={() => 'Відповідальний'}
           onConfirm={(ids, people) => {
             const u = people[0];

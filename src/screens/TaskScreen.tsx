@@ -231,19 +231,19 @@ function TaskCardView({ id }: { id: string }) {
         <SpaceSheet current={card.spaceId} busy={t.editing} onSave={patch} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'assignee' && perms.assignee ? (
-        <PeoplePicker title="Відповідальний" single source={source} exclude={idSet([p.assignee])} confirmLabel={() => 'Відповідальний'}
+        <PeoplePicker title="Відповідальний" single source={source} includeMe excludedNote="уже обрано" exclude={idSet([p.assignee])} confirmLabel={() => 'Відповідальний'}
           onConfirm={(ids) => t.edit((tk) => setAssignee(tk, card.id, String(ids[0]))).then(asText)} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'acceptor' && perms.acceptor ? (
-        <PeoplePicker title="Приймає" single exclude={idSet([p.acceptor])} confirmLabel={() => 'Приймає'}
+        <PeoplePicker title="Приймає" single includeMe={!t.external} excludedNote="уже обрано" exclude={idSet([p.acceptor])} confirmLabel={() => 'Приймає'}
           onConfirm={(ids) => t.edit((tk) => setAcceptor(tk, card.id, String(ids[0]))).then(asText)} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'collaborator' && perms.addCollaborator ? (
-        <PeoplePicker title="Співвиконавці" exclude={idSet(p.collaborators)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
+        <PeoplePicker title="Співвиконавці" includeMe={!t.external} excludedNote="уже обрано" exclude={idSet(p.collaborators)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
           onConfirm={(ids) => addPeople('collaborator', ids)} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'watcher' && perms.addWatcher ? (
-        <PeoplePicker title="Спостерігачі" source={source} exclude={idSet(p.watchers)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
+        <PeoplePicker title="Спостерігачі" source={source} includeMe={!t.external} excludedNote="уже обрано" exclude={idSet(p.watchers)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
           onConfirm={(ids) => addPeople('watcher', ids)} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'transfer' && perms.transferAuthor ? (

@@ -1958,5 +1958,37 @@ check('app/search.tsx: без <Redirect і isExternal', !route['search.tsx'].inc
   check('9h DescEditor: як і раніше без react-native / Bearer / console.log', !/from 'react-native|Bearer|console\.log/.test(ed));
 }
 
+// MM-9h (Л13, коміт Б): себе можна обрати в людях завдання; месенджер — без змін.
+{
+  const pp = src['PeoplePicker.tsx'];
+  check('9h PeoplePicker: includeMe (типово false) і excludedNote (типово «уже в групі»)',
+    pp.includes("includeMe = false, excludedNote = 'уже в групі'") && pp.includes('includeMe?: boolean;') && pp.includes('excludedNote?: string;'));
+  check('9h PeoplePicker: рядок «я» — з сесії, підпис «це ти»', pp.includes("isMe ? 'це ти'")
+    && pp.includes('{ user_id: Number(state.user.id), name: state.user.name, avatar_url: state.user.picture_url ?? null, is_external: isExternal(state.user) }'));
+  check('9h PeoplePicker: «я» — над списком за будь-якого стану', /\{me \? \([\s\S]*?isMe \/>\s*\) : null\}\s*<View style=\{styles\.fill\}>\{list\}<\/View>/.test(pp));
+  check('9h PeoplePicker: підпис виключених — excludedNote', pp.includes("const note = inGroup ? excludedNote : isMe ? 'це ти'") && pp.split("'уже в групі'").length - 1 === 1);
+  check('9h PeoplePicker: у результатах себе як і раніше немає — parseUsers(raw, meId)', pp.includes('parseUsers(raw, meId)'));
+  const tagOf = (s: string) => s.split('<PeoplePicker').slice(1).map((x) => x.slice(0, x.indexOf('/>')));
+  const withMe = (s: string) => tagOf(s).filter((x) => /\bincludeMe\b/.test(x));
+  const titled = (s: string, title: string) => tagOf(s).find((x) => x.includes(`title="${title}"`)) ?? '';
+  for (const [f, ext] of [['TaskScreen.tsx', '!t.external'], ['TaskNewScreen.tsx', '!external']] as const) {
+    check(`9h ${f}: includeMe — рівно 4 пікери`, withMe(src[f]).length === 4 && src[f].split('includeMe').length - 1 === 4);
+    check(`9h ${f}: «Відповідальний» — includeMe без умови`, / includeMe excludedNote="уже обрано"/.test(titled(src[f], 'Відповідальний')));
+    for (const t of ['Приймає', 'Співвиконавці', 'Спостерігачі']) {
+      check(`9h ${f}: «${t}» — includeMe={${ext}}`, titled(src[f], t).includes(`includeMe={${ext}} excludedNote="уже обрано"`));
+    }
+  }
+  check('9h TaskScreen: «Передати постановника» — без includeMe', titled(src['TaskScreen.tsx'], 'Передати постановника') !== ''
+    && !titled(src['TaskScreen.tsx'], 'Передати постановника').includes('includeMe'));
+  check('9h QuickTaskSheet: includeMe — 1', withMe(src['QuickTaskSheet.tsx']).length === 1 && src['QuickTaskSheet.tsx'].split('includeMe').length - 1 === 1);
+  check('9h TaskFilters: includeMe — 1', withMe(src['TaskFilters.tsx']).length === 1 && src['TaskFilters.tsx'].split('includeMe').length - 1 === 1);
+  for (const f of ['ChatsScreen.tsx', 'ChatInfoScreen.tsx', 'ForwardSheet.tsx']) {
+    check(`9h ${f}: без includeMe / excludedNote`, !/includeMe|excludedNote/.test(src[f]));
+  }
+  for (const f of ['TaskScreen.tsx', 'TaskNewScreen.tsx', 'QuickTaskSheet.tsx', 'TaskFilters.tsx']) {
+    check(`9h ${f}: у завданнях excludedNote — «уже обрано»`, withMe(src[f]).every((x) => x.includes('excludedNote="уже обрано"')));
+  }
+}
+
 console.log(`${pass} PASS / ${fail} FAIL`);
 if (fail) (globalThis as unknown as { process: { exitCode: number } }).process.exitCode = 1;

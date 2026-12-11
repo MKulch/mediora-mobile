@@ -295,19 +295,19 @@ function NewTaskView({ ctx, external }: { ctx: NewTaskCtx; external: boolean }) 
           }} />
       ) : null}
       {editor === 'assignee' ? (
-        <PeoplePicker title="Відповідальний" single source={source} exclude={idSet([form.assignee])} confirmLabel={() => 'Відповідальний'}
+        <PeoplePicker title="Відповідальний" single source={source} includeMe excludedNote="уже обрано" exclude={idSet([form.assignee])} confirmLabel={() => 'Відповідальний'}
           onConfirm={(_ids, people) => { if (people[0]) upd({ assignee: toWho(people[0]) }); return ok(); }} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'acceptor' && !external ? (
-        <PeoplePicker title="Приймає" single exclude={idSet([form.acceptor])} confirmLabel={() => 'Приймає'}
+        <PeoplePicker title="Приймає" single includeMe={!external} excludedNote="уже обрано" exclude={idSet([form.acceptor])} confirmLabel={() => 'Приймає'}
           onConfirm={(_ids, people) => { if (people[0]) upd({ acceptor: toWho(people[0]) }); return ok(); }} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'collaborator' && !external ? (
-        <PeoplePicker title="Співвиконавці" exclude={idSet(form.collaborators)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
+        <PeoplePicker title="Співвиконавці" includeMe={!external} excludedNote="уже обрано" exclude={idSet(form.collaborators)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
           onConfirm={(_ids, people) => { addTo('collaborators', people.map(toWho)); return ok(); }} onClose={() => setEditor(null)} />
       ) : null}
       {editor === 'watcher' ? (
-        <PeoplePicker title="Спостерігачі" source={source} exclude={idSet(form.watchers)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
+        <PeoplePicker title="Спостерігачі" source={source} includeMe={!external} excludedNote="уже обрано" exclude={idSet(form.watchers)} confirmLabel={(n) => (n > 0 ? 'Додати (' + n + ')' : 'Додати')}
           onConfirm={(_ids, people) => { addTo('watchers', people.map(toWho)); return ok(); }} onClose={() => setEditor(null)} />
       ) : null}
     </View>
